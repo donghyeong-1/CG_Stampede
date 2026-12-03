@@ -1,5 +1,5 @@
-// 스테이지 정의(StageDef 배열)와 상태 초기화.
-// 각 장애물 앞에 필요한 동물(균열=가젤, 바위=들소)이 점프 범위에 들어오도록 배치한다.
+// 스테이지 정의(StageDef 배열)와 상태 초기화, 별·저장 갱신.
+// 각 장애물 앞에 맞는 동물(균열=가젤, 바위=들소, 불길=코끼리, 강=하마)이 점프 범위에 들어오도록 배치한다.
 // 구간(segment) k의 동물은 플레이어가 장애물 k개를 지난 뒤에 달리기 시작한다.
 #pragma once
 #include "core/GameState.h"
@@ -38,21 +38,33 @@ struct StageDef
     glm::vec3 lightStart;                 // 진행도 0의 조명 색.
     glm::vec3 lightEnd;                   // 진행도 1의 조명 색.
     glm::vec3 skyColor;                   // 하늘(배경)·안개 색.
-    int floorTexture;                     // 바닥 텍스처 번호.
+    int floorTexture;                     // 바닥 텍스처 번호(0 = 흙, 1 = 재 덮인 땅, 2 = 젖은 풀밭).
     glm::vec3 wallColor;                  // 절벽 바위 색.
+    float starTime;                       // 이 시간(초) 안에 클리어하면 별 하나.
 };
 
+// STAGES[0~2] = 본 스테이지 1~3, STAGES[TUTORIAL_STAGE] = 훈련장(튜토리얼).
 extern const StageDef STAGES[];
 extern const int STAGE_COUNT;
 
 // 지금 스테이지의 정의(state.stageIndex가 범위 밖이면 가까운 끝 번호).
 const StageDef &CurrentStage(const GameState &state);
 
-// 장애물 종류별 반크기: 균열은 폭 2m의 틈, 바위는 협곡 폭 전체를 막는 장벽.
+// 장애물 종류별 반크기. 모두 협곡 폭 전체를 막는다. 균열은 길이 2m, 바위 1.6m, 불길 1.2m, 강 6m.
 glm::vec3 ObstacleHalfSize(ObstacleType type);
+
+// 동물 하나를 만든다. 충돌·피킹 상자 크기(halfSize)는 종류마다 정해져 있다.
+Animal MakeAnimal(int id, AnimalType type, float x, float z, float speed, int segment);
 
 // stageIndex 스테이지로 동물·장애물·플레이어 상태를 모두 초기 값으로 되돌린다(재시작에서도 호출). mode는 건드리지 않는다.
 void BuildStage(GameState &state, int stageIndex);
 
 // 체크포인트(지나온 장애물 수) 위치에 탑승 상태로 동물 떼를 다시 배치한다. 체력·장애물 상태는 유지한다.
 void SpawnHerd(GameState &state, int checkpoint);
+
+// 이번 판의 별 수: 클리어 1개 + 남은 체력 ≥ STAR_HP_REQUIRED이면 1개 + 기록 ≤ starTime이면 1개. 실패면 0.
+int ComputeStars(const GameState &state);
+
+// 클리어 결과를 state.save에 반영한다: 다음 스테이지 열기, 최고 기록·별은 더 좋은 값으로만 갱신,
+// 훈련장 클리어면 tutorialDone. state.stars·newRecord·bestTime도 함께 정한다. 파일 읽기·쓰기는 하지 않는다.
+void ApplyClearToSave(GameState &state);

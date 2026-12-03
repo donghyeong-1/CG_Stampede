@@ -1,0 +1,260 @@
+#include "logic/Tutorial.h"
+#include "logic/Simulation.h"
+#include "logic/Stage.h"
+
+static const float STEER_GOAL = 1.0f; // 조향 단계: 좌우로 각각 이만큼(m) 움직여야 한다.
+
+// 피하기 단계의 대상 통나무: 단계를 시작한 지점보다 앞에 있는 첫 통나무. 없으면 -1.
+static int TutorialLogIndex(const GameState &state)
+{
+    for (size_t i = 0; i < state.hazards.size(); ++i)
+    {
+        const Hazard &hazard = state.hazards[i];
+        if (hazard.position.z + hazard.halfSize.z > state.tutorial.stepStartZ) { return static_cast<int>(i); }
+    }
+    return -1;
+}
+
+// type 종류의 첫 장애물 번호. 없으면 -1.
+static int FirstObstacleIndex(const GameState &state, ObstacleType type)
+{
+    for (size_t i = 0; i < state.obstacles.size(); ++i)
+    {
+        if (state.obstacles[i].type == type) { return static_cast<int>(i); }
+    }
+    return -1;
+}
+
+// 탄 동물을 빼고 원숭이와 가장 가까운 type 동물의 id. 없으면 -1.
+static int NearestAnimal(const GameState &state, AnimalType type)
+{
+    int best = -1;
+    float bestDistance = 1.0e9f;
+    for (const Animal &animal : state.animals)
+    {
+        if (animal.type != type || animal.id == state.player.mountedAnimalId) { continue; }
+        float distance = glm::distance(animal.position, state.player.position);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = animal.id;
+        }
+    }
+    return best;
+}
+
+// 다음 단계로 넘어간다: 시작 지점을 기록하고 안내 패널을 연다.
+static void EnterStep(GameState &state, TutorialStep step)
+{
+    TutorialState &tutorial = state.tutorial;
+    tutorial.step = step;
+    tutorial.panelOpen = true;
+    tutorial.hint = -1;
+    tutorial.stepStartZ = state.player.position.z;
+    tutorial.movedLeft = tutorial.movedRight = 0.0f;
+    tutorial.lastMountId = -1;
+}
+
+// 지금 단계의 통과 조건을 채웠는가.
+static bool StepCleared(GameState &state)
+{
+    TutorialState &tutorial = state.tutorial;
+    const PlayerState &player = state.player;
+    const Animal *mount = player.isJumping ? nullptr : FindAnimal(state, player.mountedAnimalId);
+    switch (tutorial.step)
+    {
+    case TutorialStep::Steer:
+    {
+        // 탄 동물의 x 변화를 좌우로 나눠 쌓는다. 화면 왼쪽 = 월드 +X(STEER_RIGHT_SIGN 참고).
+        if (!mount) { return false; }
+        if (mount->id == tutorial.lastMountId)
+        {
+            float dx = mount->position.x - tutorial.lastMountX;
+            if (dx > 0.0f) { tutorial.movedLeft += dx; }
+            else { tutorial.movedRight -= dx; }
+        }
+        tutorial.lastMountId = mount->id;
+        tutorial.lastMountX = mount->position.x;
+        return tutorial.movedLeft >= STEER_GOAL && tutorial.movedRight >= STEER_GOAL;
+    }
+    case TutorialStep::Dodge:
+    {
+        // 통나무를 지나갔다(부딪히면 피해 → 단계 처음으로 돌아오므로 여기 닿지 않는다).
+        int index = TutorialLogIndex(state);
+        if (index < 0) { return true; }
+        const Hazard &log = state.hazards[static_cast<size_t>(index)];
+        return mount && mount->position.z - mount->halfSize.z > log.position.z + log.halfSize.z;
+    }
+    case TutorialStep::Mount:
+    {
+        // 다음 장애물(균열)에 맞는 동물에 올라탔다.
+        const Obstacle *next = NextObstacle(state);
+        return mount && next && mount->type == CounterAnimal(next->type);
+    }
+    case TutorialStep::Leap:
+    {
+        int crack = FirstObstacleIndex(state, ObstacleType::Crack);
+        return crack < 0 || player.checkpoint > crack; // 균열을 지나 체크포인트가 올라갔다.
+    }
+    case TutorialStep::Charge:
+    {
+        int rock = FirstObstacleIndex(state, ObstacleType::Rock);
+        return rock < 0 || state.obstacles[static_cast<size_t>(rock)].consumed; // 바위를 부쉈다.
+    }
+    default: return false; // None, Done: 출구에 닿으면 StepSimulation이 Result로 바꾼다.
+    }
+}
+
+void UpdateTutorial(GameState &state)
+{
+    TutorialState &tutorial = state.tutorial;
+    if (!tutorial.active || tutorial.panelOpen || state.player.respawnTimer > 0.0f) { return; }
+    if (!StepCleared(state)) { return; }
+    switch (tutorial.step)
+    {
+    case TutorialStep::Steer: EnterStep(state, TutorialStep::Dodge); break;
+    case TutorialStep::Dodge: EnterStep(state, TutorialStep::Mount); break;
+    case TutorialStep::Mount: EnterStep(state, TutorialStep::Leap); break;
+    case TutorialStep::Leap: EnterStep(state, TutorialStep::Charge); break;
+    case TutorialStep::Charge: EnterStep(state, TutorialStep::Done); break;
+    default: break;
+    }
+}
+
+void CloseTutorialPanel(GameState &state)
+{
+    state.tutorial.panelOpen = false;
+    state.tutorial.hint = -1;
+}
+
+void RestartTutorialStep(GameState &state)
+{
+    TutorialState &tutorial = state.tutorial;
+    PlayerState &player = state.player;
+    int checkpoint = player.checkpoint;
+    SpawnHerd(state, checkpoint); // 체크포인트 자리에 기본 동물 떼를 만든 뒤 단계 시작 지점으로 옮긴다.
+
+    // 복귀 z: 단계 시작 지점. 지나온 장애물 뒤(기본 복귀 지점)보다 뒤로, 다음 장애물 앞 TUTORIAL_RESPAWN_GAP보다 앞으로 가지 않는다.
+    Animal &mount = state.animals[0];
+    float defaultZ = mount.position.z;
+    float z = tutorial.stepStartZ;
+    const Obstacle *next = NextObstacle(state);
+    if (next) { z = std::min(z, next->position.z - next->halfSize.z - TUTORIAL_RESPAWN_GAP); }
+    z = std::max(z, defaultZ);
+
+    // 탈 동물: 도약 단계는 이미 가젤에 올라탄 상태에서 시작한다. 그 밖에는 기본(지나온 장애물에 맞는 동물·시작 동물).
+    AnimalType ride = mount.type;
+    if (tutorial.step == TutorialStep::Leap && next) { ride = CounterAnimal(next->type); }
+    mount = MakeAnimal(mount.id, ride, 0.0f, z, mount.speed, 0);
+
+    // 이 구간에서 함께 달리던 동물도 같은 거리만큼 옮겨 갈아탈 동물이 옆에 있게 한다.
+    float shift = z - defaultZ;
+    for (size_t i = 1; i < state.animals.size(); ++i)
+    {
+        if (state.animals[i].segment == checkpoint) { state.animals[i].position.z += shift; }
+    }
+    player.position = RiderPosition(mount);
+
+    tutorial.panelOpen = true; // 같은 안내를 다시 보여 준다.
+    tutorial.hint = -1;
+    tutorial.movedLeft = tutorial.movedRight = 0.0f;
+    tutorial.lastMountId = -1;
+}
+
+// 첫 만남 안내를 띄우는 장애물 종류: 스테이지 2·3에서 새로 나오는 불길 장벽과 강.
+static bool NeedsHint(ObstacleType type)
+{
+    return type == ObstacleType::FireWall || type == ObstacleType::River;
+}
+
+void CheckFirstMeeting(GameState &state)
+{
+    TutorialState &tutorial = state.tutorial;
+    const PlayerState &player = state.player;
+    if (tutorial.active || tutorial.panelOpen || player.respawnTimer > 0.0f || player.isJumping) { return; }
+    const Obstacle *next = NextObstacle(state);
+    if (!next || !NeedsHint(next->type)) { return; }
+    unsigned int bit = 1u << static_cast<int>(next->type);
+    if (state.hintsShown & bit) { return; } // 이미 보여 줬다.
+    if (next->position.z - next->halfSize.z - player.position.z > HINT_DISTANCE) { return; }
+    state.hintsShown |= bit;
+    tutorial.hint = static_cast<int>(next->type);
+    tutorial.panelOpen = true;
+}
+
+const char *TutorialTitle(TutorialStep step)
+{
+    switch (step)
+    {
+    case TutorialStep::Steer: return "1/6  조향";
+    case TutorialStep::Dodge: return "2/6  피하기";
+    case TutorialStep::Mount: return "3/6  갈아타기";
+    case TutorialStep::Leap: return "4/6  도약";
+    case TutorialStep::Charge: return "5/6  돌진";
+    case TutorialStep::Done: return "6/6  완료";
+    default: return "";
+    }
+}
+
+const char *TutorialText(TutorialStep step)
+{
+    switch (step)
+    {
+    case TutorialStep::Steer: return "A / D로 좌우로 움직인다. 왼쪽과 오른쪽으로 한 번씩 움직여 보자.";
+    case TutorialStep::Dodge: return "불붙은 통나무는 피한다. A / D로 비켜 지나가자.";
+    case TutorialStep::Mount: return "마우스로 가젤을 가리키고 클릭하면 뛰어 옮겨 탄다.";
+    case TutorialStep::Leap: return "균열 앞에서 Space! 가젤이 균열을 뛰어넘는다.";
+    case TutorialStep::Charge: return "들소로 갈아타고 바위에 닿기 직전 Space! 바위를 부순다.";
+    case TutorialStep::Done: return "준비 끝! 장애물에 맞는 동물을 미리 골라 타자. 출구까지 달려라.";
+    default: return "";
+    }
+}
+
+const char *PanelTitle(const GameState &state)
+{
+    switch (state.tutorial.hint)
+    {
+    case static_cast<int>(ObstacleType::FireWall): return "새 장애물: 불길 장벽";
+    case static_cast<int>(ObstacleType::River): return "새 장애물: 강";
+    case static_cast<int>(ObstacleType::Crack): return "새 장애물: 균열";
+    case static_cast<int>(ObstacleType::Rock): return "새 장애물: 바위";
+    default: return TutorialTitle(state.tutorial.step);
+    }
+}
+
+const char *PanelText(const GameState &state)
+{
+    switch (state.tutorial.hint)
+    {
+    case static_cast<int>(ObstacleType::FireWall):
+        return "코끼리를 타고 불길 앞 6m 안에서 Space! 물을 뿌려 불을 끈다. 꺼지지 않은 불길에 닿으면 체력 -1.";
+    case static_cast<int>(ObstacleType::River):
+        return "하마를 타고 있으면 그대로 헤엄쳐 건넌다(Space는 가속). 다른 동물로 들어가면 물에 빠진다.";
+    case static_cast<int>(ObstacleType::Crack): return "가젤을 타고 균열 앞에서 Space로 뛰어넘는다.";
+    case static_cast<int>(ObstacleType::Rock): return "들소를 타고 바위에 닿기 직전 Space로 부순다.";
+    default: return TutorialText(state.tutorial.step);
+    }
+}
+
+TutorialFocus TutorialHighlight(const GameState &state)
+{
+    TutorialFocus focus;
+    if (!state.tutorial.active) { return focus; }
+    const Obstacle *next = NextObstacle(state);
+    int nextIndex = next ? state.player.checkpoint : -1;
+    const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    switch (state.tutorial.step)
+    {
+    case TutorialStep::Dodge: focus.hazardIndex = TutorialLogIndex(state); break;
+    case TutorialStep::Mount:
+        if (next) { focus.animalId = NearestAnimal(state, CounterAnimal(next->type)); }
+        break;
+    case TutorialStep::Leap: focus.obstacleIndex = nextIndex; break;
+    case TutorialStep::Charge:
+        focus.obstacleIndex = nextIndex;
+        if (next && (!mount || mount->type != CounterAnimal(next->type))) { focus.animalId = NearestAnimal(state, CounterAnimal(next->type)); }
+        break;
+    default: break;
+    }
+    return focus;
+}

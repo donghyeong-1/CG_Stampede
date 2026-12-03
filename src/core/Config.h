@@ -65,3 +65,8 @@ constexpr float SHININESS = 64.0f;             // 거울 반사 지수(클수록
 constexpr float LIGHT_DISTANCE = 300.0f;       // 광원을 카메라 초점에서 이만큼 멀리 둔다(멀수록 방향광에 가깝다).
 constexpr float LIGHT_INTENSITY_START = 0.96f; // 시작 지점의 lightColor 세기.
 constexpr float LIGHT_INTENSITY_END = 0.82f;   // 출구 지점의 lightColor 세기.
+
+// 튜토리얼·첫 만남 안내.
+constexpr float HINT_DISTANCE = 18.0f;         // 처음 보는 장애물이 이 거리 안에 들어오면 안내 패널을 띄운다.
+constexpr float TUTORIAL_RESPAWN_GAP = 7.0f;   // 튜토리얼 복귀 지점은 다음 장애물 앞 이 거리보다 가깝지 않게 둔다.
+constexpr float ABILITY_POSE_SPEED = 5.0f;     // 능력 동작(abilityPose)이 0↔1로 바뀌는 빠르기(초당).

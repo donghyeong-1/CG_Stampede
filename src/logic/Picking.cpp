@@ -31,14 +31,14 @@ void AnimalAabb(const Animal &animal, glm::vec3 &boxMin, glm::vec3 &boxMax)
     boxMax = center + animal.halfSize;
 }
 
-int PickAnimal(const GameState &state, const Ray &ray)
+int PickAnimal(const GameState &state, const Ray &ray, bool limitRange)
 {
     int best = -1;
     float bestT = 1.0e9f;
     for (const Animal &animal : state.animals)
     {
         if (animal.id == state.player.mountedAnimalId) { continue; }
-        if (glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
+        if (limitRange && glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
         glm::vec3 boxMin, boxMax;
         AnimalAabb(animal, boxMin, boxMax);
         float t = 0.0f;

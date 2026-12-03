@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# 여러 작업 트리가 파일 끝에 상수를 추가한다. 병합 때 양쪽 추가를 모두 살린다.
+src/core/Config.h merge=union

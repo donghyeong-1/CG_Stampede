@@ -79,6 +79,9 @@ struct TutorialState
     bool panelOpen = false;               // 안내 패널이 떠 있는 동안 게임이 멈춘다(Enter·클릭으로 닫는다).
     float stepStartZ = 0.0f;              // 이 단계를 시작한 z. 실패하면 여기로 돌아온다.
     float movedLeft = 0.0f, movedRight = 0.0f; // 조향 단계: 좌우로 움직인 거리(m).
+    float lastMountX = 0.0f;              // 조향 단계: 직전 스텝의 탄 동물 x(움직인 거리 계산용).
+    int lastMountId = -1;                 // 조향 단계: 직전 스텝에 탄 동물 id(갈아타면 거리 계산을 새로 시작).
+    int hint = -1;                        // 지금 띄운 "첫 만남 안내"(ObstacleType 번호). -1이면 튜토리얼 단계 안내.
 };
 
 // 저장 파일(save.txt)에 남는 진행 기록.
@@ -109,13 +112,13 @@ struct GameState
     float bestTime = 0.0f;          // 최고 기록(초). 0이면 기록 없음. 재시작해도 유지한다.
     bool newRecord = false;         // 이번 판이 최고 기록을 갈아치웠다.
     int stageIndex = 0;             // 지금 스테이지 번호(STAGES 배열 인덱스). BuildStage가 정한다.
-    float stageLength = STAGE_LENGTH;
+    float stageLength = STAGE_LENGTH; // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
     float introLeft = 0.0f;         // Intro 화면의 남은 시간(초).
     int menuCursor = 0;             // 메뉴에서 방향키로 고른 버튼·카드 번호.
     int stars = 0;                  // 이번 판의 별 수(성공 결과에서 계산).
     TutorialState tutorial;
     SaveData save;
-    unsigned int hintsShown = 0;    // "첫 만남 안내"를 이미 보여 준 동물·장애물(비트). // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
+    unsigned int hintsShown = 0;    // "첫 만남 안내"를 이미 보여 준 장애물 종류(비트 1 << ObstacleType 번호). BuildStage는 지우지 않는다.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)
@@ -132,7 +135,16 @@ inline Animal *FindAnimal(GameState &state, int id)
 }
 
 // 동물 등 높이(발바닥 기준). 모델(Models.cpp)의 몸통 윗면과 맞춘다.
-inline float AnimalBackHeight(AnimalType type) { return type == AnimalType::Gazelle ? 1.25f : 1.3f; }
+inline float AnimalBackHeight(AnimalType type)
+{
+    switch (type)
+    {
+    case AnimalType::Gazelle: return 1.25f;
+    case AnimalType::Elephant: return 2.0f;
+    case AnimalType::Hippo: return 1.2f;
+    default: return 1.3f; // 들소.
+    }
+}
 
 // 원숭이가 앉는 위치.
 inline glm::vec3 RiderPosition(const Animal &animal)
