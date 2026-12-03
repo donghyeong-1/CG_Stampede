@@ -1,12 +1,17 @@
-// STAMPEDE 협곡 탈출 — 진입점. 실습 틀(공통.cpp)의 초기화 → 메인 루프 → 정리 순서를 따른다.
+// STAMPEDE 협곡 탈출 — 진입점. 실습14의 main 순서를 따른다:
+// GLFW/GLEW 초기화 → 콜백 등록 → 셰이더·버퍼·텍스처 준비 → (입력 → 갱신 → 그리기) 반복 → 해제.
 #include "core/Game.h"
 #include "logic/AutoPlay.h"
+#include "render/Renderer.h"
 #include <cstdlib>
 
-namespace
+// --shot 옵션 하나: time초가 지나면 그 프레임의 화면을 path에 저장한다.
+struct Shot
 {
-Game *GameFrom(GLFWwindow *window) { return static_cast<Game *>(glfwGetWindowUserPointer(window)); }
-} // namespace
+    double time;
+    std::string path;
+    bool done;
+};
 
 // 실행 옵션(검증용. 옵션 없이 실행하면 일반 게임):
 //   --selftest             창 없이 규칙을 검증하고 종료한다(실패 수가 종료 코드).
@@ -15,7 +20,6 @@ Game *GameFrom(GLFWwindow *window) { return static_cast<Game *>(glfwGetWindowUse
 //   --exit-after <초>      해당 시각에 종료한다.
 int main(int argc, char **argv)
 {
-    struct Shot { double time; std::string path; bool done; };
     std::vector<Shot> shots;
     bool autoPlay = false;
     double exitAfter = -1.0;
@@ -24,7 +28,11 @@ int main(int argc, char **argv)
         std::string arg = argv[i];
         if (arg == "--selftest") { return RunSelfTest(); }
         if (arg == "--autoplay") { autoPlay = true; }
-        if (arg == "--shot" && i + 2 < argc) { shots.push_back({std::atof(argv[i + 1]), argv[i + 2], false}); i += 2; }
+        if (arg == "--shot" && i + 2 < argc)
+        {
+            shots.push_back({std::atof(argv[i + 1]), argv[i + 2], false});
+            i += 2;
+        }
         if (arg == "--exit-after" && i + 1 < argc) { exitAfter = std::atof(argv[++i]); }
     }
 
@@ -52,21 +60,27 @@ int main(int argc, char **argv)
         return -1;
     }
     glfwSwapInterval(1);
+    glfwSetKeyCallback(window, KeyCallback);
+    glfwSetMouseButtonCallback(window, MouseButtonCallback);
+    glfwSetCursorPosCallback(window, CursorPosCallback);
+    glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
-    Game game;
-    if (!game.Init(window))
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    glViewport(0, 0, width, height);
+    make_vertexShaders();
+    make_fragmentShaders();
+    shaderProgramID = make_shaderProgram();
+    if (!shaderProgramID)
     {
-        std::cerr << "Game initialization failed\n";
         glfwDestroyWindow(window);
         glfwTerminate();
         return -1;
     }
-    game.SetAutoPlay(autoPlay);
-    glfwSetWindowUserPointer(window, &game);
-    glfwSetKeyCallback(window, [](GLFWwindow *w, int key, int, int action, int) { GameFrom(w)->OnKey(key, action); });
-    glfwSetMouseButtonCallback(window, [](GLFWwindow *w, int button, int action, int) { GameFrom(w)->OnMouseButton(button, action); });
-    glfwSetCursorPosCallback(window, [](GLFWwindow *w, double x, double y) { GameFrom(w)->OnCursorPos(x, y); });
-    glfwSetFramebufferSizeCallback(window, [](GLFWwindow *w, int width, int height) { GameFrom(w)->OnFramebufferResize(width, height); });
+    InitBuffer();
+    InitTexture();
+    InitGame(window, autoPlay);
 
     double lastTime = glfwGetTime();
     const double startTime = lastTime;
@@ -76,19 +90,21 @@ int main(int argc, char **argv)
         double currentTime = glfwGetTime();
         float dt = static_cast<float>(std::min(currentTime - lastTime, 0.1)); // 긴 프레임 지연은 0.1초로 제한.
         lastTime = currentTime;
-        game.Frame(dt);
-        for (Shot &shot : shots)
+        InputProcess(window, dt);
+        Update(dt);
+        DrawScene();
+        for (Shot &shot : shots) // 검증용 화면 저장은 버퍼를 교체하기 전에 한다.
         {
             if (!shot.done && currentTime - startTime >= shot.time)
             {
                 shot.done = true;
-                std::cout << (game.SaveScreenshot(shot.path) ? "saved " : "failed to save ") << shot.path << std::endl;
+                std::cout << (SaveScreenshot(shot.path) ? "saved " : "failed to save ") << shot.path << std::endl;
             }
         }
         if (exitAfter >= 0.0 && currentTime - startTime >= exitAfter) { glfwSetWindowShouldClose(window, GLFW_TRUE); }
         glfwSwapBuffers(window);
     }
-    game.Shutdown(); // 현재 OpenGL 컨텍스트가 살아 있을 때 해제.
+    DeleteShaderBuffer(); // 현재 OpenGL 컨텍스트가 살아 있을 때 해제.
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;

@@ -1,9 +1,25 @@
 #include "render/Shader.h"
 
-GLuint Shader::Compile(GLenum type, const char *fileName)
+GLuint shaderProgramID = 0, vertexShader = 0, fragmentShader = 0;
+Uniforms uniforms{};
+
+std::string filetobuf(const char *name)
 {
-    std::string text = ReadTextFile(fileName);
-    if (text.empty()) { return 0; }
+    std::ifstream file(AssetPath(name), std::ios::binary);
+    if (!file)
+    {
+        return {};
+    }
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+GLuint MakeShader(GLenum type, const char *fileName)
+{
+    std::string text = filetobuf(fileName);
+    if (text.empty())
+    {
+        return 0;
+    }
     const char *source = text.c_str();
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &source, nullptr);
@@ -21,17 +37,36 @@ GLuint Shader::Compile(GLenum type, const char *fileName)
     return shader;
 }
 
-bool Shader::Load(const char *vertexFile, const char *fragmentFile)
+void make_vertexShaders()
 {
-    GLuint vertexShader = Compile(GL_VERTEX_SHADER, vertexFile);
-    GLuint fragmentShader = Compile(GL_FRAGMENT_SHADER, fragmentFile);
+    vertexShader = MakeShader(GL_VERTEX_SHADER, "shaders/vertex.glsl");
+}
+
+void make_fragmentShaders()
+{
+    fragmentShader = MakeShader(GL_FRAGMENT_SHADER, "shaders/fragment.glsl");
+}
+
+// uniform 위치를 조회한다. 셰이더에 없거나 쓰이지 않아 최적화로 빠졌으면 -1이므로 알린다.
+static GLint UniformLocation(GLuint program, const char *name)
+{
+    GLint location = glGetUniformLocation(program, name);
+    if (location < 0)
+    {
+        std::cerr << "uniform missing: " << name << '\n';
+    }
+    return location;
+}
+
+GLuint make_shaderProgram()
+{
     if (!vertexShader || !fragmentShader)
     {
-        if (vertexShader) { glDeleteShader(vertexShader); }
-        if (fragmentShader) { glDeleteShader(fragmentShader); }
-        return false;
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
+        return 0;
     }
-    program = glCreateProgram();
+    GLuint program = glCreateProgram();
     glAttachShader(program, vertexShader);
     glAttachShader(program, fragmentShader);
     glLinkProgram(program);
@@ -43,27 +78,28 @@ bool Shader::Load(const char *vertexFile, const char *fragmentFile)
     {
         char log[4096]{};
         glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-        std::cerr << "Program link failed (" << vertexFile << ", " << fragmentFile << "): " << log << '\n';
+        std::cerr << "Program link failed: " << log << '\n';
         glDeleteProgram(program);
-        program = 0;
-        return false;
+        return 0;
     }
-    return true;
-}
 
-void Shader::Destroy()
-{
-    if (program) { glDeleteProgram(program); }
-    program = 0;
-    locations.clear();
-}
+    uniforms.model = UniformLocation(program, "model");
+    uniforms.view = UniformLocation(program, "view");
+    uniforms.projection = UniformLocation(program, "projection");
+    uniforms.viewPos = UniformLocation(program, "viewPos");
+    uniforms.lightPos = UniformLocation(program, "lightPos");
+    uniforms.lightColor = UniformLocation(program, "lightColor");
+    uniforms.objectColor = UniformLocation(program, "objectColor");
+    uniforms.useLighting = UniformLocation(program, "useLighting");
+    uniforms.useTexture = UniformLocation(program, "useTexture");
+    uniforms.outTexture = UniformLocation(program, "outTexture");
+    uniforms.alpha = UniformLocation(program, "alpha");
+    uniforms.ambientStrength = UniformLocation(program, "ambientStrength");
+    uniforms.shininess = UniformLocation(program, "shininess");
+    uniforms.fogColor = UniformLocation(program, "fogColor");
+    uniforms.fogAmount = UniformLocation(program, "fogAmount");
 
-GLint Shader::Location(const char *name)
-{
-    auto found = locations.find(name);
-    if (found != locations.end()) { return found->second; }
-    GLint location = glGetUniformLocation(program, name);
-    if (location < 0) { std::cerr << "uniform not found (or optimized out): " << name << '\n'; }
-    locations[name] = location;
-    return location;
+    glUseProgram(program);
+    glUniform1i(uniforms.outTexture, 0); // sampler2D가 읽을 텍스처 유닛은 GL_TEXTURE0.
+    return program;
 }

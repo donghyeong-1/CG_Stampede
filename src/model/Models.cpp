@@ -1,122 +1,178 @@
 #include "model/Models.h"
 
-namespace
-{
-const glm::mat4 IDENTITY(1.0f);
+// 행렬은 모두 단위행렬에서 만든 translate · rotate · scale의 곱이며, 곱셈은 오른쪽부터 정점에 적용된다.
+// 예: parent * T(p) * R(a) → 먼저 a만큼 돌리고(R), p로 옮긴 뒤(T), 부모 좌표계에 붙인다(parent).
 
-// parent 좌표계의 pivot으로 옮긴 뒤 축을 중심으로 회전한 좌표계.
-glm::mat4 Joint(const glm::mat4 &parent, const glm::vec3 &pivot, float angleDeg, const glm::vec3 &axis)
-{
-    return parent * glm::translate(IDENTITY, pivot) * glm::rotate(IDENTITY, glm::radians(angleDeg), axis);
-}
+static const glm::vec3 AXIS_X(1, 0, 0), AXIS_Y(0, 1, 0);
+static const glm::vec3 HIGHLIGHT_COLOR(1.0f, 0.95f, 0.35f);
 
-// 피벗(어깨/엉덩이)에서 아래로 뻗은 팔다리. 양의 각도는 뒤쪽(-Z)으로, 음의 각도는 앞쪽(+Z)으로 흔든다.
-void DrawLimb(Renderer &renderer, const glm::mat4 &body, const glm::vec3 &pivot, float length, float thickness,
-              float angleDeg, const glm::vec3 &color, float highlight = 0.0f)
+// 조준·능력 강조: 셰이더에 넘기기 전에 물체 색에 노란색을 섞는다(최대 45%).
+static glm::vec3 Highlight(const glm::vec3 &color, float highlight)
 {
-    glm::mat4 limb = Joint(body, pivot, angleDeg, {1, 0, 0});
-    renderer.DrawCube(limb, {0, -length * 0.5f, 0}, {thickness, length, thickness}, color, highlight);
+    return glm::mix(color, HIGHLIGHT_COLOR, highlight * 0.45f);
 }
 
 // 정수에서 0~1 난수 비슷한 값을 만든다(매 프레임 같은 모양을 그리기 위한 고정 무늬).
-float Hash(int n)
+static float Hash(int n)
 {
     float s = std::sin(static_cast<float>(n) * 12.9898f) * 43758.5453f;
     return s - std::floor(s);
 }
 
-void DrawGazelle(Renderer &renderer, const glm::mat4 &model, float legPhase, float highlight)
+// 팔다리 좌표계: 부모의 pivot(어깨·엉덩이)으로 옮긴 뒤 X축으로 angleDeg만큼 흔든다.
+// 양의 각도는 뒤쪽(-Z)으로, 음의 각도는 앞쪽(+Z)으로 흔든다.
+static glm::mat4 LegModel(const glm::mat4 &parent, const glm::vec3 &pivot, float angleDeg)
 {
-    const glm::vec3 coat(0.86f, 0.62f, 0.3f), dark(0.35f, 0.2f, 0.1f), cream(0.95f, 0.9f, 0.8f), horn(0.2f, 0.16f, 0.14f);
-    const float legLength = 0.75f, legThickness = 0.13f;
-    const glm::vec3 bodySize(0.55f, 0.5f, 1.3f);
-    const float bodyY = legLength + bodySize.y * 0.5f;
+    // 오른쪽부터 적용: X축 회전(R) → 피벗으로 이동(T) → 부모 좌표계.
+    return parent * glm::translate(glm::mat4(1.0f), pivot) * glm::rotate(glm::mat4(1.0f), glm::radians(angleDeg), AXIS_X);
+}
 
-    renderer.DrawCube(model, {0, bodyY, 0}, bodySize, coat, highlight);
+// 피벗에서 아래로 뻗은 팔다리 하나. 육면체 중심을 길이의 절반만큼 내려 피벗이 윗면에 오게 한다.
+static void DrawLeg(const glm::mat4 &parent, const glm::vec3 &pivot, float length, float thickness, float angleDeg,
+                    const glm::vec3 &color)
+{
+    DrawCube(LegModel(parent, pivot, angleDeg), {0, -length * 0.5f, 0}, {thickness, length, thickness}, color);
+}
+
+// ── 동물 ──
+// 동물 전체 좌표계: 발바닥 중심으로 옮기고, 들소가 돌진 중이면 머리를 숙인다.
+static glm::mat4 AnimalModel(const Animal &animal, bool boosted)
+{
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), animal.position + glm::vec3(0.0f, animal.yOffset, 0.0f));
+    if (boosted && animal.type == AnimalType::Bison)
+    {
+        model = model * glm::rotate(glm::mat4(1.0f), glm::radians(6.0f), AXIS_X); // 돌진: 앞으로 6도 숙인다.
+    }
+    return model;
+}
+
+static constexpr float GAZELLE_LEG_LENGTH = 0.75f, GAZELLE_LEG_THICKNESS = 0.13f;
+static constexpr float GAZELLE_BODY_W = 0.55f, GAZELLE_BODY_H = 0.5f, GAZELLE_BODY_D = 1.3f;
+static constexpr float GAZELLE_BODY_Y = GAZELLE_LEG_LENGTH + GAZELLE_BODY_H * 0.5f; // 몸통 중심 높이.
+
+// 목 → 머리 → 뿔: 목을 앞으로 기울이고, 머리는 다시 수평으로 되돌린다.
+static glm::mat4 GazelleNeckModel(const Animal &animal, bool boosted)
+{
+    // 오른쪽부터 적용: 앞으로 35도 기울이고(R) → 몸통 앞쪽 위 어깨 자리로 옮긴다(T) → 몸통 좌표계.
+    return AnimalModel(animal, boosted) * glm::translate(glm::mat4(1.0f), glm::vec3(0, GAZELLE_BODY_Y + 0.15f, 0.55f)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(35.0f), AXIS_X);
+}
+
+static glm::mat4 GazelleHeadModel(const Animal &animal, bool boosted)
+{
+    // 오른쪽부터 적용: 목 기울기만큼 되돌리고(R) → 목 끝으로 옮긴다(T) → 목 좌표계.
+    return GazelleNeckModel(animal, boosted) * glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.62f, 0)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(-35.0f), AXIS_X);
+}
+
+static glm::mat4 GazelleHornModel(const Animal &animal, bool boosted, float side)
+{
+    // 오른쪽부터 적용: 뒤로 18도 젖히고(R) → 머리 윗면 양쪽으로 옮긴다(T) → 머리 좌표계.
+    return GazelleHeadModel(animal, boosted) * glm::translate(glm::mat4(1.0f), glm::vec3(side * 0.07f, 0.12f, -0.02f)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(-18.0f), AXIS_X);
+}
+
+static void DrawGazelle(const Animal &animal, bool boosted, float legPhase, float highlight)
+{
+    const glm::vec3 coat = Highlight({0.86f, 0.62f, 0.3f}, highlight), dark = Highlight({0.35f, 0.2f, 0.1f}, highlight);
+    const glm::vec3 cream = Highlight({0.95f, 0.9f, 0.8f}, highlight), horn = Highlight({0.2f, 0.16f, 0.14f}, highlight);
+    const glm::mat4 body = AnimalModel(animal, boosted);
+
+    DrawCube(body, {0, GAZELLE_BODY_Y, 0}, {GAZELLE_BODY_W, GAZELLE_BODY_H, GAZELLE_BODY_D}, coat);
     for (float side : {-1.0f, 1.0f}) // 옆구리의 짙은 줄무늬.
     {
-        renderer.DrawCube(model, {side * 0.28f, bodyY - 0.08f, 0}, {0.02f, 0.12f, 1.0f}, dark, highlight);
+        DrawCube(body, {side * 0.28f, GAZELLE_BODY_Y - 0.08f, 0}, {0.02f, 0.12f, 1.0f}, dark);
     }
-    renderer.DrawCube(model, {0, bodyY + 0.02f, -0.66f}, {0.4f, 0.3f, 0.04f}, cream, highlight); // 흰 엉덩이.
-    renderer.DrawCube(model, {0, bodyY + 0.12f, -0.72f}, {0.07f, 0.2f, 0.07f}, dark, highlight);  // 꼬리.
+    DrawCube(body, {0, GAZELLE_BODY_Y + 0.02f, -0.66f}, {0.4f, 0.3f, 0.04f}, cream); // 흰 엉덩이.
+    DrawCube(body, {0, GAZELLE_BODY_Y + 0.12f, -0.72f}, {0.07f, 0.2f, 0.07f}, dark);  // 꼬리.
 
-    // 목 → 머리 → 뿔: 목을 앞으로 기울이고, 머리는 다시 수평으로 되돌린다.
-    glm::mat4 neck = Joint(model, {0, bodyY + 0.15f, 0.55f}, 35.0f, {1, 0, 0});
-    renderer.DrawCube(neck, {0, 0.3f, 0}, {0.2f, 0.6f, 0.2f}, coat, highlight);
-    glm::mat4 head = Joint(neck, {0, 0.62f, 0}, -35.0f, {1, 0, 0});
-    renderer.DrawCube(head, {0, 0.02f, 0.1f}, {0.22f, 0.22f, 0.42f}, coat, highlight);
-    renderer.DrawCube(head, {0, -0.02f, 0.3f}, {0.16f, 0.12f, 0.06f}, dark, highlight); // 코.
+    DrawCube(GazelleNeckModel(animal, boosted), {0, 0.3f, 0}, {0.2f, 0.6f, 0.2f}, coat);
+    const glm::mat4 head = GazelleHeadModel(animal, boosted);
+    DrawCube(head, {0, 0.02f, 0.1f}, {0.22f, 0.22f, 0.42f}, coat);
+    DrawCube(head, {0, -0.02f, 0.3f}, {0.16f, 0.12f, 0.06f}, dark); // 코.
     for (float side : {-1.0f, 1.0f})
     {
-        renderer.DrawCube(head, {side * 0.15f, 0.12f, -0.06f}, {0.1f, 0.12f, 0.04f}, coat, highlight); // 귀.
-        glm::mat4 hornBase = Joint(head, {side * 0.07f, 0.12f, -0.02f}, -18.0f, {1, 0, 0});
-        renderer.DrawCube(hornBase, {0, 0.24f, 0}, {0.045f, 0.48f, 0.045f}, horn, highlight); // 가늘고 긴 뿔.
+        DrawCube(head, {side * 0.15f, 0.12f, -0.06f}, {0.1f, 0.12f, 0.04f}, coat);                          // 귀.
+        DrawCube(GazelleHornModel(animal, boosted, side), {0, 0.24f, 0}, {0.045f, 0.48f, 0.045f}, horn); // 가늘고 긴 뿔.
     }
 
     // 달리기: 대각선 다리가 같은 위상.
     const float swing = std::sin(legPhase) * 38.0f;
-    const float x = bodySize.x * 0.5f - legThickness * 0.5f, z = bodySize.z * 0.5f - legThickness * 0.5f;
-    DrawLimb(renderer, model, {-x, legLength, z}, legLength, legThickness, swing, coat, highlight);
-    DrawLimb(renderer, model, {x, legLength, z}, legLength, legThickness, -swing, coat, highlight);
-    DrawLimb(renderer, model, {-x, legLength, -z}, legLength, legThickness, -swing, coat, highlight);
-    DrawLimb(renderer, model, {x, legLength, -z}, legLength, legThickness, swing, coat, highlight);
+    const float x = GAZELLE_BODY_W * 0.5f - GAZELLE_LEG_THICKNESS * 0.5f;
+    const float z = GAZELLE_BODY_D * 0.5f - GAZELLE_LEG_THICKNESS * 0.5f;
+    DrawLeg(body, {-x, GAZELLE_LEG_LENGTH, z}, GAZELLE_LEG_LENGTH, GAZELLE_LEG_THICKNESS, swing, coat);
+    DrawLeg(body, {x, GAZELLE_LEG_LENGTH, z}, GAZELLE_LEG_LENGTH, GAZELLE_LEG_THICKNESS, -swing, coat);
+    DrawLeg(body, {-x, GAZELLE_LEG_LENGTH, -z}, GAZELLE_LEG_LENGTH, GAZELLE_LEG_THICKNESS, -swing, coat);
+    DrawLeg(body, {x, GAZELLE_LEG_LENGTH, -z}, GAZELLE_LEG_LENGTH, GAZELLE_LEG_THICKNESS, swing, coat);
 }
 
-void DrawBison(Renderer &renderer, const glm::mat4 &model, float legPhase, float highlight)
-{
-    const glm::vec3 coat(0.42f, 0.27f, 0.18f), mane(0.24f, 0.15f, 0.1f), horn(0.92f, 0.88f, 0.78f);
-    const float legLength = 0.5f, legThickness = 0.26f;
-    const glm::vec3 bodySize(1.0f, 0.8f, 1.8f);
-    const float bodyY = legLength + bodySize.y * 0.5f;
+static constexpr float BISON_LEG_LENGTH = 0.5f, BISON_LEG_THICKNESS = 0.26f;
+static constexpr float BISON_BODY_W = 1.0f, BISON_BODY_H = 0.8f, BISON_BODY_D = 1.8f;
+static constexpr float BISON_BODY_Y = BISON_LEG_LENGTH + BISON_BODY_H * 0.5f;
 
-    renderer.DrawCube(model, {0, bodyY, 0}, bodySize, coat, highlight);
-    renderer.DrawCube(model, {0, bodyY + 0.45f, 0.52f}, {0.92f, 0.5f, 0.86f}, mane, highlight);   // 어깨 혹.
-    renderer.DrawCube(model, {0, bodyY - 0.05f, 1.05f}, {0.62f, 0.62f, 0.5f}, mane, highlight);   // 낮고 큰 머리.
-    renderer.DrawCube(model, {0, bodyY - 0.42f, 1.12f}, {0.24f, 0.24f, 0.2f}, mane, highlight);   // 턱수염.
-    renderer.DrawCube(model, {0, bodyY - 0.12f, 1.31f}, {0.34f, 0.2f, 0.04f}, {0.12f, 0.08f, 0.06f}, highlight); // 코.
+static void DrawBison(const Animal &animal, bool boosted, float legPhase, float highlight)
+{
+    const glm::vec3 coat = Highlight({0.42f, 0.27f, 0.18f}, highlight), mane = Highlight({0.24f, 0.15f, 0.1f}, highlight);
+    const glm::vec3 horn = Highlight({0.92f, 0.88f, 0.78f}, highlight), nose = Highlight({0.12f, 0.08f, 0.06f}, highlight);
+    const glm::mat4 body = AnimalModel(animal, boosted);
+
+    DrawCube(body, {0, BISON_BODY_Y, 0}, {BISON_BODY_W, BISON_BODY_H, BISON_BODY_D}, coat);
+    DrawCube(body, {0, BISON_BODY_Y + 0.45f, 0.52f}, {0.92f, 0.5f, 0.86f}, mane);  // 어깨 혹.
+    DrawCube(body, {0, BISON_BODY_Y - 0.05f, 1.05f}, {0.62f, 0.62f, 0.5f}, mane);  // 낮고 큰 머리.
+    DrawCube(body, {0, BISON_BODY_Y - 0.42f, 1.12f}, {0.24f, 0.24f, 0.2f}, mane);  // 턱수염.
+    DrawCube(body, {0, BISON_BODY_Y - 0.12f, 1.31f}, {0.34f, 0.2f, 0.04f}, nose);  // 코.
     for (float side : {-1.0f, 1.0f}) // 옆으로 뻗었다가 위로 꺾이는 뿔.
     {
-        renderer.DrawCube(model, {side * 0.4f, bodyY + 0.2f, 1.05f}, {0.2f, 0.09f, 0.09f}, horn, highlight);
-        renderer.DrawCube(model, {side * 0.47f, bodyY + 0.31f, 1.05f}, {0.08f, 0.2f, 0.08f}, horn, highlight);
+        DrawCube(body, {side * 0.4f, BISON_BODY_Y + 0.2f, 1.05f}, {0.2f, 0.09f, 0.09f}, horn);
+        DrawCube(body, {side * 0.47f, BISON_BODY_Y + 0.31f, 1.05f}, {0.08f, 0.2f, 0.08f}, horn);
     }
-    renderer.DrawCube(model, {0, bodyY, -0.94f}, {0.08f, 0.5f, 0.08f}, mane, highlight); // 꼬리.
+    DrawCube(body, {0, BISON_BODY_Y, -0.94f}, {0.08f, 0.5f, 0.08f}, mane); // 꼬리.
 
     const float swing = std::sin(legPhase) * 30.0f;
-    const float x = bodySize.x * 0.5f - legThickness * 0.5f, z = bodySize.z * 0.5f - legThickness * 0.5f;
-    DrawLimb(renderer, model, {-x, legLength, z}, legLength, legThickness, swing, mane, highlight);
-    DrawLimb(renderer, model, {x, legLength, z}, legLength, legThickness, -swing, mane, highlight);
-    DrawLimb(renderer, model, {-x, legLength, -z}, legLength, legThickness, -swing, coat, highlight);
-    DrawLimb(renderer, model, {x, legLength, -z}, legLength, legThickness, swing, coat, highlight);
+    const float x = BISON_BODY_W * 0.5f - BISON_LEG_THICKNESS * 0.5f, z = BISON_BODY_D * 0.5f - BISON_LEG_THICKNESS * 0.5f;
+    DrawLeg(body, {-x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, mane);
+    DrawLeg(body, {x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, mane);
+    DrawLeg(body, {-x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, coat);
+    DrawLeg(body, {x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, coat);
 }
-} // namespace
 
-void DrawAnimal(Renderer &renderer, const Animal &animal, bool hovered, bool boosted)
+void DrawAnimal(const Animal &animal, bool hovered, bool boosted)
 {
-    if (animal.yOffset < -6.0f) { return; } // 균열 아래로 떨어져 보이지 않는다.
-    float highlight = hovered ? 1.0f : (boosted ? 0.55f : 0.0f);
-    glm::mat4 model = glm::translate(IDENTITY, animal.position + glm::vec3(0.0f, animal.yOffset, 0.0f));
-    if (boosted && animal.type == AnimalType::Bison)
+    if (animal.yOffset < -6.0f)
     {
-        model = model * glm::rotate(IDENTITY, glm::radians(6.0f), glm::vec3(1, 0, 0)); // 돌진: 머리를 숙인다.
+        return; // 균열 아래로 떨어져 보이지 않는다.
     }
+    float highlight = hovered ? 1.0f : (boosted ? 0.55f : 0.0f);
     float legPhase = animal.waiting ? 0.0f : animal.legPhase;
-    if (animal.type == AnimalType::Gazelle) { DrawGazelle(renderer, model, legPhase, highlight); }
-    else { DrawBison(renderer, model, legPhase, highlight); }
+    if (animal.type == AnimalType::Gazelle)
+    {
+        DrawGazelle(animal, boosted, legPhase, highlight);
+    }
+    else
+    {
+        DrawBison(animal, boosted, legPhase, highlight);
+    }
 }
 
-void DrawMonkey(Renderer &renderer, const glm::vec3 &position, float time, bool jumping)
+// ── 원숭이 ──
+static glm::mat4 MonkeyModel(const glm::vec3 &position)
+{
+    return glm::translate(glm::mat4(1.0f), position);
+}
+
+void DrawMonkey(const glm::vec3 &position, float time, bool jumping)
 {
     const glm::vec3 fur(0.5f, 0.3f, 0.16f), skin(0.93f, 0.76f, 0.6f), shirt(0.85f, 0.2f, 0.15f);
-    glm::mat4 model = glm::translate(IDENTITY, position);
-    renderer.DrawCube(model, {0, 0.24f, 0}, {0.3f, 0.36f, 0.24f}, shirt);        // 몸통(눈에 띄는 빨간 조끼).
-    renderer.DrawCube(model, {0, 0.55f, 0.03f}, {0.3f, 0.27f, 0.27f}, fur);       // 머리.
-    renderer.DrawCube(model, {0, 0.52f, 0.17f}, {0.2f, 0.16f, 0.04f}, skin);      // 얼굴.
+    const glm::mat4 model = MonkeyModel(position);
+    DrawCube(model, {0, 0.24f, 0}, {0.3f, 0.36f, 0.24f}, shirt);   // 몸통(눈에 띄는 빨간 조끼).
+    DrawCube(model, {0, 0.55f, 0.03f}, {0.3f, 0.27f, 0.27f}, fur);  // 머리.
+    DrawCube(model, {0, 0.52f, 0.17f}, {0.2f, 0.16f, 0.04f}, skin); // 얼굴.
     for (float side : {-1.0f, 1.0f})
     {
-        renderer.DrawCube(model, {side * 0.18f, 0.57f, 0.02f}, {0.07f, 0.11f, 0.05f}, skin); // 귀.
+        DrawCube(model, {side * 0.18f, 0.57f, 0.02f}, {0.07f, 0.11f, 0.05f}, skin); // 귀.
     }
-    renderer.DrawCube(model, {0, 0.14f, -0.24f}, {0.06f, 0.06f, 0.28f}, fur);     // 꼬리.
-    renderer.DrawCube(model, {0, 0.3f, -0.36f}, {0.06f, 0.32f, 0.06f}, fur);
+    DrawCube(model, {0, 0.14f, -0.24f}, {0.06f, 0.06f, 0.28f}, fur); // 꼬리.
+    DrawCube(model, {0, 0.3f, -0.36f}, {0.06f, 0.32f, 0.06f}, fur);
 
     // 탑승 중: 팔다리를 앞으로 뻗어 동물을 붙잡는다. 점프 중: 팔을 들고 다리를 흔든다.
     float wobble = std::sin(time * 12.0f) * 8.0f;
@@ -124,16 +180,20 @@ void DrawMonkey(Renderer &renderer, const glm::vec3 &position, float time, bool 
     float leg = jumping ? std::sin(time * 18.0f) * 30.0f : -70.0f;
     for (float side : {-1.0f, 1.0f})
     {
-        DrawLimb(renderer, model, {side * 0.19f, 0.38f, 0}, 0.28f, 0.08f, arm, fur);
-        DrawLimb(renderer, model, {side * 0.09f, 0.1f, 0}, 0.24f, 0.09f, jumping ? leg * side : leg, fur);
+        DrawLeg(model, {side * 0.19f, 0.38f, 0}, 0.28f, 0.08f, arm, fur);                       // 팔.
+        DrawLeg(model, {side * 0.09f, 0.1f, 0}, 0.24f, 0.09f, jumping ? leg * side : leg, fur); // 다리.
     }
 }
 
-void DrawRockWall(Renderer &renderer, const Obstacle &obstacle, float time)
+// ── 장애물 ──
+void DrawRockWall(const Obstacle &obstacle, float time)
 {
     const int count = 7;
     float elapsed = obstacle.consumed ? time - obstacle.breakTime : 0.0f;
-    if (obstacle.consumed && elapsed > 1.4f) { return; }
+    if (obstacle.consumed && elapsed > 1.4f)
+    {
+        return;
+    }
     float width = obstacle.halfSize.x * 2.0f / count;
     for (int i = 0; i < count; ++i)
     {
@@ -151,38 +211,39 @@ void DrawRockWall(Renderer &renderer, const Obstacle &obstacle, float time)
             size *= std::max(0.0f, 1.0f - elapsed / 1.4f);
             spin = elapsed * (200.0f + Hash(i + 120) * 300.0f);
         }
-        glm::mat4 block = Joint(IDENTITY, center, yaw, {0, 1, 0}) * glm::rotate(IDENTITY, glm::radians(spin), glm::vec3(1, 0, 0));
-        renderer.DrawCube(block, {0, 0, 0}, size, {gray, gray * 0.97f, gray * 1.05f});
+        // 오른쪽부터 적용: X축으로 굴리고(spin) → Y축으로 비틀고(yaw) → 바위 자리로 옮긴다.
+        glm::mat4 block = glm::translate(glm::mat4(1.0f), center) * glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y) *
+                          glm::rotate(glm::mat4(1.0f), glm::radians(spin), AXIS_X);
+        DrawCube(block, {0, 0, 0}, size, {gray, gray * 0.97f, gray * 1.05f});
     }
 }
 
-void DrawCrackPit(Renderer &renderer, const Obstacle &obstacle, float halfWidth)
+void DrawCrackPit(const Obstacle &obstacle, float halfWidth)
 {
+    const glm::mat4 world(1.0f);
     const glm::vec3 cliff(0.3f, 0.17f, 0.12f);
     const float depth = 5.0f, width = halfWidth * 2.0f;
     float front = obstacle.position.z - obstacle.halfSize.z, back = obstacle.position.z + obstacle.halfSize.z;
     // 바닥과 겹쳐 깜빡이지 않도록 절벽 윗면을 바닥보다 살짝 낮춘다.
-    renderer.DrawCube(IDENTITY, {0, -depth * 0.5f - 0.01f, front - 0.5f}, {width, depth, 1.0f}, cliff);
-    renderer.DrawCube(IDENTITY, {0, -depth * 0.5f - 0.01f, back + 0.5f}, {width, depth, 1.0f}, cliff);
+    DrawCube(world, {0, -depth * 0.5f - 0.01f, front - 0.5f}, {width, depth, 1.0f}, cliff);
+    DrawCube(world, {0, -depth * 0.5f - 0.01f, back + 0.5f}, {width, depth, 1.0f}, cliff);
     // 바닥 깊은 곳의 불빛: 조명과 무관하게 빛난다.
-    renderer.DrawGlowCube(IDENTITY, {0, -depth + 0.4f, obstacle.position.z}, {width, 0.2f, obstacle.halfSize.z * 2.0f},
-                          {0.95f, 0.38f, 0.08f});
-    renderer.DrawGlowCube(IDENTITY, {0, -depth + 0.55f, obstacle.position.z}, {width, 0.1f, obstacle.halfSize.z * 0.7f},
-                          {1.0f, 0.75f, 0.25f});
+    DrawGlowCube(world, {0, -depth + 0.4f, obstacle.position.z}, {width, 0.2f, obstacle.halfSize.z * 2.0f}, {0.95f, 0.38f, 0.08f});
+    DrawGlowCube(world, {0, -depth + 0.55f, obstacle.position.z}, {width, 0.1f, obstacle.halfSize.z * 0.7f}, {1.0f, 0.75f, 0.25f});
 }
 
-void DrawExitMarker(Renderer &renderer, float z, float halfWidth)
+void DrawExitMarker(float z, float halfWidth)
 {
+    const glm::mat4 world(1.0f);
     const glm::vec3 color(0.3f, 0.9f, 0.4f);
-    renderer.DrawCube(IDENTITY, {-halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
-    renderer.DrawCube(IDENTITY, {halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
-    renderer.DrawCube(IDENTITY, {0, 5.0f, z}, {halfWidth * 2 + 0.7f, 0.7f, 0.7f}, color);
-    renderer.DrawGlowCube(IDENTITY, {0, 0.02f, z}, {halfWidth * 2, 0.04f, 0.4f}, {0.85f, 1.0f, 0.85f}); // 결승선.
+    DrawCube(world, {-halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
+    DrawCube(world, {halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
+    DrawCube(world, {0, 5.0f, z}, {halfWidth * 2 + 0.7f, 0.7f, 0.7f}, color);
+    DrawGlowCube(world, {0, 0.02f, z}, {halfWidth * 2, 0.04f, 0.4f}, {0.85f, 1.0f, 0.85f}); // 결승선.
 }
 
-namespace
-{
-const float WALL_STEP = 5.0f;
+// ── 협곡 ──
+static constexpr float WALL_STEP = 5.0f;
 
 // 절벽 한 덩어리의 모양. 그리기와 불 위치 계산이 같은 값을 쓰도록 한곳에서 만든다.
 struct WallBlock
@@ -192,7 +253,7 @@ struct WallBlock
     float treeZ, treeHeight;
 };
 
-WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart)
+static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart)
 {
     int seed = index * 2 + sideIndex;
     WallBlock block;
@@ -209,29 +270,44 @@ WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart)
 }
 
 // 아래층 위, 위층 앞의 턱(폭 1.2m) 가운데.
-glm::vec3 TreeBase(const WallBlock &block) { return {block.side * (block.inner + 0.6f), block.height, block.treeZ}; }
+static glm::vec3 TreeBase(const WallBlock &block)
+{
+    return {block.side * (block.inner + 0.6f), block.height, block.treeZ};
+}
 
-void DrawBurntTree(Renderer &renderer, const WallBlock &block, int seed)
+static glm::mat4 TreeModel(const WallBlock &block)
+{
+    return glm::translate(glm::mat4(1.0f), TreeBase(block));
+}
+
+// 가지 하나의 좌표계: 줄기 높이 heightOnTrunk에서 yaw만큼 돌아선 뒤 tilt만큼 바깥으로 기운다.
+static glm::mat4 BranchModel(const glm::mat4 &tree, float heightOnTrunk, float yaw, float tilt)
+{
+    // 오른쪽부터 적용: X축으로 기울이고(tilt) → Y축으로 돌리고(yaw) → 줄기 위 높이로 옮긴다 → 나무 좌표계.
+    return tree * glm::translate(glm::mat4(1.0f), glm::vec3(0, heightOnTrunk, 0)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y) * glm::rotate(glm::mat4(1.0f), glm::radians(tilt), AXIS_X);
+}
+
+static void DrawBurntTree(const WallBlock &block, int seed)
 {
     const glm::vec3 charred(0.1f, 0.07f, 0.06f), ember(1.0f, 0.45f, 0.1f);
-    glm::mat4 base = glm::translate(IDENTITY, TreeBase(block));
+    const glm::mat4 tree = TreeModel(block);
     float h = block.treeHeight;
-    renderer.DrawCube(base, {0, h * 0.5f, 0}, {0.2f, h, 0.2f}, charred); // 줄기.
+    DrawCube(tree, {0, h * 0.5f, 0}, {0.2f, h, 0.2f}, charred); // 줄기.
     for (int i = 0; i < 3; ++i) // 비스듬히 뻗은 가지.
     {
         float yaw = Hash(seed + i * 7) * 360.0f, tilt = 35.0f + Hash(seed + i * 11) * 30.0f;
         float length = h * (0.35f + Hash(seed + i * 13) * 0.3f);
-        glm::mat4 turned = Joint(base, {0, h * (0.45f + 0.2f * static_cast<float>(i)), 0}, yaw, {0, 1, 0});
-        glm::mat4 branch = Joint(turned, {0, 0, 0}, tilt, {1, 0, 0});
-        renderer.DrawCube(branch, {0, length * 0.5f, 0}, {0.1f, length, 0.1f}, charred);
+        glm::mat4 branch = BranchModel(tree, h * (0.45f + 0.2f * static_cast<float>(i)), yaw, tilt);
+        DrawCube(branch, {0, length * 0.5f, 0}, {0.1f, length, 0.1f}, charred);
     }
-    renderer.DrawGlowCube(base, {0, 0.12f, 0}, {0.5f, 0.24f, 0.5f}, ember); // 밑동의 달아오른 숯불.
+    DrawGlowCube(tree, {0, 0.12f, 0}, {0.5f, 0.24f, 0.5f}, ember); // 밑동의 달아오른 숯불.
 }
-} // namespace
 
-void DrawCanyonWalls(Renderer &renderer, float halfWidth, float zStart, float zEnd)
+void DrawCanyonWalls(float halfWidth, float zStart, float zEnd)
 {
     // 크기·색이 조금씩 다른 암석 덩어리를 두 층으로 쌓아 절벽을 만든다. 안쪽 면은 바닥 가장자리 밖에 둔다.
+    const glm::mat4 world(1.0f);
     const float depth = 4.0f;
     int count = static_cast<int>(std::ceil((zEnd - zStart) / WALL_STEP));
     for (int index = 0; index < count; ++index)
@@ -242,11 +318,14 @@ void DrawCanyonWalls(Renderer &renderer, float halfWidth, float zStart, float zE
             glm::vec3 color = glm::vec3(0.56f, 0.32f, 0.21f) * block.tone;
             float centerZ = block.z + WALL_STEP * 0.5f;
             // 아래쪽은 균열 깊이까지 내려가 구덩이의 옆면이 된다.
-            renderer.DrawCube(IDENTITY, {block.side * (block.inner + depth * 0.5f), (block.height - 5.0f) * 0.5f, centerZ},
-                              {depth, block.height + 5.0f, WALL_STEP}, color);
-            renderer.DrawCube(IDENTITY, {block.side * (block.inner + 1.2f + depth * 0.5f), block.height + block.upper * 0.5f, centerZ},
-                              {depth, block.upper, WALL_STEP}, color * 0.9f);
-            if (block.burning) { DrawBurntTree(renderer, block, index * 2 + sideIndex + 2000); }
+            DrawCube(world, {block.side * (block.inner + depth * 0.5f), (block.height - 5.0f) * 0.5f, centerZ},
+                     {depth, block.height + 5.0f, WALL_STEP}, color);
+            DrawCube(world, {block.side * (block.inner + 1.2f + depth * 0.5f), block.height + block.upper * 0.5f, centerZ},
+                     {depth, block.upper, WALL_STEP}, color * 0.9f);
+            if (block.burning)
+            {
+                DrawBurntTree(block, index * 2 + sideIndex + 2000);
+            }
         }
     }
 }
@@ -260,7 +339,10 @@ std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd)
         for (int sideIndex = 0; sideIndex < 2; ++sideIndex)
         {
             WallBlock block = MakeWallBlock(index, sideIndex, halfWidth, zStart);
-            if (!block.burning) { continue; }
+            if (!block.burning)
+            {
+                continue;
+            }
             FireSpot spot;
             spot.position = TreeBase(block) + glm::vec3(0.0f, block.treeHeight * 0.45f, 0.0f);
             spot.scale = 0.8f + block.treeHeight * 0.35f;
@@ -270,22 +352,22 @@ std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd)
     return spots;
 }
 
-void DrawBurningLog(Renderer &renderer, const Hazard &hazard, float time)
+void DrawBurningLog(const Hazard &hazard, float time)
 {
     const glm::vec3 bark(0.2f, 0.12f, 0.08f), charred(0.08f, 0.06f, 0.05f);
     glm::vec3 size = hazard.halfSize * 2.0f;
-    glm::mat4 base = glm::translate(IDENTITY, hazard.position);
-    renderer.DrawCube(base, {0, hazard.halfSize.y, 0}, size, bark);
+    const glm::mat4 base = glm::translate(glm::mat4(1.0f), hazard.position);
+    DrawCube(base, {0, hazard.halfSize.y, 0}, size, bark);
     for (float side : {-1.0f, 1.0f}) // 양 끝의 그을린 단면.
     {
-        renderer.DrawCube(base, {side * (hazard.halfSize.x + 0.03f), hazard.halfSize.y, 0}, {0.06f, size.y * 0.8f, size.z * 0.8f}, charred);
+        DrawCube(base, {side * (hazard.halfSize.x + 0.03f), hazard.halfSize.y, 0}, {0.06f, size.y * 0.8f, size.z * 0.8f}, charred);
     }
     // 갈라진 틈으로 보이는 숯불: 조각마다 다른 박자로 밝기와 크기가 일렁인다.
     for (int i = 0; i < 5; ++i)
     {
         float flicker = 0.75f + 0.25f * std::sin(time * (7.0f + static_cast<float>(i) * 1.7f) + static_cast<float>(i));
         float x = (static_cast<float>(i) - 2.0f) * hazard.halfSize.x * 0.4f;
-        renderer.DrawGlowCube(base, {x, size.y + 0.01f, (Hash(i + 500) - 0.5f) * size.z * 0.5f},
-                              {size.x * 0.14f * flicker, 0.06f, size.z * 0.35f}, glm::vec3(1.0f, 0.5f, 0.1f) * flicker);
+        DrawGlowCube(base, {x, size.y + 0.01f, (Hash(i + 500) - 0.5f) * size.z * 0.5f},
+                     {size.x * 0.14f * flicker, 0.06f, size.z * 0.35f}, glm::vec3(1.0f, 0.5f, 0.1f) * flicker);
     }
 }

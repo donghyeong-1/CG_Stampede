@@ -2,23 +2,21 @@
 #include "core/Platform.h"
 #include <mmsystem.h>
 
-namespace
-{
-const unsigned int SAMPLE_RATE = 22050u;
-const float RATE = 22050.0f;
-const float TWO_PI = 6.2831853f;
-bool muted = false;
-std::vector<char> waves[static_cast<size_t>(Sfx::Count)]; // 메모리에 만든 WAV 파일(재생 중에도 살아 있어야 한다).
+static constexpr unsigned int SAMPLE_RATE = 22050u;
+static constexpr float RATE = 22050.0f;
+static constexpr float TWO_PI = 6.2831853f;
+static bool muted = false;
+static std::vector<char> waves[static_cast<size_t>(Sfx::Count)]; // 메모리에 만든 WAV 파일(재생 중에도 살아 있어야 한다).
 
-unsigned int noiseSeed = 12345u;
-float Noise() // -1 ~ 1.
+static unsigned int noiseSeed = 12345u;
+static float Noise() // -1 ~ 1.
 {
     noiseSeed = noiseSeed * 1664525u + 1013904223u;
     return static_cast<float>((noiseSeed >> 8) & 0xFFFFu) / 32767.5f - 1.0f;
 }
 
 // 한 음: 주파수가 from → to로 미끄러지고, 소리 크기는 점점 줄어든다. noise는 잡음 비율(0~1).
-void AddTone(std::vector<float> &samples, float start, float duration, float from, float to, float volume, float noise = 0.0f)
+static void AddTone(std::vector<float> &samples, float start, float duration, float from, float to, float volume, float noise = 0.0f)
 {
     size_t first = static_cast<size_t>(start * RATE), count = static_cast<size_t>(duration * RATE);
     if (samples.size() < first + count) { samples.resize(first + count, 0.0f); }
@@ -33,7 +31,7 @@ void AddTone(std::vector<float> &samples, float start, float duration, float fro
     }
 }
 
-std::vector<float> Synthesize(Sfx sfx)
+static std::vector<float> Synthesize(Sfx sfx)
 {
     std::vector<float> s;
     switch (sfx)
@@ -57,13 +55,13 @@ std::vector<float> Synthesize(Sfx sfx)
     return s;
 }
 
-void Put(std::vector<char> &out, unsigned int value, int bytes)
+static void Put(std::vector<char> &out, unsigned int value, int bytes)
 {
     for (int i = 0; i < bytes; ++i) { out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFu)); }
 }
 
 // 16비트 모노 PCM WAV(RIFF) 형식으로 포장한다.
-std::vector<char> MakeWav(const std::vector<float> &samples)
+static std::vector<char> MakeWav(const std::vector<float> &samples)
 {
     std::vector<char> wav;
     unsigned int dataBytes = static_cast<unsigned int>(samples.size() * 2);
@@ -86,7 +84,6 @@ std::vector<char> MakeWav(const std::vector<float> &samples)
     }
     return wav;
 }
-} // namespace
 
 void SetSoundMuted(bool value)
 {

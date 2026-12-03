@@ -46,3 +46,10 @@ constexpr float CAMERA_FOLLOW_SPEED = 6.0f;
 
 // 바닥 텍스처 한 장이 덮는 길이(m).
 constexpr float FLOOR_TILE_METERS = 4.0f;
+
+// 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
+constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).
+constexpr float SHININESS = 64.0f;             // 거울 반사 지수(클수록 하이라이트가 작고 날카롭다).
+constexpr float LIGHT_DISTANCE = 300.0f;       // 광원을 카메라 초점에서 이만큼 멀리 둔다(멀수록 방향광에 가깝다).
+constexpr float LIGHT_INTENSITY_START = 0.96f; // 시작 지점의 lightColor 세기.
+constexpr float LIGHT_INTENSITY_END = 0.82f;   // 출구 지점의 lightColor 세기.

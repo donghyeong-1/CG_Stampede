@@ -1,143 +1,305 @@
 #include "render/Renderer.h"
-#include "render/Texture.h"
+#include "core/Config.h"
 
-bool Renderer::Init()
+GLuint VAO = 0, VBO = 0;
+DrawRange cubeRange{}, quadRange{}, floorRange{};
+
+static std::vector<Vertex> meshVertices; // VBO에 올린 정점 전체(육면체 → 사각형 → 바닥 순).
+static glm::vec3 sceneViewPos(0.0f);     // 이번 장면의 카메라 위치(반투명 정렬 기준).
+
+static const glm::vec3 SKY_COLOR(0.62f, 0.38f, 0.26f); // 산불 연기가 낀 하늘색. 안개 색으로도 쓴다.
+static constexpr float FOG_MAX_AMOUNT = 0.6f;          // 가장 먼 곳도 하늘색이 60%까지만 섞인다.
+
+// 반투명 육면체 목록. 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
+struct TransparentCube
 {
-    if (!phong.Load("shaders/phong.vert", "shaders/phong.frag")) { return false; }
-    if (!ui.Load("shaders/ui.vert", "shaders/ui.frag")) { return false; }
-    cube.Create(MakeCubeVertices());
-    floorPlane.Create(MakeFloorVertices());
-    quad.Create(MakeQuadVertices());
-    floorTexture = LoadBmpTexture("assets/textures/ground.bmp");
-    if (!floorTexture) { floorTexture = MakeCheckerTexture(256, 8, {0.85f, 0.7f, 0.5f}, {0.7f, 0.55f, 0.38f}); }
-    return true;
+    glm::mat4 model;
+    glm::vec3 color;
+    float alpha;
+    float distance; // 카메라까지 거리.
+};
+static constexpr int MAX_TRANSPARENT_CUBES = 256;
+static TransparentCube transparentCubes[MAX_TRANSPARENT_CUBES];
+static int transparentCount = 0;
+
+// ── 정점 만들기 ──
+static void AddVertex(std::vector<Vertex> &vertices, const glm::vec3 &p, const glm::vec3 &n, float u, float v)
+{
+    vertices.push_back({p.x, p.y, p.z, n.x, n.y, n.z, u, v});
 }
 
-void Renderer::Shutdown()
+// 사각형 a-b-c-d(바깥에서 볼 때 반시계 방향)를 삼각형 2개로 넣는다. 법선은 두 변의 외적.
+static void AddQuad(std::vector<Vertex> &vertices, const glm::vec3 &a, const glm::vec3 &b, const glm::vec3 &c,
+                    const glm::vec3 &d, float uMax = 1.0f, float vMax = 1.0f)
 {
-    cube.Destroy();
-    floorPlane.Destroy();
-    quad.Destroy();
-    if (floorTexture) { glDeleteTextures(1, &floorTexture); }
-    floorTexture = 0;
-    textCache.Destroy();
-    phong.Destroy();
-    ui.Destroy();
+    const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a));
+    AddVertex(vertices, a, normal, 0, 0);
+    AddVertex(vertices, b, normal, uMax, 0);
+    AddVertex(vertices, c, normal, uMax, vMax);
+    AddVertex(vertices, a, normal, 0, 0);
+    AddVertex(vertices, c, normal, uMax, vMax);
+    AddVertex(vertices, d, normal, 0, vMax);
 }
 
-void Renderer::BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &eye,
-                          const DirLight &light, int framebufferWidth, int framebufferHeight)
+// 중심이 원점이고 한 변이 1인 육면체(실습30 BuildCube). 면마다 반시계 방향이라 바깥 법선이 된다.
+static DrawRange BuildCube(std::vector<Vertex> &vertices)
 {
-    glViewport(0, 0, framebufferWidth, framebufferHeight);
+    const glm::vec3 points[]{
+        {-.5f, -.5f, -.5f}, {.5f, -.5f, -.5f}, {.5f, .5f, -.5f}, {-.5f, .5f, -.5f},
+        {-.5f, -.5f, .5f},  {.5f, -.5f, .5f},  {.5f, .5f, .5f},  {-.5f, .5f, .5f}};
+    const int indices[][4]{{4, 5, 6, 7}, {5, 1, 2, 6}, {1, 0, 3, 2}, {0, 4, 7, 3}, {7, 6, 2, 3}, {0, 1, 5, 4}};
+    DrawRange range{static_cast<GLint>(vertices.size()), 36};
+    for (const auto &f : indices)
+    {
+        AddQuad(vertices, points[f[0]], points[f[1]], points[f[2]], points[f[3]]);
+    }
+    return range;
+}
+
+// UI용 단위 사각형 (0,0)~(1,1), z = 0. UV도 (0,0)~(1,1)이라 화면 위쪽(y = 0)이 v = 0이다.
+static DrawRange BuildQuad(std::vector<Vertex> &vertices)
+{
+    DrawRange range{static_cast<GLint>(vertices.size()), 6};
+    AddQuad(vertices, {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0});
+    return range;
+}
+
+static void UploadVertices()
+{
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(meshVertices.size() * sizeof(Vertex)),
+                 meshVertices.data(), GL_STATIC_DRAW);
+}
+
+void InitBuffer()
+{
+    meshVertices.clear();
+    cubeRange = BuildCube(meshVertices);
+    quadRange = BuildQuad(meshVertices);
+    floorRange = {static_cast<GLint>(meshVertices.size()), 0}; // 바닥은 BuildFloor에서 채운다.
+
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+    glGenBuffers(1, &VBO);
+    UploadVertices();
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void *>(offsetof(Vertex, nx)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void *>(offsetof(Vertex, u)));
+    glEnableVertexAttribArray(2);
+}
+
+void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth)
+{
+    meshVertices.resize(static_cast<size_t>(floorRange.first)); // 이전 바닥을 지운다.
+    for (const FloorPiece &piece : pieces)
+    {
+        if (piece.zEnd <= piece.zStart)
+        {
+            continue;
+        }
+        // 위(+Y)에서 볼 때 반시계 방향. UV = 월드 (x, z) / 타일 길이.
+        float u0 = -halfWidth / FLOOR_TILE_METERS, u1 = halfWidth / FLOOR_TILE_METERS;
+        float v0 = piece.zStart / FLOOR_TILE_METERS, v1 = piece.zEnd / FLOOR_TILE_METERS;
+        const glm::vec3 up(0, 1, 0);
+        const glm::vec3 a(-halfWidth, 0, piece.zStart), b(-halfWidth, 0, piece.zEnd);
+        const glm::vec3 c(halfWidth, 0, piece.zEnd), d(halfWidth, 0, piece.zStart);
+        AddVertex(meshVertices, a, up, u0, v0);
+        AddVertex(meshVertices, b, up, u0, v1);
+        AddVertex(meshVertices, c, up, u1, v1);
+        AddVertex(meshVertices, a, up, u0, v0);
+        AddVertex(meshVertices, c, up, u1, v1);
+        AddVertex(meshVertices, d, up, u1, v0);
+    }
+    floorRange.count = static_cast<GLsizei>(meshVertices.size()) - floorRange.first;
+    UploadVertices();
+}
+
+void DeleteShaderBuffer()
+{
+    DeleteTextTextures();
+    glDeleteTextures(1, &floorTexture);
+    glDeleteBuffers(1, &VBO);
+    glDeleteVertexArrays(1, &VAO);
+    glDeleteProgram(shaderProgramID);
+    floorTexture = VBO = VAO = shaderProgramID = 0;
+}
+
+// ── 월드(3D) ──
+void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light)
+{
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
     glDisable(GL_BLEND);
-    const glm::vec3 sky(0.62f, 0.38f, 0.26f); // 산불 연기가 낀 하늘색. 안개 색으로도 쓴다.
-    glClearColor(sky.r, sky.g, sky.b, 1.0f);
+    glClearColor(SKY_COLOR.r, SKY_COLOR.g, SKY_COLOR.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    phong.Use();
-    phong.SetMat4("uViewProj", projection * view);
-    phong.SetVec3("uViewPos", eye);
-    phong.SetVec3("uLightDir", light.directionToLight);
-    phong.SetVec3("uLightColor", light.color);
-    phong.SetFloat("uAmbient", light.ambient);
-    phong.SetFloat("uShininess", 32.0f);
-    phong.SetFloat("uSpecular", 0.25f);
-    phong.SetInt("uTexture", 0);
-    phong.SetVec3("uFogColor", sky);
-    phong.SetVec2("uUvOffset", glm::vec2(0.0f));
-    phong.SetInt("uUnlit", 0);
+    glUseProgram(shaderProgramID);
+    glBindVertexArray(VAO);
+    glUniformMatrix4fv(uniforms.view, 1, GL_FALSE, glm::value_ptr(view));
+    glUniformMatrix4fv(uniforms.projection, 1, GL_FALSE, glm::value_ptr(projection));
+    glUniform3fv(uniforms.viewPos, 1, glm::value_ptr(viewPos));
+    glUniform3fv(uniforms.lightPos, 1, glm::value_ptr(light.position));
+    glUniform3fv(uniforms.lightColor, 1, glm::value_ptr(light.color));
+    glUniform1f(uniforms.ambientStrength, AMBIENT_STRENGTH);
+    glUniform1f(uniforms.shininess, SHININESS);
+    glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(SKY_COLOR));
+    glUniform1f(uniforms.fogAmount, FOG_MAX_AMOUNT);
+    glUniform1f(uniforms.alpha, 1.0f);
+    glUniform1i(uniforms.useTexture, 0);
+    sceneViewPos = viewPos;
+    transparentCount = 0;
 }
 
-void Renderer::DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
-                        const glm::vec3 &color, float highlight, float alpha)
+// 모델 행렬·색·조명 여부를 넘기고 VBO의 range 부분을 그린다(실습26 DrawVertices).
+static void DrawShape(const DrawRange &range, const glm::mat4 &model, const glm::vec3 &color, bool lit)
 {
-    glm::mat4 model = parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size);
-    phong.SetMat4("uModel", model);
-    phong.SetMat3("uNormalMatrix", glm::transpose(glm::inverse(glm::mat3(model))));
-    phong.SetVec3("uColor", color);
-    phong.SetFloat("uHighlight", highlight);
-    phong.SetFloat("uAlpha", alpha);
-    phong.SetInt("uUseTexture", 0);
-    phong.SetVec2("uUvScale", glm::vec2(1.0f));
-    cube.Draw();
+    glUniformMatrix4fv(uniforms.model, 1, GL_FALSE, glm::value_ptr(model));
+    glUniform3fv(uniforms.objectColor, 1, glm::value_ptr(color));
+    glUniform1i(uniforms.useLighting, lit ? 1 : 0);
+    glDrawArrays(GL_TRIANGLES, range.first, range.count);
 }
 
-void Renderer::DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
-                            const glm::vec3 &color)
+static glm::mat4 CubeModel(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size)
 {
-    phong.SetInt("uUnlit", 1);
-    DrawCube(parent, position, size, color);
-    phong.SetInt("uUnlit", 0);
+    // 오른쪽부터 적용: 단위 육면체를 size로 늘리고(S) → position으로 옮기고(T) → 부모 좌표계에 붙인다.
+    return parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size);
 }
 
-void Renderer::DrawFloor(float halfWidth, float zStart, float zEnd, float tileMeters)
+void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
 {
-    float length = zEnd - zStart;
-    if (length <= 0.0f) { return; }
-    glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, zStart)) *
-                      glm::scale(glm::mat4(1.0f), glm::vec3(halfWidth, 1.0f, length));
-    // 메시 UV는 (0~1, 0~1). 월드 길이 / 타일 길이만큼 반복하고, 시작 z만큼 밀어 조각 사이 무늬를 잇는다.
-    glm::vec2 uvRepeat(2.0f * halfWidth / tileMeters, length / tileMeters);
-    phong.SetMat4("uModel", model);
-    phong.SetMat3("uNormalMatrix", glm::mat3(1.0f));
-    phong.SetVec3("uColor", glm::vec3(1.0f));
-    phong.SetFloat("uHighlight", 0.0f);
-    phong.SetFloat("uAlpha", 1.0f);
-    phong.SetInt("uUseTexture", 1);
-    phong.SetVec2("uUvScale", uvRepeat);
-    phong.SetVec2("uUvOffset", glm::vec2(0.0f, zStart / tileMeters));
+    DrawShape(cubeRange, CubeModel(parent, position, size), color, true);
+}
+
+void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
+{
+    DrawShape(cubeRange, CubeModel(parent, position, size), color, false);
+}
+
+void DrawFloor()
+{
+    if (floorRange.count <= 0)
+    {
+        return;
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, floorTexture);
-    floorPlane.Draw();
-    phong.SetVec2("uUvOffset", glm::vec2(0.0f));
+    glUniform1i(uniforms.useTexture, 1);
+    DrawShape(floorRange, glm::mat4(1.0f), glm::vec3(1.0f), true); // 정점이 이미 월드 좌표다.
+    glUniform1i(uniforms.useTexture, 0);
 }
 
-void Renderer::BeginUi(int framebufferWidth, int framebufferHeight)
+void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
+                         const glm::vec3 &color, float alpha)
 {
-    glViewport(0, 0, framebufferWidth, framebufferHeight);
+    if (transparentCount >= MAX_TRANSPARENT_CUBES)
+    {
+        return;
+    }
+    glm::mat4 model = CubeModel(parent, position, size);
+    float distance = glm::length(glm::vec3(model[3]) - sceneViewPos); // model[3] = 육면체 중심의 월드 위치.
+    transparentCubes[transparentCount++] = {model, color, alpha, distance};
+}
+
+void DrawTransparentObjects()
+{
+    if (transparentCount == 0)
+    {
+        return;
+    }
+    // 먼 것부터 그려야 뒤에 있는 반투명 물체 위에 앞의 것이 섞인다.
+    std::sort(transparentCubes, transparentCubes + transparentCount,
+              [](const TransparentCube &a, const TransparentCube &b) { return a.distance > b.distance; });
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE); // 반투명 물체끼리 서로 가리지 않도록 깊이 쓰기를 끈다(깊이 검사는 그대로).
+    for (int i = 0; i < transparentCount; ++i)
+    {
+        const TransparentCube &cube = transparentCubes[i];
+        glUniform1f(uniforms.alpha, cube.alpha);
+        // 볼록한 육면체: 뒷면을 먼저, 앞면을 나중에 그린다(실습31).
+        glCullFace(GL_FRONT);
+        DrawShape(cubeRange, cube.model, cube.color, true);
+        glCullFace(GL_BACK);
+        DrawShape(cubeRange, cube.model, cube.color, true);
+    }
+    glUniform1f(uniforms.alpha, 1.0f);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    transparentCount = 0;
+}
+
+// ── UI(2D) ──
+void BeginUi(int framebufferWidth, int framebufferHeight)
+{
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    ui.Use();
+    glUseProgram(shaderProgramID);
+    glBindVertexArray(VAO);
     // 픽셀 좌표(좌상단 원점) → NDC. bottom/top을 뒤집어 y가 아래로 증가하게 한다.
-    ui.SetMat4("uProjection", glm::ortho(0.0f, static_cast<float>(framebufferWidth),
-                                         static_cast<float>(framebufferHeight), 0.0f, -1.0f, 1.0f));
+    glm::mat4 projection = glm::ortho(0.0f, static_cast<float>(framebufferWidth),
+                                      static_cast<float>(framebufferHeight), 0.0f, -1.0f, 1.0f);
+    glm::mat4 view(1.0f);
+    glUniformMatrix4fv(uniforms.view, 1, GL_FALSE, glm::value_ptr(view));
+    glUniformMatrix4fv(uniforms.projection, 1, GL_FALSE, glm::value_ptr(projection));
+    glUniform1i(uniforms.useLighting, 0);
+    glUniform1i(uniforms.useTexture, 0);
+    glUniform1f(uniforms.fogAmount, 0.0f);
 }
 
-void Renderer::DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba)
+// 단위 사각형을 (x, y)에 width × height 크기로 그린다.
+static void DrawUiQuad(float x, float y, float width, float height, const glm::vec4 &rgba)
 {
-    ui.SetInt("uUseTexture", 0);
-    ui.SetVec4("uRect", glm::vec4(x, y, width, height));
-    ui.SetVec4("uColor", rgba);
-    quad.Draw();
+    // 오른쪽부터 적용: 단위 사각형을 픽셀 크기로 늘리고(S) → 화면 위치로 옮긴다(T).
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f)) *
+                      glm::scale(glm::mat4(1.0f), glm::vec3(width, height, 1.0f));
+    glUniformMatrix4fv(uniforms.model, 1, GL_FALSE, glm::value_ptr(model));
+    glUniform3fv(uniforms.objectColor, 1, glm::value_ptr(glm::vec3(rgba)));
+    glUniform1f(uniforms.alpha, rgba.a);
+    glDrawArrays(GL_TRIANGLES, quadRange.first, quadRange.count);
 }
 
-float Renderer::DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
-                          TextAlign align)
+void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba)
 {
-    if (text.empty()) { return 0.0f; }
-    const TextTexture &label = textCache.Get(text, static_cast<int>(std::lround(pixelHeight)));
-    if (!label.texture) { return 0.0f; }
+    DrawUiQuad(x, y, width, height, rgba);
+}
+
+float DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba, TextAlign align)
+{
+    if (text.empty())
+    {
+        return 0.0f;
+    }
+    const TextTexture &label = GetTextTexture(text, static_cast<int>(std::lround(pixelHeight)));
+    if (!label.texture)
+    {
+        return 0.0f;
+    }
     float width = static_cast<float>(label.width), height = static_cast<float>(label.height);
-    if (align == TextAlign::Center) { x -= width * 0.5f; }
-    if (align == TextAlign::Right) { x -= width; }
-    ui.SetInt("uUseTexture", 1);
-    ui.SetInt("uTexture", 0);
+    if (align == TextAlign::Center)
+    {
+        x -= width * 0.5f;
+    }
+    if (align == TextAlign::Right)
+    {
+        x -= width;
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, label.texture);
-    ui.SetVec4("uRect", glm::vec4(std::floor(x), std::floor(y), width, height)); // 픽셀에 맞춰 글자를 또렷하게.
-    ui.SetVec4("uColor", rgba);
-    quad.Draw();
+    glUniform1i(uniforms.useTexture, 1);
+    DrawUiQuad(std::floor(x), std::floor(y), width, height, rgba); // 픽셀에 맞춰 글자를 또렷하게.
+    glUniform1i(uniforms.useTexture, 0);
     return width;
 }
 
-void Renderer::EndUi()
+void EndUi()
 {
+    glUniform1f(uniforms.alpha, 1.0f);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);

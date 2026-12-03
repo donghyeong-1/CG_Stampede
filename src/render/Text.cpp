@@ -1,10 +1,11 @@
 #include "render/Text.h"
+#include <unordered_map>
 
-namespace
-{
-const size_t MAX_ENTRIES = 300; // 초 단위 숫자처럼 계속 바뀌는 문자열이 쌓이지 않게 한다.
+static constexpr size_t MAX_TEXT_ENTRIES = 300; // 초 단위 숫자처럼 계속 바뀌는 문자열이 쌓이지 않게 한다.
+static std::unordered_map<std::string, TextTexture> textTextures; // 키: "크기:문자열".
 
-TextTexture Rasterize(const std::string &utf8, int pixelHeight)
+// 문자열을 GDI로 그려 텍스처 하나로 만든다.
+static TextTexture Rasterize(const std::string &utf8, int pixelHeight)
 {
     TextTexture result;
     int wideLength = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), nullptr, 0);
@@ -41,14 +42,20 @@ TextTexture Rasterize(const std::string &utf8, int pixelHeight)
         GdiFlush();
 
         // 검은 바탕에 흰 글자를 그렸으므로 밝기(초록 채널)가 곧 글자의 불투명도다.
-        const unsigned char *pixels = static_cast<const unsigned char *>(bits);
-        std::vector<unsigned char> alpha(static_cast<size_t>(width) * height);
-        for (size_t i = 0; i < alpha.size(); ++i) { alpha[i] = pixels[i * 4 + 1]; }
+        // 흰색(RGB = 255) + 알파로 올려 셰이더의 texel.a * alpha 식 하나로 그린다(색은 objectColor로 준다).
+        const unsigned char *bgra = static_cast<const unsigned char *>(bits);
+        std::vector<unsigned char> rgba(static_cast<size_t>(width) * height * 4);
+        for (size_t i = 0; i < rgba.size(); i += 4)
+        {
+            rgba[i] = rgba[i + 1] = rgba[i + 2] = 255;
+            rgba[i + 3] = bgra[i + 1];
+        }
 
         glGenTextures(1, &result.texture);
         glBindTexture(GL_TEXTURE_2D, result.texture);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, alpha.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        // GDI 비트맵은 첫 행이 글자 윗부분이고, UI 사각형도 v = 0이 화면 위쪽이므로 뒤집지 않고 올린다.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -63,22 +70,30 @@ TextTexture Rasterize(const std::string &utf8, int pixelHeight)
     DeleteDC(dc);
     return result;
 }
-} // namespace
 
-const TextTexture &TextCache::Get(const std::string &utf8, int pixelHeight)
+const TextTexture &GetTextTexture(const std::string &utf8, int pixelHeight)
 {
     std::string key = std::to_string(pixelHeight) + ":" + utf8;
-    auto found = entries.find(key);
-    if (found != entries.end()) { return found->second; }
-    if (entries.size() >= MAX_ENTRIES) { Destroy(); }
-    return entries.emplace(key, Rasterize(utf8, std::max(pixelHeight, 4))).first->second;
+    auto found = textTextures.find(key);
+    if (found != textTextures.end())
+    {
+        return found->second;
+    }
+    if (textTextures.size() >= MAX_TEXT_ENTRIES)
+    {
+        DeleteTextTextures();
+    }
+    return textTextures.emplace(key, Rasterize(utf8, std::max(pixelHeight, 4))).first->second;
 }
 
-void TextCache::Destroy()
+void DeleteTextTextures()
 {
-    for (auto &entry : entries)
+    for (auto &entry : textTextures)
     {
-        if (entry.second.texture) { glDeleteTextures(1, &entry.second.texture); }
+        if (entry.second.texture)
+        {
+            glDeleteTextures(1, &entry.second.texture);
+        }
     }
-    entries.clear();
+    textTextures.clear();
 }

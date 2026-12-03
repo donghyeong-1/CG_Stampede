@@ -1,43 +1,65 @@
-// [장수현] 렌더러. 월드(Phong) 그리기와 UI(직교 투영) 그리기를 담당한다.
-// 실습 23의 DrawCube(parent, position, size, color, vp)처럼 부모 행렬을 받아 계층 변환을 쌓는다.
+// [장수현] 그리기 함수 모음. 셰이더 1벌(shaders/vertex.glsl, fragment.glsl)로 월드(Phong 조명)와 UI(직교 투영)를 모두 그린다.
+// 정점은 InitBuffer()에서 VBO 하나에 모아 올리고, 도형마다 {first, count} 범위로 나눠 glDrawArrays 한다(실습30).
+// 월드 물체는 실습19·23의 DrawCube(parent, position, size, color)처럼 부모 행렬을 받아 계층 변환을 쌓는다.
 #pragma once
 #include "core/Platform.h"
 #include "render/Light.h"
-#include "render/Mesh.h"
 #include "render/Shader.h"
 #include "render/Text.h"
+#include "render/Texture.h"
+
+// 정점 하나: 위치, 법선, 텍스처 좌표(location 0, 1, 2).
+struct Vertex
+{
+    float x, y, z;
+    float nx, ny, nz;
+    float u, v;
+};
+
+// VBO 안에서 한 도형이 차지하는 범위(glDrawArrays의 first, count).
+struct DrawRange
+{
+    GLint first;
+    GLsizei count;
+};
+
+// 바닥 한 조각의 z 범위. 균열 자리는 비워 두고 조각으로 나눠 깐다.
+struct FloorPiece
+{
+    float zStart, zEnd;
+};
 
 enum class TextAlign { Left, Center, Right };
 
-class Renderer
-{
-public:
-    bool Init();
-    void Shutdown();
+extern GLuint VAO, VBO;
+extern DrawRange cubeRange, quadRange, floorRange;
 
-    // ── 월드(3D) ──
-    void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &eye,
-                    const DirLight &light, int framebufferWidth, int framebufferHeight);
-    // parent * T(position) * S(size). 크기는 전체 길이(반크기 아님).
-    void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
-                  const glm::vec3 &color, float highlight = 0.0f, float alpha = 1.0f);
-    // 조명을 받지 않고 색 그대로 그린다(균열 바닥의 불빛처럼 스스로 빛나는 면).
-    void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
-    // 바닥 조각: x 범위 [-halfWidth, halfWidth], z 범위 [zStart, zEnd]. 텍스처 한 장이 tileMeters를 덮고,
-    // 월드 좌표 기준으로 UV를 잡아 조각이 나뉘어도(균열) 무늬가 이어진다.
-    void DrawFloor(float halfWidth, float zStart, float zEnd, float tileMeters);
+// ── 준비·정리 ──
+void InitBuffer();         // VAO·VBO를 만들고 단위 육면체·단위 사각형을 올린다.
+void DeleteShaderBuffer(); // VAO·VBO·텍스처·글자 텍스처·셰이더 프로그램 해제.
+// 바닥 조각들을 월드 좌표 그대로 정점으로 만들어 VBO 끝에 붙여 다시 올린다. UV는 (x, z) / FLOOR_TILE_METERS이며
+// 1을 넘는 값은 GL_REPEAT로 반복되므로 조각이 나뉘어도 무늬가 이어진다. 스테이지를 만들 때 한 번 호출한다.
+void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth);
 
-    // ── UI(2D) ──  좌표는 프레임버퍼 픽셀, 좌상단 원점.
-    void BeginUi(int framebufferWidth, int framebufferHeight);
-    void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba);
-    // 글자(UTF-8, 한글 가능). (x, y)는 정렬 기준점의 윗변, pixelHeight는 글자 높이. 그린 폭을 반환한다.
-    float DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
-                    TextAlign align = TextAlign::Left);
-    void EndUi();
+// ── 월드(3D) ──
+// 화면을 지우고 view·projection·viewPos·조명을 한 번 넘긴다(실습26 BeginScene).
+void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light);
+// parent * T(position) * S(size). 크기는 전체 길이(반크기 아님).
+void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
+// 조명을 받지 않고 색 그대로 그린다(useLighting = false. 균열 바닥의 불빛처럼 스스로 빛나는 면).
+void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
+void DrawFloor(); // BuildFloor로 만든 바닥을 텍스처를 입혀 그린다.
+// 반투명 육면체를 목록에 넣어 두기만 한다. 실제 그리기는 DrawTransparentObjects()에서 먼 것부터 한다.
+void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
+                         const glm::vec3 &color, float alpha);
+// 불투명 물체를 모두 그린 뒤 호출한다. 카메라에서 먼 것부터 블렌딩으로 그리고, 그동안 깊이 쓰기를 끈다(실습31).
+void DrawTransparentObjects();
 
-private:
-    Shader phong, ui;
-    Mesh cube, floorPlane, quad;
-    GLuint floorTexture = 0;
-    TextCache textCache;
-};
+// ── UI(2D) ──  좌표는 프레임버퍼 픽셀, 좌상단 원점.
+// 같은 셰이더로 useLighting = false, view = 단위행렬, projection = glm::ortho(0, w, h, 0, -1, 1)을 넘긴다.
+void BeginUi(int framebufferWidth, int framebufferHeight);
+void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba);
+// 글자(UTF-8, 한글 가능). (x, y)는 정렬 기준점의 윗변, pixelHeight는 글자 높이. 그린 폭을 반환한다.
+float DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
+                TextAlign align = TextAlign::Left);
+void EndUi();
