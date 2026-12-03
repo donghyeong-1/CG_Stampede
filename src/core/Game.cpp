@@ -22,6 +22,7 @@ static bool autoPlay = false;
 static float elapsed = 0.0f;    // 실행 후 지난 시간(초).
 static float shakeLeft = 0.0f;  // 남은 흔들림 시간.
 static float shakePower = 0.0f; // 흔들림 세기(m).
+static int showcaseView = -1;   // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
 
 static int BrokenRocks()
 {
@@ -87,6 +88,12 @@ void InitGame(GLFWwindow *window, bool autoPlayMode)
     {
         gameState.bestTime = best;
     }
+}
+
+void StartShowcase(int view, int floorTexture)
+{
+    showcaseView = std::max(view, 0);
+    BuildShowcase(gameState, floorTexture);
 }
 
 // ── 입력 ──
@@ -304,8 +311,17 @@ void Update(float dt)
 void DrawScene()
 {
     const PlayerState &player = gameState.player;
-    BeginScene(ViewMatrix(), ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight), CameraEye(),
-               LightForProgress(player.progress, CameraTarget()));
+    const StageDef &stage = CurrentStage(gameState);
+    glm::mat4 view = ViewMatrix();
+    glm::vec3 eye = CameraEye();
+    if (showcaseView >= 0) // 전시 장면은 고정 카메라.
+    {
+        glm::vec3 target;
+        ShowcaseCamera(showcaseView, eye, target);
+        view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+    BeginScene(view, ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight), eye,
+               LightForProgress(player.progress, CameraTarget(), stage.lightStart, stage.lightEnd), WorldSkyColor(gameState));
 
     // 1) 불투명 물체: 바닥 → 협곡 → 장애물 → 동물 → 원숭이 → 효과 조각. 반투명 물체는 목록에 모아 둔다.
     DrawWorld(gameState, elapsed);
@@ -316,7 +332,7 @@ void DrawScene()
 
     // 3) UI: 직교 투영, 깊이 검사 끔, 블렌딩.
     BeginUi(gameState.framebufferWidth, gameState.framebufferHeight);
-    if (gameState.mode == GameMode::Title) { DrawTitle(gameState); }
+    if (gameState.mode == GameMode::Title && showcaseView < 0) { DrawTitle(gameState); } // 전시 장면에는 UI가 없다.
     if (gameState.mode == GameMode::Playing) { DrawPlayingHud(gameState); }
     if (gameState.mode == GameMode::Result) { DrawResult(gameState); }
     EndUi();

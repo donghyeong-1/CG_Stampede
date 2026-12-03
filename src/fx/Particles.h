@@ -31,3 +31,7 @@ void EmitFire(const glm::vec3 &position, float scale, float dt);     // 불꽃�
 void EmitEmbers(const glm::vec3 &center, float dt);                  // 바람에 날리는 불티.
 void EmitDust(const glm::vec3 &position, float perSecond, float dt); // 발굽 뒤 흙먼지.
 void BurstDust(const glm::vec3 &position, int count, float power);   // 착지·파괴 때 한꺼번에.
+void EmitSmoke(const glm::vec3 &position, float scale, float dt);    // 꺼진 불길의 연기만.
+// 코끼리 물 뿌리기: position(코끝)에서 direction 쪽으로 파란 물 조각을 뿜는다.
+void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, float perSecond, float dt);
+void EmitSplash(const glm::vec3 &position, float perSecond, float dt); // 헤엄치는 동물 주위의 물보라(파란·흰 조각).
