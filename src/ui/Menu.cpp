@@ -1,21 +1,57 @@
 #include "ui/Menu.h"
+#include "logic/Stage.h"
+#include <cstdio>
 
 // 스테이지 카드의 강조 색과 한 줄 소개(인트로 카드에 쓴다). 인덱스 = STAGES 인덱스(3 = 훈련장).
 static const glm::vec3 STAGE_ACCENTS[PLAY_STAGE_COUNT + 1]{
     {1.0f, 0.55f, 0.15f}, {0.85f, 0.35f, 0.25f}, {0.3f, 0.72f, 0.85f}, {0.45f, 0.85f, 0.45f}};
 static const char *STAGE_INTROS[PLAY_STAGE_COUNT + 1]{
-    "동물: 가젤 · 들소    장애물: 균열 · 바위 · 불붙은 통나무",
+    "가젤로 균열을 넘고, 들소로 바위를 부수자",
     "새 동물: 코끼리    새 장애물: 불길 장벽 (물을 뿌려 끈다)",
     "새 동물: 하마    새 장애물: 강 (하마를 타고 건넌다)",
     "조향 · 피하기 · 갈아타기 · 도약 · 돌진을 차례로 익힌다",
 };
-// 카드에 그릴 그 스테이지의 대표 동물(새로 나오는 동물).
-static const AnimalType STAGE_ANIMALS[PLAY_STAGE_COUNT][2]{
-    {AnimalType::Gazelle, AnimalType::Bison},
-    {AnimalType::Elephant, AnimalType::Elephant},
-    {AnimalType::Hippo, AnimalType::Hippo},
-};
-static const int STAGE_ANIMAL_COUNTS[PLAY_STAGE_COUNT]{2, 1, 1};
+// 그 스테이지에 실제로 나오는 동물 종류(시작 동물 + 동물 떼). STAGES 정의에서 읽으므로 배치가 바뀌어도 맞는다.
+static int StageAnimalTypes(int stageIndex, AnimalType types[ANIMAL_TYPE_COUNT])
+{
+    bool present[ANIMAL_TYPE_COUNT]{};
+    if (StageDefined(stageIndex))
+    {
+        const StageDef &stage = STAGES[stageIndex];
+        present[static_cast<int>(stage.startAnimal)] = true;
+        for (const AnimalSpawn &spawn : stage.animals) { present[static_cast<int>(spawn.type)] = true; }
+    }
+    int count = 0;
+    for (int i = 0; i < ANIMAL_TYPE_COUNT; ++i)
+    {
+        if (present[i]) { types[count++] = static_cast<AnimalType>(i); }
+    }
+    return count;
+}
+
+// 그 스테이지에 나오는 동물·장애물 목록 한 줄(인트로 카드 둘째 줄). 예: "동물 가젤 · 들소   장애물 균열 · 바위 · 통나무"
+static std::string StageContentsText(int stageIndex)
+{
+    if (!StageDefined(stageIndex)) { return ""; }
+    const StageDef &stage = STAGES[stageIndex];
+    AnimalType types[ANIMAL_TYPE_COUNT];
+    int animalCount = StageAnimalTypes(stageIndex, types);
+    std::string text = "동물 ";
+    for (int i = 0; i < animalCount; ++i) { text += (i > 0 ? " · " : "") + std::string(GetAnimalInfo(types[i]).name); }
+    bool seen[OBSTACLE_TYPE_COUNT]{};
+    text += "    장애물 ";
+    bool first = true;
+    for (const ObstacleSpawn &spawn : stage.obstacles) // 처음 나오는 순서대로.
+    {
+        int kind = static_cast<int>(spawn.type);
+        if (seen[kind]) { continue; }
+        seen[kind] = true;
+        text += (first ? "" : " · ") + std::string(GetObstacleInfo(spawn.type).name);
+        first = false;
+    }
+    if (!stage.logs.empty()) { text += first ? "불붙은 통나무" : " · 불붙은 통나무"; }
+    return text;
+}
 
 static glm::vec3 StageAccent(int stageIndex)
 {
@@ -76,6 +112,7 @@ Menu CurrentMenu(const GameState &state)
         if (!state.paused) { break; }
         AddItem(menu, MenuAction::Resume, "계속", BUTTON_GREEN);
         AddItem(menu, MenuAction::Restart, "다시 시작", BUTTON_BLUE);
+        if (state.stageIndex == TUTORIAL_STAGE) { AddItem(menu, MenuAction::SkipTutorial, "튜토리얼 건너뛰기", BUTTON_GREEN * 0.8f); }
         AddItem(menu, MenuAction::OpenSelect, "스테이지 선택", BUTTON_GRAY);
         AddItem(menu, MenuAction::Quit, "종료", BUTTON_RED);
         break;
@@ -105,6 +142,12 @@ static UiRect RowRect(float centerX, float y, float w, float h, float gap, int n
     return {centerX - total * 0.5f + (w + gap) * static_cast<float>(index), y, w, h};
 }
 
+// 일시정지 메뉴 버튼 간격: 항목이 5개(훈련장의 건너뛰기 포함)면 조금 좁힌다.
+static float PauseStep(const Menu &menu, float u)
+{
+    return u * (menu.count > 4 ? 0.088f : 0.095f);
+}
+
 UiRect MenuItemRect(const GameState &state, const Menu &menu, int index)
 {
     float w = static_cast<float>(state.framebufferWidth), h = static_cast<float>(state.framebufferHeight);
@@ -119,9 +162,9 @@ UiRect MenuItemRect(const GameState &state, const Menu &menu, int index)
         return RowRect(cx, h * 0.25f + u * 0.46f, u * 0.3f, u * 0.075f, u * 0.04f, menu.count - PLAY_STAGE_COUNT,
                        index - PLAY_STAGE_COUNT);
     case GameMode::Playing:
-        return {cx - u * 0.2f, h * 0.33f + u * 0.095f * static_cast<float>(index), u * 0.4f, u * 0.075f};
+        return {cx - u * 0.2f, h * 0.31f + PauseStep(menu, u) * static_cast<float>(index), u * 0.4f, u * 0.072f};
     case GameMode::Result:
-        return RowRect(cx, h * 0.7f, u * 0.3f, u * 0.08f, u * 0.03f, menu.count, index);
+        return RowRect(cx, h * 0.7f, u * 0.34f, u * 0.08f, u * 0.03f, menu.count, index);
     default:
         return {0, 0, 0, 0};
     }
@@ -148,10 +191,22 @@ static void DrawMenuButton(const GameState &state, const Menu &menu, int index)
     if (selected) { color = glm::min(color * 1.35f + glm::vec3(0.05f), glm::vec3(1.0f)); }
     DrawRect(r.x, r.y, r.w, r.h, {color, item.locked ? 0.7f : 0.92f});
     if (selected) { DrawFrame(r, std::max(2.0f, u * 0.006f), UI_YELLOW); }
+    // 글자가 길면 ▶ 자리(양쪽 r.h × 0.5)를 남기고 버튼 폭에 맞게 줄인다. ▶는 글자 바로 왼쪽에 둔다.
     float size = r.h * 0.42f;
+    float maxWidth = r.w - r.h * 0.9f, textWidth = TextWidth(item.text, size);
+    if (textWidth > maxWidth && textWidth > 0.0f)
+    {
+        size *= maxWidth / textWidth;
+        textWidth = TextWidth(item.text, size);
+    }
     glm::vec4 textColor = item.locked ? UI_GRAY : UI_WHITE;
     Label(item.text, r.x + r.w * 0.5f, CenterTextY(r, size), size, textColor, TextAlign::Center);
-    if (selected) { Label("▶", r.x + r.h * 0.3f, CenterTextY(r, size * 0.8f), size * 0.8f, UI_YELLOW); }
+    if (selected)
+    {
+        float marker = r.h * 0.34f;
+        float markerX = std::max(r.x + r.h * 0.12f, r.x + r.w * 0.5f - textWidth * 0.5f - marker * 1.4f);
+        Label("▶", markerX, CenterTextY(r, marker), marker, UI_YELLOW);
+    }
 }
 
 // 자물쇠: 몸통 사각형 + 고리(사각형 3개).
@@ -192,13 +247,13 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index)
     else
     {
         // 대표 동물 아이콘, 별, 최고 기록.
-        int animalCount = STAGE_ANIMAL_COUNTS[std::clamp(stage, 0, PLAY_STAGE_COUNT - 1)];
-        float icon = r.h * 0.2f, gap = icon * 0.15f;
+        AnimalType types[ANIMAL_TYPE_COUNT];
+        int animalCount = StageAnimalTypes(stage, types);
+        float icon = r.h * (animalCount > 2 ? 0.16f : 0.2f), gap = icon * 0.15f;
         float iconX = cx - (icon * static_cast<float>(animalCount) + gap * static_cast<float>(animalCount - 1)) * 0.5f;
         for (int i = 0; i < animalCount; ++i)
         {
-            DrawAnimalIcon(STAGE_ANIMALS[std::clamp(stage, 0, PLAY_STAGE_COUNT - 1)][i],
-                           iconX + (icon + gap) * static_cast<float>(i), r.y + r.h * 0.36f, icon);
+            DrawAnimalIcon(types[i], iconX + (icon + gap) * static_cast<float>(i), r.y + r.h * 0.38f, icon);
         }
         int stars = stage < PLAY_STAGE_COUNT ? state.save.bestStars[stage] : 0;
         DrawStarRow(3, stars, cx, r.y + r.h * 0.6f, r.h * 0.11f);
@@ -286,7 +341,7 @@ void DrawIntro(const GameState &state)
     float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
     float cx = w * 0.5f;
     int stage = state.stageIndex;
-    std::string title = StageLabel(stage) + " · " + StageName(stage);
+    std::string title = StageTitle(stage);
     glm::vec3 accent = StageAccent(stage);
 
     if (state.introLeft > COUNTDOWN_TIME)
@@ -294,13 +349,14 @@ void DrawIntro(const GameState &state)
         // 소개 카드: 처음 0.3초 동안 나타나고 끝나기 전 0.3초 동안 사라진다.
         float shown = INTRO_TIME + COUNTDOWN_TIME - state.introLeft;
         float alpha = std::clamp(std::min(shown, state.introLeft - COUNTDOWN_TIME) / 0.3f, 0.0f, 1.0f);
-        float bandY = h * 0.5f - u * 0.17f, bandH = u * 0.3f;
+        float bandY = h * 0.5f - u * 0.18f, bandH = u * 0.32f;
         DrawRect(0, bandY, w, bandH, {0.0f, 0.0f, 0.0f, 0.62f * alpha});
         DrawRect(0, bandY, w, u * 0.006f, {accent, alpha});
         DrawRect(0, bandY + bandH - u * 0.006f, w, u * 0.006f, {accent, alpha});
         Label(StageLabel(stage), cx, bandY + u * 0.035f, u * 0.05f, {accent, alpha}, TextAlign::Center);
         Label(StageName(stage), cx, bandY + u * 0.095f, u * 0.09f, {1.0f, 1.0f, 1.0f, alpha}, TextAlign::Center);
-        Label(StageIntroText(stage), cx, bandY + u * 0.215f, u * 0.032f, {1.0f, 0.92f, 0.75f, alpha}, TextAlign::Center);
+        Label(StageIntroText(stage), cx, bandY + u * 0.2f, u * 0.032f, {1.0f, 0.92f, 0.75f, alpha}, TextAlign::Center);
+        Label(StageContentsText(stage), cx, bandY + u * 0.25f, u * 0.024f, {0.9f, 0.9f, 0.9f, 0.9f * alpha}, TextAlign::Center);
     }
     else
     {
@@ -322,11 +378,11 @@ void DrawPauseMenu(const GameState &state)
     float cx = w * 0.5f;
     DrawRect(0, 0, w, h, {0.0f, 0.0f, 0.0f, 0.6f});
     Label("일시정지", cx, h * 0.12f, u * 0.1f, UI_WHITE, TextAlign::Center);
-    Label(StageLabel(state.stageIndex) + " · " + StageName(state.stageIndex), cx, h * 0.25f, u * 0.032f, UI_YELLOW,
+    Label(StageTitle(state.stageIndex), cx, h * 0.25f, u * 0.032f, UI_YELLOW,
           TextAlign::Center);
     Menu menu = CurrentMenu(state);
     DrawMenuItems(state, menu);
-    float hintY = h * 0.33f + u * 0.095f * static_cast<float>(menu.count) + u * 0.03f;
+    float hintY = h * 0.31f + PauseStep(menu, u) * static_cast<float>(menu.count) + u * 0.02f;
     Label("↑↓ · 마우스: 고르기    Enter · 클릭: 결정    P / Esc: 계속", cx, hintY, u * 0.026f, {0.9f, 0.9f, 0.9f, 0.9f},
           TextAlign::Center);
 }
@@ -343,7 +399,7 @@ void DrawResult(const GameState &state, float screenTime)
 
     std::string title = success ? (tutorial ? "훈련 완료!" : "탈출 성공!") : "탈출 실패";
     Label(title, cx, h * 0.07f, u * 0.12f, success ? UI_GREEN : UI_RED, TextAlign::Center);
-    Label(StageLabel(state.stageIndex) + " · " + StageName(state.stageIndex), cx, h * 0.235f, u * 0.032f, UI_WHITE,
+    Label(StageTitle(state.stageIndex), cx, h * 0.235f, u * 0.032f, UI_WHITE,
           TextAlign::Center);
 
     if (success && !tutorial)
@@ -360,7 +416,9 @@ void DrawResult(const GameState &state, float screenTime)
             float starX = cx + step * static_cast<float>(i - 1);
             Label("★", starX, h * 0.36f - size * 0.65f, size, color, TextAlign::Center);
         }
-        Label("★ 탈출 성공    ★ 남은 체력 " + std::to_string(STAR_HP_REQUIRED) + "칸 이상    ★ 기준 시간 이내", cx, h * 0.44f,
+        char starTime[32];
+        std::snprintf(starTime, sizeof(starTime), "%.0f", static_cast<double>(CurrentStage(state).starTime));
+        Label("★ 탈출 성공    ★ 남은 체력 " + std::to_string(STAR_HP_REQUIRED) + "칸 이상    ★ " + starTime + "초 이내", cx, h * 0.44f,
               u * 0.024f, {0.85f, 0.85f, 0.85f, 0.9f}, TextAlign::Center);
         Label("기록 " + OneDecimal(state.time) + "초    남은 체력 " + std::to_string(state.player.hp), cx, h * 0.5f, u * 0.042f,
               UI_WHITE, TextAlign::Center);

@@ -2,7 +2,7 @@
 // PlaySound는 한 번에 한 소리만 낼 수 있어서, 새 효과음이 나오면 앞의 소리는 끊긴다(배경음은 없다).
 #pragma once
 
-enum class Sfx { Start, Jump, Land, Leap, Charge, RockBreak, LogBreak, Hurt, Clear, Fail, Pause, Count };
+enum class Sfx { Start, Jump, Land, Leap, Charge, RockBreak, LogBreak, Hurt, Clear, Fail, Pause, Spray, Splash, Count };
 
 void PlaySfx(Sfx sfx);
 void SetSoundMuted(bool muted);

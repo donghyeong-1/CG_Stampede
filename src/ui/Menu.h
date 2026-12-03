@@ -4,7 +4,7 @@
 #pragma once
 #include "ui/UiCommon.h"
 
-enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart };
+enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart, SkipTutorial };
 
 struct MenuItem
 {

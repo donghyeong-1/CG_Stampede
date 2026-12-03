@@ -50,6 +50,8 @@ static std::vector<float> Synthesize(Sfx sfx)
         break;
     case Sfx::Fail: AddTone(s, 0.0f, 0.25f, 392, 370, 0.5f); AddTone(s, 0.22f, 0.25f, 330, 311, 0.5f); AddTone(s, 0.44f, 0.6f, 262, 196, 0.55f); break;
     case Sfx::Pause: AddTone(s, 0.0f, 0.08f, 660, 660, 0.4f); break;
+    case Sfx::Spray: AddTone(s, 0.0f, 0.5f, 1800, 900, 0.45f, 0.9f); break; // 물 뿌리기·불이 꺼지는 쉭 소리(잡음 위주).
+    case Sfx::Splash: AddTone(s, 0.0f, 0.12f, 400, 150, 0.6f, 0.7f); AddTone(s, 0.08f, 0.3f, 900, 300, 0.35f, 0.85f); break; // 물 첨벙.
     default: break;
     }
     return s;
