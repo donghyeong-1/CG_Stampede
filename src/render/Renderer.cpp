@@ -4,22 +4,28 @@
 GLuint VAO = 0, VBO = 0;
 DrawRange cubeRange{}, quadRange{}, floorRange{};
 
+// 매 프레임 내용이 바뀌는 도형(흐르는 물 평면)용 버퍼. 그릴 때마다 glBufferData(GL_DYNAMIC_DRAW)로 다시 올린다(실습14~29).
+static GLuint dynamicVAO = 0, dynamicVBO = 0;
+
 static std::vector<Vertex> meshVertices; // VBO에 올린 정점 전체(육면체 → 사각형 → 바닥 순).
 static glm::vec3 sceneViewPos(0.0f);     // 이번 장면의 카메라 위치(반투명 정렬 기준).
 
-static const glm::vec3 SKY_COLOR(0.62f, 0.38f, 0.26f); // 산불 연기가 낀 하늘색. 안개 색으로도 쓴다.
-static constexpr float FOG_MAX_AMOUNT = 0.6f;          // 가장 먼 곳도 하늘색이 60%까지만 섞인다.
+static constexpr float FOG_MAX_AMOUNT = 0.6f; // 가장 먼 곳도 하늘색이 60%까지만 섞인다.
 
-// 반투명 육면체 목록. 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
-struct TransparentCube
+// 반투명 물체 목록(육면체 또는 텍스처 사각형). 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
+struct TransparentItem
 {
+    bool isQuad;      // false: 육면체(model), true: 텍스처 사각형(quad, texture).
     glm::mat4 model;
+    Vertex quad[6];
+    GLuint texture;
     glm::vec3 color;
     float alpha;
-    float distance; // 카메라까지 거리.
+    bool lit;         // false면 조명 없이 스스로 빛난다.
+    float distance;   // 카메라까지 거리(정렬 기준).
 };
-static constexpr int MAX_TRANSPARENT_CUBES = 256;
-static TransparentCube transparentCubes[MAX_TRANSPARENT_CUBES];
+static constexpr int MAX_TRANSPARENT_ITEMS = 512;
+static TransparentItem transparentItems[MAX_TRANSPARENT_ITEMS];
 static int transparentCount = 0;
 
 // ── 정점 만들기 ──
@@ -88,6 +94,19 @@ void InitBuffer()
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void *>(offsetof(Vertex, u)));
     glEnableVertexAttribArray(2);
+
+    // 동적 버퍼: 정점 형식은 같고, 데이터는 그릴 때 올린다.
+    glGenVertexArrays(1, &dynamicVAO);
+    glBindVertexArray(dynamicVAO);
+    glGenBuffers(1, &dynamicVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, dynamicVBO);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void *>(offsetof(Vertex, nx)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void *>(offsetof(Vertex, u)));
+    glEnableVertexAttribArray(2);
+    glBindVertexArray(VAO);
 }
 
 void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth)
@@ -119,22 +138,30 @@ void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth)
 void DeleteShaderBuffer()
 {
     DeleteTextTextures();
-    glDeleteTextures(1, &floorTexture);
+    glDeleteTextures(FLOOR_TEXTURE_COUNT, floorTextures);
+    glDeleteTextures(1, &waterTexture);
+    glDeleteBuffers(1, &dynamicVBO);
+    glDeleteVertexArrays(1, &dynamicVAO);
     glDeleteBuffers(1, &VBO);
     glDeleteVertexArrays(1, &VAO);
     glDeleteProgram(shaderProgramID);
-    floorTexture = VBO = VAO = shaderProgramID = 0;
+    waterTexture = dynamicVBO = dynamicVAO = VBO = VAO = shaderProgramID = 0;
+    for (GLuint &texture : floorTextures)
+    {
+        texture = 0;
+    }
 }
 
 // ── 월드(3D) ──
-void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light)
+void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light,
+                const glm::vec3 &background)
 {
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
     glDisable(GL_BLEND);
-    glClearColor(SKY_COLOR.r, SKY_COLOR.g, SKY_COLOR.b, 1.0f);
+    glClearColor(background.r, background.g, background.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     glUseProgram(shaderProgramID);
@@ -146,7 +173,7 @@ void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::v
     glUniform3fv(uniforms.lightColor, 1, glm::value_ptr(light.color));
     glUniform1f(uniforms.ambientStrength, AMBIENT_STRENGTH);
     glUniform1f(uniforms.shininess, SHININESS);
-    glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(SKY_COLOR));
+    glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(background));
     glUniform1f(uniforms.fogAmount, FOG_MAX_AMOUNT);
     glUniform1f(uniforms.alpha, 1.0f);
     glUniform1i(uniforms.useTexture, 0);
@@ -179,29 +206,75 @@ void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm:
     DrawShape(cubeRange, CubeModel(parent, position, size), color, false);
 }
 
-void DrawFloor()
+void DrawFloor(int textureIndex)
 {
     if (floorRange.count <= 0)
     {
         return;
     }
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, floorTexture);
+    glBindTexture(GL_TEXTURE_2D, floorTextures[std::clamp(textureIndex, 0, FLOOR_TEXTURE_COUNT - 1)]);
     glUniform1i(uniforms.useTexture, 1);
     DrawShape(floorRange, glm::mat4(1.0f), glm::vec3(1.0f), true); // 정점이 이미 월드 좌표다.
     glUniform1i(uniforms.useTexture, 0);
 }
 
-void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
-                         const glm::vec3 &color, float alpha)
+static void AddTransparent(const TransparentItem &item)
 {
-    if (transparentCount >= MAX_TRANSPARENT_CUBES)
+    if (transparentCount < MAX_TRANSPARENT_ITEMS)
     {
-        return;
+        transparentItems[transparentCount++] = item;
     }
-    glm::mat4 model = CubeModel(parent, position, size);
-    float distance = glm::length(glm::vec3(model[3]) - sceneViewPos); // model[3] = 육면체 중심의 월드 위치.
-    transparentCubes[transparentCount++] = {model, color, alpha, distance};
+}
+
+void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
+                         const glm::vec3 &color, float alpha, bool lit)
+{
+    TransparentItem item{};
+    item.isQuad = false;
+    item.model = CubeModel(parent, position, size);
+    item.color = color;
+    item.alpha = alpha;
+    item.lit = lit;
+    item.distance = glm::length(glm::vec3(item.model[3]) - sceneViewPos); // model[3] = 육면체 중심의 월드 위치.
+    AddTransparent(item);
+}
+
+void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLuint texture, const glm::vec3 &color,
+                         float alpha)
+{
+    TransparentItem item{};
+    item.isQuad = true;
+    item.model = glm::mat4(1.0f); // 꼭짓점이 이미 월드 좌표다.
+    const glm::vec3 normal = glm::normalize(glm::cross(corners[1] - corners[0], corners[2] - corners[0]));
+    const int order[6]{0, 1, 2, 0, 2, 3}; // 사각형 = 삼각형 2개.
+    for (int i = 0; i < 6; ++i)
+    {
+        const glm::vec3 &p = corners[order[i]];
+        const glm::vec2 &uv = uvs[order[i]];
+        item.quad[i] = {p.x, p.y, p.z, normal.x, normal.y, normal.z, uv.x, uv.y};
+    }
+    item.texture = texture;
+    item.color = color;
+    item.alpha = alpha;
+    item.lit = true;
+    glm::vec3 center = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
+    item.distance = glm::length(center - sceneViewPos);
+    AddTransparent(item);
+}
+
+// 텍스처 사각형 하나: 정점 6개를 동적 버퍼에 올리고 그린다(실습26 DrawVertices와 같은 GL_DYNAMIC_DRAW 방식).
+static void DrawQuadItem(const TransparentItem &item)
+{
+    glBindVertexArray(dynamicVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, dynamicVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(item.quad), item.quad, GL_DYNAMIC_DRAW);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, item.texture);
+    glUniform1i(uniforms.useTexture, 1);
+    DrawShape({0, 6}, item.model, item.color, item.lit);
+    glUniform1i(uniforms.useTexture, 0);
+    glBindVertexArray(VAO);
 }
 
 void DrawTransparentObjects()
@@ -211,20 +284,27 @@ void DrawTransparentObjects()
         return;
     }
     // 먼 것부터 그려야 뒤에 있는 반투명 물체 위에 앞의 것이 섞인다.
-    std::sort(transparentCubes, transparentCubes + transparentCount,
-              [](const TransparentCube &a, const TransparentCube &b) { return a.distance > b.distance; });
+    std::sort(transparentItems, transparentItems + transparentCount,
+              [](const TransparentItem &a, const TransparentItem &b) { return a.distance > b.distance; });
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE); // 반투명 물체끼리 서로 가리지 않도록 깊이 쓰기를 끈다(깊이 검사는 그대로).
     for (int i = 0; i < transparentCount; ++i)
     {
-        const TransparentCube &cube = transparentCubes[i];
-        glUniform1f(uniforms.alpha, cube.alpha);
+        const TransparentItem &item = transparentItems[i];
+        glUniform1f(uniforms.alpha, item.alpha);
+        if (item.isQuad)
+        {
+            glDisable(GL_CULL_FACE); // 얇은 평면은 앞뒤가 따로 없다.
+            DrawQuadItem(item);
+            glEnable(GL_CULL_FACE);
+            continue;
+        }
         // 볼록한 육면체: 뒷면을 먼저, 앞면을 나중에 그린다(실습31).
         glCullFace(GL_FRONT);
-        DrawShape(cubeRange, cube.model, cube.color, true);
+        DrawShape(cubeRange, item.model, item.color, item.lit);
         glCullFace(GL_BACK);
-        DrawShape(cubeRange, cube.model, cube.color, true);
+        DrawShape(cubeRange, item.model, item.color, item.lit);
     }
     glUniform1f(uniforms.alpha, 1.0f);
     glDepthMask(GL_TRUE);

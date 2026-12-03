@@ -189,3 +189,64 @@ void BurstDust(const glm::vec3 &position, int count, float power)
         Add(p);
     }
 }
+
+void EmitSmoke(const glm::vec3 &position, float scale, float dt)
+{
+    // EmitFire의 연기와 같은 모양이지만 조금 더 자주, 불꽃 없이 낸다.
+    for (int i = CountFor(4.0f, dt); i > 0; --i)
+    {
+        Particle p;
+        p.position = position + glm::vec3(RandomRange(-0.4f, 0.4f), RandomRange(0.1f, 0.5f), RandomRange(-0.3f, 0.3f)) * scale;
+        p.velocity = glm::vec3(RandomRange(-0.2f, 0.2f), RandomRange(0.8f, 1.4f), RandomRange(-0.2f, 0.2f)) + WIND;
+        p.life = p.maxLife = RandomRange(1.6f, 2.6f);
+        p.sizeStart = 0.18f * scale;
+        p.sizeEnd = RandomRange(0.35f, 0.5f) * scale;
+        p.colorStart = {0.14f, 0.12f, 0.12f};
+        p.colorEnd = {0.38f, 0.36f, 0.35f};
+        p.drag = 0.2f;
+        Add(p);
+    }
+}
+
+void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, float perSecond, float dt)
+{
+    // 물줄기: 코끝 방향으로 빠르게 날아가다 중력으로 떨어진다.
+    glm::vec3 forward = glm::normalize(direction);
+    for (int i = CountFor(perSecond, dt); i > 0; --i)
+    {
+        Particle p;
+        p.position = position + glm::vec3(RandomRange(-0.08f, 0.08f), RandomRange(-0.08f, 0.08f), RandomRange(-0.08f, 0.08f));
+        p.velocity = forward * RandomRange(6.0f, 8.0f) + glm::vec3(RandomRange(-0.5f, 0.5f), RandomRange(-0.3f, 0.5f), RandomRange(-0.5f, 0.5f));
+        p.life = p.maxLife = RandomRange(0.6f, 0.9f);
+        p.sizeStart = RandomRange(0.1f, 0.16f);
+        p.sizeEnd = RandomRange(0.16f, 0.24f); // 날아가며 퍼진다.
+        p.colorStart = {0.6f, 0.85f, 1.0f};
+        p.colorEnd = {0.3f, 0.6f, 0.95f};
+        p.lift = -9.8f;
+        p.drag = 0.3f;
+        p.glow = true; // 붉은 산불 조명 아래에서도 물빛이 흐려지지 않게 조명 없이 색 그대로 그린다.
+        Add(p);
+    }
+}
+
+void EmitSplash(const glm::vec3 &position, float perSecond, float dt)
+{
+    // 물보라: 몸 둘레에서 위로 튀었다가 떨어진다. 흰 거품과 파란 물이 섞인다.
+    for (int i = CountFor(perSecond, dt); i > 0; --i)
+    {
+        float angle = RandomRange(0.0f, 6.2831853f);
+        glm::vec3 outward(std::cos(angle), 0.0f, std::sin(angle));
+        bool foam = Random() < 0.5f;
+        Particle p;
+        p.position = position + outward * RandomRange(0.5f, 0.9f);
+        p.velocity = outward * RandomRange(0.4f, 1.2f) + glm::vec3(0.0f, RandomRange(1.2f, 2.4f), 0.0f);
+        p.life = p.maxLife = RandomRange(0.4f, 0.7f);
+        p.sizeStart = RandomRange(0.08f, 0.14f);
+        p.sizeEnd = RandomRange(0.05f, 0.1f);
+        p.colorStart = foam ? glm::vec3(0.95f, 0.98f, 1.0f) : glm::vec3(0.45f, 0.7f, 0.95f);
+        p.colorEnd = foam ? glm::vec3(0.8f, 0.9f, 1.0f) : glm::vec3(0.3f, 0.55f, 0.85f);
+        p.lift = -9.8f;
+        p.drag = 0.5f;
+        Add(p);
+    }
+}

@@ -117,9 +117,9 @@
 ### 안개
 - 무엇을 하는가: 카메라에서 멀어질수록 물체 색에 하늘색(산불 연기 색)을 섞어, 먼 협곡이 흐려 보이게 한다.
 - 왜 수업 방식으로 안 되는가: 수업 셰이더에는 안개가 없다. 협곡이 100m 넘게 이어져 먼 곳이 또렷하면 깊이감이 없고 화면이 어지럽다.
-- 동작 순서: 1) 조명 계산(실습26 식)으로 `result`를 구한다. 2) `fog = clamp((distance(viewPos, FragPos) − 25) / 70, 0, fogAmount)` — 25m까지는 0, 그 뒤로 70m마다 1씩 늘지만 `fogAmount`(월드 0.6)를 넘지 않는다. 3) `result = mix(result, fogColor, fog)` — `fogColor`는 화면을 지우는 하늘색 (0.62, 0.38, 0.26)과 같아 먼 물체가 하늘에 녹아든다. 4) UI는 `fogAmount = 0`이라 섞이지 않는다.
+- 동작 순서: 1) 조명 계산(실습26 식)으로 `result`를 구한다. 2) `fog = clamp((distance(viewPos, FragPos) − 25) / 70, 0, fogAmount)` — 25m까지는 0, 그 뒤로 70m마다 1씩 늘지만 `fogAmount`(월드 0.6)를 넘지 않는다. 3) `result = mix(result, fogColor, fog)` — `fogColor`는 화면을 지우는 하늘색(스테이지의 `skyColor`, 스테이지 1은 (0.62, 0.38, 0.26))과 같아 먼 물체가 하늘에 녹아든다. 4) UI는 `fogAmount = 0`이라 섞이지 않는다.
 - 기호: `FragPos` = 조각의 월드 위치, `viewPos` = 카메라 위치, `fogAmount` = 가장 먼 곳에서 섞이는 최대 비율(약 67m부터 60%).
-- 코드 위치: `shaders/fragment.glsl`, `src/render/Renderer.cpp:BeginScene`(`SKY_COLOR`, `FOG_MAX_AMOUNT`), `BeginUi`(`fogAmount = 0`)
+- 코드 위치: `shaders/fragment.glsl`, `src/render/Renderer.cpp:BeginScene`(인자 `background`, `FOG_MAX_AMOUNT`), `src/model/Scene.cpp:WorldSkyColor`, `BeginUi`(`fogAmount = 0`)
 - 수업 내용과 닿는 부분: GLSL 내장 함수 `distance`, `clamp`, `mix`(GLSL1 19쪽)만 썼다. `FragPos`·`viewPos`는 실습26 셰이더의 거울 반사 계산에 이미 있는 값이다.
 - 받을 만한 질문과 답:
   - Q 왜 끝까지 하늘색으로 만들지 않고 60%에서 멈추나? / A 먼 출구 문이나 절벽이 완전히 사라지면 어디로 가는지 알 수 없다. 형태는 보이게 남긴다.
@@ -153,6 +153,59 @@
   - Q 그림과 불꽃 위치가 어떻게 맞나? / A `DrawCanyonWalls`(나무 그리기)와 `CanyonFireSpots`(불꽃 위치)가 같은 `MakeWallBlock`을 불러 같은 `Hash` 값을 쓴다.
   - Q 효과 조각(불꽃·먼지)도 `Hash`를 쓰나? / A 아니다. 효과 조각은 매번 달라야 하므로 `Particles.cpp`의 선형 합동 난수(`Random()`)를 쓴다.
 - 직접 확인하는 방법: 게임을 여러 번 다시 시작해도 절벽 모양과 불타는 나무 위치가 같다. `Hash`의 43758.5453을 바꾸면 협곡 모양 전체가 달라진다.
+
+### 반투명 텍스처 사각형(흐르는 물 평면)과 거리 정렬
+- 무엇을 하는가: 강의 물 평면을 "텍스처를 입힌 반투명 사각형"으로 그린다. 매 프레임 UV를 밀어 물결 무늬가 협곡을 가로질러 흐르고, 반투명이라 그 아래 강바닥·돌·잠긴 하마가 비친다. 불길 판(반투명 육면체)과 같은 목록에 넣어 카메라에서 먼 것부터 섞는다.
+- 왜 수업 방식으로 안 되는가: 수업은 반투명 육면체를 "먼 것부터" 그리는 것(실습31)과 텍스처 사각형(실습30)을 따로 보여 준다. 한 장면에 종류가 다른 반투명 물체(불길 판, 물 평면)가 섞이면 둘을 한 목록에서 함께 정렬해야 순서가 맞는다. 또 이 프로젝트는 정적 도형을 VBO 하나에 모아 두므로, 매 프레임 UV가 바뀌는 물 평면은 따로 다시 올릴 버퍼가 필요하다.
+- 동작 순서: 1) `DrawRiver`가 물 평면의 네 꼭짓점(월드 좌표, 위에서 볼 때 반시계 방향)과 UV를 계산한다: `u = x / 3 + time × 0.25`, `v = z / 3`. 2) `DrawTransparentQuad`가 두 변의 외적으로 법선을 구하고 정점 6개(삼각형 2개)를 목록 항목에 복사한다. 중심까지 거리도 저장한다. 3) 불투명 물체를 다 그린 뒤 `DrawTransparentObjects`가 목록(불길 판 + 물 평면)을 거리 내림차순으로 `std::sort`한다. 4) 블렌딩 `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`를 켜고 `glDepthMask(GL_FALSE)`. 5) 물 평면 항목이면 `DrawQuadItem`이 동적 VAO/VBO를 묶고 `glBufferData(…, GL_DYNAMIC_DRAW)`로 정점 6개를 올린 뒤, `useTexture = true`, `glBindTexture(waterTexture)`로 그린다. 얇은 평면이라 이때만 뒷면 제거를 끈다. 6) 다 그리면 깊이 쓰기·블렌딩을 되돌린다.
+- 식: 화면 색 = `물색 × α + 뒤에 이미 그려진 색 × (1 − α)`, α = `texel.a × alpha`(물 텍스처는 불투명이라 α = 0.62).
+- 코드 위치: `src/model/Models.cpp:DrawRiver`, `src/render/Renderer.cpp:DrawTransparentQuad`, `DrawQuadItem`, `DrawTransparentObjects`, `InitBuffer`(동적 VAO/VBO)
+- 수업 내용과 닿는 부분: 텍스처 좌표와 `GL_REPEAT`(텍스처 13·14쪽, 실습30), 알파 블렌딩과 그리기 순서(텍스처 29~30쪽, 실습31), 매 프레임 `glBufferData(GL_DYNAMIC_DRAW)`로 정점 올리기(실습26 `DrawVertices`).
+- 받을 만한 질문과 답:
+  - Q 물을 불투명 물체보다 나중에 그리는 이유는? / A 블렌딩은 "이미 그려진 색"과 섞는다. 강바닥과 하마가 먼저 그려져 있어야 물 너머로 비친다. 물을 먼저 그리면 섞을 대상이 하늘색뿐이다.
+  - Q 물을 그릴 때 깊이 쓰기를 끄는 이유는? / A 물이 깊이 버퍼에 기록되면 그 뒤에 그리는 다른 반투명 물체(물 너머의 불길 판)가 깊이 검사에서 버려진다. 깊이 검사는 켜 둬서 물 앞의 불투명 물체(하마 등)는 여전히 물을 가린다.
+  - Q UV만 바꾸는데 왜 정점을 다시 올리나? / A 셰이더는 그대로 두고(uniform을 늘리지 않고) 정점의 UV를 바꾸는 방식이 수업에서 배운 방법이다. 정점 6개라 매 프레임 올려도 부담이 없다. UV 오프셋 uniform을 쓰는 방법도 있지만 셰이더 1벌·최소 uniform 원칙 때문에 쓰지 않았다.
+  - Q 왜 정적 VBO와 따로 동적 버퍼를 두나? / A 정적 VBO에는 육면체·사각형·바닥이 함께 있어 매 프레임 통째로 다시 올리면 낭비다. 바뀌는 정점만 작은 동적 버퍼에 올린다.
+  - Q 중심 거리로 정렬하면 항상 맞나? / A 아니다. 큰 평면과 작은 육면체가 서로 걸치면 중심 거리 순서가 실제 앞뒤와 다를 수 있다. 이 게임에서는 물(강)과 불길이 z로 떨어져 있어 겹치지 않는다.
+- 직접 확인하는 방법: `Stampede.exe --showcase 1`(앞쪽에서 본 강) — 물 아래 강바닥 돌과 하마 다리가 비치고 무늬가 옆으로 흐른다. `docs/showcase/view1.png`.
+
+### 스스로 빛나는 반투명(불길 판)
+- 무엇을 하는가: 불길 장벽의 판은 반투명이면서 조명과 무관하게 밝게 보여야 한다. 반투명 목록의 항목마다 `useLighting` 값을 따로 저장해 불길 판은 조명 없이(`lit = false`) 색 그대로 섞는다.
+- 왜 수업 방식으로 안 되는가: 수업은 "조명 끄기(`useLighting = false`, 실습26)"와 "반투명(실습31)"을 따로 다룬다. 불길 판을 조명으로 그리면 빛을 등진 앞면이 어두운 갈색이 되어 불처럼 보이지 않는다.
+- 동작 순서: 1) `DrawFireWall`이 판마다 `DrawTransparentCube(base, 위치, 크기, 색, alpha, false)`를 부른다. 2) 목록 항목에 `lit = false`가 저장된다. 3) `DrawTransparentObjects`가 정렬 후 항목마다 `glUniform1i(useLighting, item.lit)`, `glUniform1f(alpha, item.alpha)`를 넘기고, 뒷면 → 앞면 순으로 그린다. 4) 셰이더는 `useLighting`이 거짓이면 `result = objectColor`, 마지막에 `FragColor.a = alpha`로 섞는다.
+- 식: 판 높이 = 기본 높이 × (0.8 + 0.2·sin(φ)), 알파 = (0.38 + 0.14·sin(1.3φ + 1)), φ = 시간 × (2.6 + 0.7 × 겹 번호) + 칸 번호 × 1.9 + 겹 번호 × 1.3. 꺼질 때는 둘 다 `1 − (stateTime − breakTime) / 0.6`(0 이상)을 곱한다.
+- 코드 위치: `src/model/Models.cpp:DrawFireWall`, `FireStrength`, `src/render/Renderer.cpp:DrawTransparentCube`, `DrawTransparentObjects`
+- 수업 내용과 닿는 부분: 실습26의 `useLighting`, 실습31의 블렌딩·깊이 쓰기 끄기·뒷면 먼저 그리기. 새 식은 없다. 이미 있는 두 스위치를 항목마다 함께 쓴다.
+- 받을 만한 질문과 답:
+  - Q 불길 판을 덧셈 블렌딩(`GL_ONE`)으로 하면 더 밝지 않나? / A 더 밝지만 수업은 `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`만 다뤘고, 덧셈은 겹칠수록 하얗게 타 버려 색이 사라진다. 같은 블렌딩을 쓰고 색을 겹마다(빨강 → 주황 → 노랑) 달리했다.
+  - Q 꺼지는 동안 왜 알파와 높이를 함께 줄이나? / A 알파만 줄이면 같은 크기의 유리판이 옅어지는 것처럼 보인다. 높이도 낮추면 불길이 주저앉으며 꺼지는 것처럼 보인다.
+  - Q 불길이 꺼진 뒤에도 장벽이 남아 있나? / A 반투명 판은 그리지 않고, 숯 더미·통나무(불투명)는 남는다. 숯불은 발광을 끄고 회색 재로 바뀐다. 꺼진 자리에서는 연기 조각만 나온다.
+  - Q 불길 판끼리 겹친 곳의 순서는? / A 판마다 중심 거리로 정렬해 뒤 겹(빨강)부터 앞 겹(노랑) 순으로 섞는다. 같은 겹의 칸들은 옆으로 붙어 있어 거의 겹치지 않는다.
+- 직접 확인하는 방법: `Stampede.exe --showcase 2` 또는 `--showcase 3` — 불길 판 너머로 바위·나무가 비치고, 뒤쪽 꺼지는 불길은 낮고 옅다. `docs/showcase/view2.png`, `view3.png`.
+
+### 코드로 만든 바닥·물 텍스처
+- 무엇을 하는가: 바닥 3종(갈라진 흙, 재 덮인 땅, 젖은 풀밭)과 물 그림(256×256)을 외부 이미지 없이 파이썬 스크립트로 그려 `assets/textures/*.bmp`로 저장한다. 가로·세로 끝이 이어져 `GL_REPEAT`로 반복해도 이음매가 보이지 않는다.
+- 왜 수업 방식으로 안 되는가: 수업은 준비된 그림 파일을 읽는 것(stb_image)까지만 다룬다. 저작권 걱정 없이 스테이지마다 분위기에 맞는 그림이 필요해서 직접 만들었다. 게임은 파일만 읽으므로 실행 중에는 수업 방식 그대로다.
+- 동작 순서: 1) 셀 무늬(보로노이): 칸마다 점 하나를 두고, 픽셀에서 가장 가까운 점과 두 번째로 가까운 점까지의 거리 차를 구한다. 차가 작은 곳이 셀 경계 = 흙의 틈, 물의 밝은 물결선이 된다. 2) 값 잡음: 4·16·64칸 격자의 난수를 부드럽게 보간해 겹쳐 얼룩을 만든다. 3) 재: 회색 + 큰 검은 얼룩(숯) + 드문 주황 점(불씨). 풀밭: 초록 + 가는 결 + 진흙 웅덩이. 물: 푸른색 + 셀 경계를 밝게. 4) 격자 번호를 크기로 나눈 나머지로 되감아(끝 칸 다음이 첫 칸) 이음매 없이 반복되게 한다. 5) 24비트 BMP로 저장한다. `ground.bmp`는 예전 스크립트와 같은 난수 순서라 바이트까지 같다.
+- 코드 위치: `tools/make_ground_texture.py`(`dirt`, `ash`, `grass`, `water`, `cracked`, `value_noise`), 읽기는 `src/render/Texture.cpp:InitTexture`
+- 수업 내용과 닿는 부분: 결과 파일은 실습30과 같이 `stbi_load` → `glTexImage2D` → `GL_REPEAT`로 쓴다. UV가 1을 넘으면 반복된다는 것을 이음매 없는 그림으로 확인할 수 있다.
+- 받을 만한 질문과 답:
+  - Q 왜 PNG가 아니라 BMP인가? / A 파이썬 표준 라이브러리만으로 쓸 수 있는 가장 간단한 형식이라서다. stb_image가 BMP도 읽으므로 C++ 쪽은 같다.
+  - Q 이음매가 안 보이는 원리는? / A 무늬를 만드는 모든 격자(셀 점, 잡음 격자)를 텍스처 크기에서 되감는다. 오른쪽 끝 픽셀이 참고하는 격자가 왼쪽 끝과 같아서 이어 붙이면 연속이다.
+  - Q 그림을 바꾸려면? / A 같은 이름·크기의 이미지로 바꿔 넣으면 된다. 파일이 없거나 읽지 못하면 `stbi_failure_reason()`을 출력하고 체크 무늬로 대신한다.
+- 직접 확인하는 방법: `python tools/make_ground_texture.py` 후 `Stampede.exe --showcase 0 1`(재 바닥), `--showcase 0 2`(풀밭). `docs/showcase/floor1.png`, `floor2.png`.
+
+### 전시 장면(`--showcase`)
+- 무엇을 하는가: 규칙 없이 동물 4종(코를 든·내린 코끼리, 땅 위·물속 하마)과 장애물 4종 + 통나무를 한 화면에 늘어놓고, 고정 카메라 다섯 자리 중 하나로 보여 준다. 화면 확인과 보고서 그림용이다.
+- 왜 수업 방식으로 안 되는가: 개발 도구라 수업에 대응하는 내용이 없다. 규칙 작업(코끼리·하마·스테이지 2·3)과 화면 작업을 동시에 하기 때문에, 규칙 없이도 모델·반투명 순서를 눈으로 확인할 장면이 필요했다.
+- 동작 순서: 1) `main`이 `--showcase [카메라] [바닥]`을 읽고 `InitGame` 뒤 `StartShowcase`를 부른다. 2) `BuildShowcase`가 `GameState`의 동물·장애물·통나무를 직접 채우고(장애물 z 오름차순), 불길 하나는 `consumed = true, breakTime = time − 0.3`으로 둬 절반쯤 꺼진 채 멈추게 한다. 3) `BuildStageWorld`로 균열·강 자리를 비운 바닥을 다시 올린다. 4) `DrawScene`은 `ShowcaseCamera(view)`의 눈·바라보는 점으로 `glm::lookAt`을 만들고 UI를 그리지 않는다. 5) 규칙(`StepSimulation`)은 돌지 않지만 효과 조각·물 무늬·불길 일렁임은 실행 시간으로 계속 움직인다.
+- 코드 위치: `src/model/Scene.cpp:BuildShowcase`, `ShowcaseCamera`, `src/core/Game.cpp:StartShowcase`, `DrawScene`, `src/main.cpp:main`
+- 수업 내용과 닿는 부분: 카메라는 `glm::lookAt(eye, target, up)`(좌표계2 8쪽)을 고정값으로 쓴 것이다.
+- 받을 만한 질문과 답:
+  - Q 게임 규칙에 영향을 주나? / A 없다. `--showcase`를 줄 때만 상태를 채우고, 모드가 Playing이 아니라 규칙이 돌지 않는다.
+  - Q 카메라 번호는? / A 0 = 뒤쪽 위 전체, 1 = 앞쪽에서 거꾸로(강·물속 하마), 2 = 불길을 낮게, 3 = 코를 든 코끼리 옆, 4 = 입 벌린 하마 앞.
+  - Q 꺼지는 불길이 왜 멈춰 있나? / A 꺼진 정도는 규칙 시간(`state.time`)으로 계산하는데 전시 장면에서는 규칙 시간이 흐르지 않는다. 같은 그림을 다시 찍을 수 있게 일부러 멈춰 둔다.
+- 직접 확인하는 방법: `Stampede.exe --showcase 3 --shot 1 view3.bmp --exit-after 2`. 결과는 `docs/showcase/`.
 
 ## 3. 규칙 (`src/logic/`)
 

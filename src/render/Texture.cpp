@@ -4,9 +4,15 @@
 #define STBI_WINDOWS_UTF8        // 한글이 포함된 경로도 읽는다.
 #include <stb_image.h>           // 꺾쇠로 포함해 외부 헤더로 취급(우리 코드가 아니므로 경고를 끈다).
 
-GLuint floorTexture = 0;
+GLuint floorTextures[FLOOR_TEXTURE_COUNT]{};
+GLuint waterTexture = 0;
 
-static const char *FLOOR_TEXTURE_FILE = "assets/textures/ground.bmp";
+static const char *FLOOR_TEXTURE_FILES[FLOOR_TEXTURE_COUNT]{
+    "assets/textures/ground.bmp",       // 0: 갈라진 마른 흙.
+    "assets/textures/ground_ash.bmp",   // 1: 재 덮인 땅.
+    "assets/textures/ground_grass.bmp", // 2: 젖은 풀밭.
+};
+static const char *WATER_TEXTURE_FILE = "assets/textures/water.bmp";
 
 // 반복(GL_REPEAT)과 mipmap 필터. 바닥은 멀리까지 이어지므로 먼 곳의 무늬가 지글거리지 않게 mipmap을 쓴다.
 static void SetRepeatMipmap()
@@ -63,9 +69,17 @@ void InitTexture()
 {
     stbi_set_flip_vertically_on_load(1); // 이미지 첫 행은 위쪽, UV의 v=0은 아래쪽.
     glActiveTexture(GL_TEXTURE0);
-    glGenTextures(1, &floorTexture);
-    if (!LoadTexture(floorTexture, FLOOR_TEXTURE_FILE))
+    glGenTextures(FLOOR_TEXTURE_COUNT, floorTextures);
+    for (int i = 0; i < FLOOR_TEXTURE_COUNT; ++i)
     {
-        MakeCheckerTexture(floorTexture, 256, 8, {0.85f, 0.7f, 0.5f}, {0.7f, 0.55f, 0.38f});
+        if (!LoadTexture(floorTextures[i], FLOOR_TEXTURE_FILES[i]))
+        {
+            MakeCheckerTexture(floorTextures[i], 256, 8, {0.85f, 0.7f, 0.5f}, {0.7f, 0.55f, 0.38f});
+        }
+    }
+    glGenTextures(1, &waterTexture);
+    if (!LoadTexture(waterTexture, WATER_TEXTURE_FILE))
+    {
+        MakeCheckerTexture(waterTexture, 256, 8, {0.2f, 0.45f, 0.6f}, {0.15f, 0.35f, 0.5f});
     }
 }

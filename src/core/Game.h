@@ -19,5 +19,8 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow *window, double x, double y);
 void FramebufferSizeCallback(GLFWwindow *window, int width, int height);
 
+// 전시 장면(--showcase): 동물·장애물을 한 화면에 늘어놓고 카메라를 view 번 자리에 고정한다. UI는 그리지 않는다.
+void StartShowcase(int view, int floorTexture);
+
 // 지금 그려진 화면(백 버퍼)을 24비트 BMP로 저장한다. 버퍼를 교체하기 전에 호출한다.
 bool SaveScreenshot(const std::string &path);

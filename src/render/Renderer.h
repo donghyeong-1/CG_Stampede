@@ -42,16 +42,24 @@ void DeleteShaderBuffer(); // VAO·VBO·텍스처·글자 텍스처·셰이더 �
 void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth);
 
 // ── 월드(3D) ──
-// 화면을 지우고 view·projection·viewPos·조명을 한 번 넘긴다(실습26 BeginScene).
-void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light);
+// 화면을 background(하늘색)로 지우고 view·projection·viewPos·조명을 한 번 넘긴다(실습26 BeginScene).
+// background는 안개 색으로도 쓴다(먼 물체가 하늘에 녹아든다).
+void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &viewPos, const Light &light,
+                const glm::vec3 &background);
 // parent * T(position) * S(size). 크기는 전체 길이(반크기 아님).
 void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
 // 조명을 받지 않고 색 그대로 그린다(useLighting = false. 균열 바닥의 불빛처럼 스스로 빛나는 면).
 void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
-void DrawFloor(); // BuildFloor로 만든 바닥을 텍스처를 입혀 그린다.
+void DrawFloor(int textureIndex); // BuildFloor로 만든 바닥을 floorTextures[textureIndex]를 입혀 그린다.
 // 반투명 육면체를 목록에 넣어 두기만 한다. 실제 그리기는 DrawTransparentObjects()에서 먼 것부터 한다.
+// lit = false면 조명 없이 색 그대로 빛난다(불길 판처럼 스스로 빛나는 반투명).
 void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
-                         const glm::vec3 &color, float alpha);
+                         const glm::vec3 &color, float alpha, bool lit = true);
+// 텍스처를 입힌 반투명 사각형(물 평면)을 목록에 넣는다. corners는 월드 좌표 네 꼭짓점(보이는 쪽에서 반시계 방향),
+// uvs는 각 꼭짓점의 텍스처 좌표. 그릴 때 정점 6개를 동적 버퍼에 다시 올린다(GL_DYNAMIC_DRAW). UV를 매 프레임
+// 바꿔 넘기면 무늬가 흐른다.
+void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLuint texture, const glm::vec3 &color,
+                         float alpha);
 // 불투명 물체를 모두 그린 뒤 호출한다. 카메라에서 먼 것부터 블렌딩으로 그리고, 그동안 깊이 쓰기를 끈다(실습31).
 void DrawTransparentObjects();
 

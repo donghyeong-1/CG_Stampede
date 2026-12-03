@@ -3,6 +3,7 @@
 #include "core/Game.h"
 #include "logic/AutoPlay.h"
 #include "render/Renderer.h"
+#include <cctype>
 #include <cstdlib>
 
 // --shot 옵션 하나: time초가 지나면 그 프레임의 화면을 path에 저장한다.
@@ -18,11 +19,13 @@ struct Shot
 //   --autoplay             자동으로 시작해 플레이한다.
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
 //   --exit-after <초>      해당 시각에 종료한다.
+//   --showcase [카메라] [바닥]  동물·장애물 전시 장면(카메라 0~4, 바닥 텍스처 0~2. 생략하면 0).
 int main(int argc, char **argv)
 {
     std::vector<Shot> shots;
     bool autoPlay = false;
     double exitAfter = -1.0;
+    int showcaseView = -1, showcaseFloor = 0; // --showcase [카메라 번호] [바닥 텍스처 번호]
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
@@ -34,6 +37,12 @@ int main(int argc, char **argv)
             i += 2;
         }
         if (arg == "--exit-after" && i + 1 < argc) { exitAfter = std::atof(argv[++i]); }
+        if (arg == "--showcase")
+        {
+            showcaseView = 0;
+            if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i + 1][0]))) { showcaseView = std::atoi(argv[++i]); }
+            if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i + 1][0]))) { showcaseFloor = std::atoi(argv[++i]); }
+        }
     }
 
     if (!glfwInit())
@@ -81,6 +90,7 @@ int main(int argc, char **argv)
     InitBuffer();
     InitTexture();
     InitGame(window, autoPlay);
+    if (showcaseView >= 0) { StartShowcase(showcaseView, showcaseFloor); }
 
     double lastTime = glfwGetTime();
     const double startTime = lastTime;

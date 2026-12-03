@@ -1,12 +1,15 @@
-// 기본 도형(상자) 조합 모델: 원숭이·가젤·들소·장애물·협곡과 달리기 모션.
+// 기본 도형(상자) 조합 모델: 원숭이·가젤·들소·코끼리·하마·장애물 4종·협곡과 달리기 모션.
 // 실습19의 TankModel() → MiddleModel() → …처럼 부모 행렬을 돌려주는 함수를 이어 붙이고,
 // 실습23 DrawRobot처럼 다리는 T(pivot) * R(angle) 뒤에 DrawCube로 그린다.
 #pragma once
 #include "core/GameState.h"
 #include "render/Renderer.h"
 
-// hovered: 마우스 조준 강조. boosted: 능력(도약·돌진) 사용 중.
+// hovered: 마우스 조준 강조. boosted: 능력(도약·돌진·물 뿌리기·가속) 사용 중.
+// 코끼리는 animal.abilityPose(0~1)만큼 코를 들고, 하마는 그만큼 입을 벌린다.
 void DrawAnimal(const Animal &animal, bool hovered, bool boosted);
+// 코끼리 코끝의 월드 위치. direction에는 코끝이 가리키는 방향(정규화)을 돌려준다. 물 조각을 여기서 뿜는다.
+glm::vec3 ElephantTrunkTip(const Animal &animal, glm::vec3 &direction);
 // position은 앉은 자리(동물 등 위). jumping이면 팔을 들고 다리를 편다.
 void DrawMonkey(const glm::vec3 &position, float time, bool jumping);
 // 바위 장벽. 부서진 뒤에는 time 기준으로 파편이 튀고 사라진다.
@@ -15,8 +18,16 @@ void DrawRockWall(const Obstacle &obstacle, float time);
 void DrawCrackPit(const Obstacle &obstacle, float halfWidth);
 // 불붙은 통나무(조향으로 피하는 장애물). time으로 숯불이 일렁인다.
 void DrawBurningLog(const Hazard &hazard, float time);
+// 불길 장벽: 숯·통나무 더미(불투명) + 스스로 빛나는 반투명 불길 판 여러 겹(DrawTransparentCube로 목록에 넣는다).
+// time(실행 시간)으로 일렁이고, 꺼지면(consumed) stateTime - breakTime이 FIRE_FADE_TIME에 이를 때까지 옅어지며 낮아진다.
+void DrawFireWall(const Obstacle &obstacle, float time, float stateTime);
+// 강: 바닥보다 RIVER_BED_DEPTH 낮은 강바닥, 양쪽 기슭 턱, 흐르는 반투명 물 평면(DrawTransparentQuad). z 반길이는 RIVER_HALF_LENGTH.
+void DrawRiver(const Obstacle &obstacle, float halfWidth, float time);
 void DrawExitMarker(float z, float halfWidth);
-void DrawCanyonWalls(float halfWidth, float zStart, float zEnd);
+
+// 협곡 양옆의 모양. Canyon: 바위 절벽 + 턱 위의 그을린 나무(스테이지 1). Forest: 낮은 둔덕 위에 불탄 나무가 촘촘히 줄지어 선 숲.
+enum class WallStyle { Canyon, Forest };
+void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style);
 
 // 절벽 턱 위의 불타는 나무 위치. DrawCanyonWalls가 그리는 그을린 나무와 같은 자리이며, 불꽃 조각을 여기서 낸다.
 struct FireSpot
@@ -24,4 +35,8 @@ struct FireSpot
     glm::vec3 position{0}; // 불꽃이 시작되는 높이(나무 중간).
     float scale = 1.0f;
 };
-std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd);
+std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd, WallStyle style);
+
+constexpr float FIRE_FADE_TIME = 0.6f;  // 불길이 꺼질 때 다 사라지기까지(초).
+constexpr float RIVER_BED_DEPTH = 0.8f; // 강바닥이 바닥보다 낮은 정도(m).
+constexpr float WATER_LEVEL = 0.1f;     // 물 평면 높이(m). 헤엄치는 하마(yOffset = -SWIM_DEPTH)의 몸이 반쯤 잠긴다.
