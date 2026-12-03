@@ -110,7 +110,7 @@ def ash(u, v):
     edge, tone = cracked(ash_points, ash_tones, u, v)
     shade = 0.72 + (layered(ash_layers, u, v) - 0.5) * 0.45 + tone
     shade *= 0.6 + 0.4 * min(1.0, edge / 0.05)
-    r, g, b = 0.50 * shade, 0.48 * shade, 0.46 * shade  # 잿빛.
+    r, g, b = 0.54 * shade, 0.50 * shade, 0.43 * shade  # 따뜻한 잿빛(푸른 달빛 아래에서도 회색 동물과 색이 갈리게).
     char = max(0.0, value_noise(ash_char, u, v) - 0.55) * 2.5  # 검게 탄 자리.
     r, g, b = (c * (1.0 - 0.75 * min(1.0, char)) for c in (r, g, b))
     ember = max(0.0, value_noise(ash_ember, u, v) - 0.84) * 5.0  # 드문드문 달아오른 불씨.

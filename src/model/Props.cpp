@@ -16,15 +16,15 @@ static const glm::vec3 AXIS_X(1, 0, 0), AXIS_Y(0, 1, 0), AXIS_Z(0, 0, 1);
 // 구조물 종류. PROP_KIND_NAMES와 순서가 같다.
 enum class PropKind
 {
-    CheckpointSign, ExitFlags, Plateau, Backdrop, EdgeStone, RockShelf, Arch, DryBush, Cactus, Bones, RockPile,
-    FallenTree, Stump, BurningBush, BrokenFence, CartWreck, CharcoalPile, Reeds, Cattails, RiverRock, BridgeWreck,
-    GrassTuft, Flowers, Fence, HayBale, Count
+    CheckpointSign, ExitFlags, Plateau, Backdrop, EdgeStone, RockShelf, RockTower, DryBush, Cactus, Bones, RockPile,
+    BurningGiant, Stump, BurningBush, BrokenFence, CartWreck, CharcoalPile, Reeds, Cattails, RiverRock, BridgeWreck,
+    GrassTuft, Flowers, Fence, HayBale, LeaningTree, Count
 };
 static constexpr int PROP_KIND_COUNT = static_cast<int>(PropKind::Count);
 static const char *const PROP_KIND_NAMES[PROP_KIND_COUNT]{
-    "체크포인트 푯말", "출구 깃발", "절벽 뒤 땅", "원경", "가장자리 돌", "바위 선반", "바위 아치", "마른 덤불", "선인장",
-    "동물 뼈", "낙석 더미", "쓰러진 나무", "그루터기", "타는 덤불", "부서진 울타리", "수레 잔해", "숯 더미", "갈대", "부들",
-    "강가 바위", "나무다리 잔해", "풀", "꽃", "울타리", "건초 더미"};
+    "체크포인트 푯말", "출구 깃발", "절벽 뒤 땅", "원경", "가장자리 돌", "바위 선반", "바위 탑", "마른 덤불", "선인장",
+    "동물 뼈", "낙석 더미", "타는 고목", "그루터기", "타는 덤불", "부서진 울타리", "수레 잔해", "숯 더미", "갈대", "부들",
+    "강가 바위", "나무다리 잔해", "풀", "꽃", "울타리", "건초 더미", "큰 바위와 기운 나무"};
 
 // 구조물 하나. position은 밑면 가운데(월드), size는 원경·땅처럼 크기를 직접 정하는 상자에만 쓴다.
 struct Prop
@@ -54,7 +54,7 @@ static float lastDrawTime = -1.0f;          // 깃발이 올라가는 속도를 
 
 static constexpr float NEAR_BEHIND = 12.0f, NEAR_AHEAD = 50.0f, FAR_AHEAD = 90.0f; // 그리는 범위(추적점 기준).
 static constexpr float SIGN_POLE_X = -3.95f;     // 체크포인트 깃대의 x(건너편 길가, 절벽 면에 붙여 내려간 깃발도 길 밖에 둔다).
-static constexpr float SIGN_YAW = -19.0f;        // 표지판이 카메라(+X 뒤쪽)를 향하도록 돌리는 각도.
+static constexpr float SIGN_YAW = -50.0f;        // 표지판이 카메라(+X 뒤쪽)를 향하도록 돌리는 각도(넓은 판이 턱에 걸치게).
 static constexpr float FLAG_PIECE_WIDTH = 0.35f; // 깃발 조각 하나의 폭(4조각 = 1.4m).
 static constexpr float WALL_Z_START_FOR_TEST = -30.0f; // Scene.cpp WORLD_Z_START와 같은 값(검증에서 절벽 모양을 만들 때).
 
@@ -128,7 +128,8 @@ static void PropPicture(const glm::mat4 &parent, float centerX, float centerY, f
         return;
     }
     const glm::vec2 uvs[4]{{0, 0}, {0, 1}, {1, 1}, {1, 0}};
-    DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.2f), 1.0f); // 판의 그늘진 면에서도 그림이 읽히게 조금 밝게.
+    // 조명을 받지 않고 그림 색 그대로 그린다(lit = false): 밤이나 판이 그늘진 쪽을 향해도 HUD와 같은 색으로 읽힌다.
+    DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f, false);
 }
 
 // 정수에서 0~1 난수 비슷한 값(Models.cpp의 Hash와 같은 식). 매 실행 같은 배치를 만든다.
@@ -186,31 +187,34 @@ static void DrawCheckpointSign(const Prop &prop, float time, float raise)
     PropCube(pole, {0, poleHeight * 0.5f, 0}, {0.13f, poleHeight, 0.13f}, woodDark);
     PropCube(pole, {0, poleHeight + 0.08f, 0}, {0.22f, 0.22f, 0.22f}, cream);
     float flagY = 1.9f + (poleHeight - 0.1f - 1.9f) * raise;
-    // 깃발은 건너편 절벽 쪽(-X)과 뒤쪽(-Z, 카메라 쪽) 사이로 날린다: 흔들려도 길 안(+X)으로 넘어오지 않고,
-    // 앞쪽의 표지판 그림을 가리지 않는다.
-    DrawFlag(pole * glm::translate(glm::mat4(1.0f), glm::vec3(0, flagY, 0)), 135.0f, raise, time, prop.index * 1.3f, cloth);
+    // 깃발은 건너편 절벽 쪽(-X)과 앞쪽(+Z) 사이로 날린다: 흔들려도 길 안(+X)으로 넘어오지 않고,
+    // 뒤쪽의 표지판 그림을 가리지 않는다.
+    DrawFlag(pole * glm::translate(glm::mat4(1.0f), glm::vec3(0, flagY, 0)), -135.0f, raise, time, prop.index * 1.3f, cloth);
 
     // 표지판: 턱 위에 두 기둥으로 세우고 카메라 쪽으로 돌린다. 오른쪽부터 적용 — Y축 회전(R) → 턱 위 자리(T).
+    // 판은 HUD 오른쪽 위 꼬리표와 같은 순서로 [다음 장애물 그림] → [맞는 동물 그림]을 붙인다(-Z에서 볼 때 왼쪽이 +X).
     glm::mat4 sign = glm::translate(glm::mat4(1.0f), prop.anchor) * glm::rotate(glm::mat4(1.0f), glm::radians(SIGN_YAW), AXIS_Y);
-    for (float x : {-0.75f, 0.75f})
+    for (float x : {-1.2f, 1.2f})
     {
-        PropCube(sign, {x, 1.05f, 0.07f}, {0.12f, 2.1f, 0.12f}, woodDark);
+        PropCube(sign, {x, 1.2f, 0.08f}, {0.14f, 2.4f, 0.14f}, woodDark);
     }
     // 판: UI의 나무판처럼 색이 조금씩 다른 널빤지 세 장. 그림은 판 앞(-Z)에 텍스처 사각형으로 붙인다.
     // 그림끼리는 겹치지 않게 둔다(반투명 목록은 가운데 거리로 정렬하므로 겹치면 순서가 바뀔 수 있다).
-    const float boardY = 1.45f;
+    const float boardY = 1.55f, boardWidth = 3.2f, plankHeight = 0.56f;
     const glm::vec3 planks[3]{{0.74f, 0.58f, 0.40f}, {0.69f, 0.53f, 0.36f}, {0.76f, 0.60f, 0.42f}};
     for (int i = 0; i < 3; ++i)
     {
-        PropCube(sign, {0, boardY + 0.46f * static_cast<float>(i - 1), 0}, {2.0f, 0.44f, 0.08f}, planks[i]);
+        PropCube(sign, {0, boardY + (plankHeight + 0.02f) * static_cast<float>(i - 1), 0}, {boardWidth, plankHeight, 0.09f}, planks[i]);
     }
-    if (prop.picture >= 0)
+    if (prop.icon >= 0) // 장애물 → 동물.
     {
-        PropPicture(sign, prop.icon >= 0 ? -0.3f : 0.0f, boardY - 0.05f, 1.22f, 1.22f, -0.05f, uiTextures[prop.picture]);
+        PropPicture(sign, 1.0f, boardY, 1.05f, 1.05f, -0.055f, uiTextures[prop.icon]);
+        PropPicture(sign, 0.24f, boardY, 0.42f, 0.42f, -0.055f, UiTexture(UiImage::Arrow));
+        PropPicture(sign, -0.66f, boardY + 0.05f, 1.55f, 1.55f, -0.055f, uiTextures[prop.picture]);
     }
-    if (prop.icon >= 0)
+    else if (prop.picture >= 0) // 마지막 구간: 출구 깃발.
     {
-        PropPicture(sign, 0.66f, boardY + 0.32f, 0.56f, 0.56f, -0.05f, uiTextures[prop.icon]);
+        PropPicture(sign, 0.0f, boardY, 1.4f, 1.4f, -0.055f, uiTextures[prop.picture]);
     }
 }
 
@@ -459,38 +463,68 @@ static void DrawRockShelf(const Prop &prop)
     PropCube(model, {-0.95f, -0.3f, 0.2f}, {0.9f, 0.6f, 1.8f}, prop.color * 0.85f);
 }
 
-// 바위 아치: 건너편(-X) 절벽 턱에 선 바위 탑 → 길 위 12.3m 이상의 다리 세 덩어리 → 카메라 쪽 먼 곳(x ≥ 12.6) 기둥.
-// 다리는 카메라 시야 위쪽 밖이라 플레이 중에는 거의 안 보이고, 절벽 앞으로 나온 바위 탑이 멀리서부터 보이는 랜드마크가 된다.
-static void DrawArch(const Prop &prop)
+// ── 랜드마크(구간 가운데, 건너편 절벽 턱) ──  "어디쯤 왔는지"를 알려 주는 큰 구조물. position = 턱 위 밑면 가운데.
+// 플레이 카메라에서 건너편 물체는 10m보다 멀면 화면 오른쪽 위(HUD 꼬리표 자리)나 화면 밖으로 가고, 3~10m 앞일 때
+// 화면 오른쪽 가운데에 턱 위 5~6m까지 보인다. 그래서 키를 키우는 대신 길 방향(z)으로 7m쯤 길게 늘여 화면에 머무는
+// 시간을 늘리고, 그 높이 안에서 절벽과 색·모양이 크게 다르게 만든다(밝은 사암 문, 불, 밝은 회색 바위).
+// 아래 부분은 턱 아래로 3m 내려 그려 이웃 덩어리의 턱이 더 낮아도 떠 보이지 않게 한다.
+// 바위 문(협곡): 밝은 사암 기둥 둘과 그 위에 얹힌 넓은 돌, 붉은 지층 줄. 길을 가로지르지 않고 절벽을 따라 선다.
+static void DrawRockTower(const Prop &prop)
 {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), prop.position);
-    const glm::vec3 &c = prop.color;
-    PropCube(model, {-6.8f, 1.0f, 0}, {3.2f, 12.0f, 3.4f}, c);          // -X 탑(x -8.4 ~ -5.2, y -5 ~ 7).
-    PropCube(model, {-6.8f, 2.6f, 0}, {3.3f, 0.35f, 3.5f}, c * 0.72f);  // 탑의 지층 줄 두 개.
-    PropCube(model, {-6.8f, 5.3f, 0}, {3.3f, 0.3f, 3.5f}, c * 0.8f);
-    PropCube(model, {-6.9f, 9.5f, 0}, {2.8f, 5.0f, 3.0f}, c * 0.95f);    // y 7 ~ 12.
-    PropCube(model, {-7.0f, 13.6f, 0}, {2.5f, 3.2f, 2.7f}, c);
-    PropCube(model, {-5.35f, 13.5f, 0}, {5.3f, 2.4f, 2.6f}, c * 1.03f);  // 다리: x -8 ~ -2.7, 아랫면 12.3.
-    PropCube(model, {1.3f, 13.75f, 0}, {8.6f, 2.2f, 2.4f}, c * 0.97f);   // x -3 ~ 5.6, 아랫면 12.65.
-    PropCube(model, {8.9f, 13.5f, 0}, {7.4f, 2.4f, 2.6f}, c);            // x 5.2 ~ 12.6, 아랫면 12.3.
-    PropCube(model, {14.0f, 3.5f, 0}, {2.8f, 19.0f, 3.0f}, c * 0.92f);   // +X 기둥(x 12.6 ~ 15.4, 카메라가 갈 수 없는 곳).
+    const glm::vec3 pale(0.88f, 0.76f, 0.58f), band(0.64f, 0.30f, 0.20f), shade(0.74f, 0.60f, 0.44f);
+    for (float z : {-2.6f, 2.6f})
+    {
+        PropCube(model, {0, 0.6f, z}, {1.6f, 7.2f, 1.8f}, z < 0.0f ? pale : shade); // 기둥(y -3 ~ 4.2).
+        PropCube(model, {0, 1.6f, z}, {1.7f, 0.3f, 1.9f}, band);
+    }
+    PropCube(model, {0.1f, 4.7f, 0}, {2.0f, 1.0f, 7.4f}, pale);  // 얹힌 돌(y 4.2 ~ 5.2).
+    PropCube(model, {0.1f, 4.3f, 0}, {2.1f, 0.25f, 7.5f}, band);
+    PropCube(model, {0.1f, 5.4f, -1.0f}, {1.4f, 0.4f, 3.0f}, shade);
+    PropCube(PivotModel(model, {0.9f, 0.35f, 0.4f}, 25.0f, AXIS_Y), {0, 0, 0}, {0.9f, 0.7f, 0.9f}, pale * 0.9f); // 굴러떨어진 바위.
 }
 
-// 쓰러진 나무: 건너편의 키 큰 죽은 나무와 카메라 쪽 먼 곳의 나무 사이에 걸친 통나무(아랫면 11.5m 이상).
-static void DrawFallenTree(const Prop &prop)
+// 타는 고목(숲): 턱 위에 선 굵은 고목(줄기 한가운데가 갈라져 탄다) + 그 앞으로 쓰러져 타는 통나무.
+static void DrawBurningGiant(const Prop &prop)
 {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), prop.position);
-    const glm::vec3 charred(0.14f, 0.10f, 0.08f), bark(0.22f, 0.16f, 0.12f);
-    PropCube(model, {-7.6f, 7.5f, 0}, {1.1f, 15.0f, 1.1f}, charred);                        // 건너편 나무 줄기.
-    PropCube(PivotModel(model, {-7.6f, 9.0f, 0}, 35.0f, AXIS_Z), {0, 1.2f, 0}, {0.3f, 2.4f, 0.3f}, charred);
-    PropCube(PivotModel(model, {-7.6f, 5.5f, 0.2f}, 50.0f, AXIS_X), {0, 1.0f, 0}, {0.26f, 2.0f, 0.26f}, charred);
-    PropCube(model, {13.2f, 4.5f, 0}, {1.0f, 19.0f, 1.0f}, charred);                         // 카메라 쪽 먼 나무.
-    // 걸친 통나무: 오른쪽부터 적용 — Z축으로 2.2도 기울이고(R) → 두 나무 사이 가운데로 옮긴다(T).
-    glm::mat4 log = PivotModel(model, {2.7f, 12.4f, 0}, -2.2f, AXIS_Z);
-    PropCube(log, {0, 0, 0}, {21.6f, 0.85f, 0.85f}, bark);
-    PropCube(log, {-10.6f, 0.2f, 0}, {0.4f, 2.2f, 2.2f}, charred);  // 뿌리 쪽 둥치.
-    PropCube(log, {-3.0f, 0.9f, 0}, {0.25f, 1.0f, 0.25f}, charred); // 위로 남은 가지 둘.
-    PropCube(log, {4.0f, 0.8f, 0.1f}, {0.22f, 0.8f, 0.22f}, charred);
+    const glm::vec3 charred(0.13f, 0.10f, 0.08f), glow(1.0f, 0.55f, 0.16f), ember(0.95f, 0.32f, 0.08f);
+    glm::mat4 trunk = glm::translate(model, glm::vec3(-0.2f, 0, -2.2f));
+    PropCube(trunk, {0, 1.0f, 0}, {1.5f, 8.0f, 1.5f}, charred);               // 줄기(y -3 ~ 5).
+    PropGlowCube(trunk, {0.76f, 2.2f, 0.0f}, {0.06f, 2.0f, 0.8f}, ember);     // 길 쪽 줄기의 갈라진 틈(불씨).
+    PropGlowCube(trunk, {0.45f, 2.6f, 0.0f}, {0.7f, 0.9f, 0.9f}, glow);       // 틈 속의 큰 불.
+    // 가지: 오른쪽부터 적용 — 피벗에서 축으로 기울이고(R) → 줄기 높이로 옮긴다(T).
+    glm::mat4 outward = PivotModel(trunk, {0, 4.2f, 0}, 40.0f, AXIS_Z);  // 바깥(-X)으로.
+    glm::mat4 forward = PivotModel(trunk, {0, 4.6f, 0}, 38.0f, AXIS_X);  // 앞(+Z)으로.
+    PropCube(outward, {0, 1.2f, 0}, {0.45f, 2.4f, 0.45f}, charred);
+    PropCube(forward, {0, 1.0f, 0}, {0.4f, 2.0f, 0.4f}, charred);
+    PropGlowCube(trunk, {0, 5.2f, 0}, {1.1f, 0.5f, 1.1f}, glow); // 타오르는 꼭대기와 가지 끝.
+    PropGlowCube(forward, {0, 2.1f, 0}, {0.6f, 0.35f, 0.6f}, glow);
+    // 쓰러진 통나무: 오른쪽부터 적용 — Y축으로 12° 비틀고(R) → 고목 앞 턱 위로(T). 길 방향으로 눕는다.
+    glm::mat4 log = PivotModel(model, {-0.3f, 0.45f, 1.4f}, 12.0f, AXIS_Y);
+    PropCube(log, {0, 0, 0}, {0.9f, 0.9f, 4.6f}, charred * 1.2f);
+    PropGlowCube(log, {0.46f, 0.05f, 0.4f}, {0.04f, 0.5f, 2.8f}, ember);     // 길 쪽 면의 숯불 줄.
+    PropGlowCube(log, {0, 0.5f, 1.2f}, {0.5f, 0.2f, 1.2f}, glow);
+}
+
+// 큰 바위와 기운 나무(강기슭): 밝은 회색 큰 바위 셋이 길 방향으로 늘어서고, 그 사이에서 길 쪽으로 기운 나무.
+static void DrawLeaningTree(const Prop &prop)
+{
+    const glm::mat4 model = glm::translate(glm::mat4(1.0f), prop.position);
+    const glm::vec3 stone(0.66f, 0.68f, 0.70f), moss(0.42f, 0.55f, 0.33f), bark(0.36f, 0.27f, 0.19f), leaf(0.44f, 0.60f, 0.34f);
+    const float zs[3]{-2.6f, 0.2f, 2.8f}, hs[3]{2.6f, 1.6f, 2.0f};
+    for (int i = 0; i < 3; ++i)
+    {
+        glm::mat4 boulder = PivotModel(model, {0.1f * static_cast<float>(i), 0, zs[i]}, 15.0f + 20.0f * static_cast<float>(i), AXIS_Y);
+        PropCube(boulder, {0, (hs[i] - 3.0f) * 0.5f, 0}, {2.2f, hs[i] + 3.0f, 2.2f}, stone * (0.92f + 0.05f * static_cast<float>(i)));
+        PropCube(boulder, {0, hs[i] + 0.05f, 0}, {1.8f, 0.15f, 1.8f}, moss);
+    }
+    // 기운 나무: 오른쪽부터 적용 — 길 쪽으로 16°(Z축) → 앞으로 10°(X축) → 밑동 자리.
+    glm::mat4 lean = PivotModel(PivotModel(model, {-0.5f, 0, -1.2f}, 10.0f, AXIS_X), {0, 0, 0}, -16.0f, AXIS_Z);
+    PropCube(lean, {0, 1.7f, 0}, {0.42f, 3.4f, 0.42f}, bark);
+    PropCube(PivotModel(lean, {0, 2.4f, 0}, 40.0f, AXIS_Z), {0, 0.5f, 0}, {0.18f, 1.0f, 0.18f}, bark);
+    PropCube(lean, {0, 3.6f, 0.1f}, {2.6f, 1.1f, 2.4f}, leaf);
+    PropCube(lean, {0.3f, 4.4f, -0.1f}, {1.6f, 0.7f, 1.5f}, leaf * 1.1f);
 }
 
 // 나무다리 잔해: 강가 절벽 앞에 남은 말뚝 두 개 + 가로대 + 턱 위에 걸린 다리 판자(가운데는 무너져 없다).
@@ -527,13 +561,14 @@ static void DrawProp(const Prop &prop, float time, float raise)
     case PropKind::Backdrop: DrawBackdrop(prop); break;
     case PropKind::EdgeStone: DrawEdgeStone(prop); break;
     case PropKind::RockShelf: DrawRockShelf(prop); break;
-    case PropKind::Arch: DrawArch(prop); break;
+    case PropKind::RockTower: DrawRockTower(prop); break;
     case PropKind::DryBush: DrawDryBush(prop, false); break;
     case PropKind::BurningBush: DrawDryBush(prop, true); break;
     case PropKind::Cactus: DrawCactus(prop); break;
     case PropKind::Bones: DrawBones(prop); break;
     case PropKind::RockPile: DrawRockPile(prop); break;
-    case PropKind::FallenTree: DrawFallenTree(prop); break;
+    case PropKind::BurningGiant: DrawBurningGiant(prop); break;
+    case PropKind::LeaningTree: DrawLeaningTree(prop); break;
     case PropKind::Stump: DrawStump(prop); break;
     case PropKind::BrokenFence: DrawBrokenFence(prop); break;
     case PropKind::CartWreck: DrawCartWreck(prop); break;
@@ -650,15 +685,19 @@ static void PlaceCheckpointSigns(const GameState &state)
     for (int k = 0; k < count; ++k)
     {
         float z = CheckpointZ(state, k);
-        Prop &prop = AddProp(PropKind::CheckpointSign, {SIGN_POLE_X, 0.0f, z + 0.6f}, k * 13 + 1);
+        Prop &prop = AddProp(PropKind::CheckpointSign, {SIGN_POLE_X, 0.0f, z + 0.6f}, k * 13 + 1); // z는 아래에서 다시 정한다.
         prop.index = k;
         prop.size = glm::vec3(1.0f, 1.0f, 4.0f);
-        // 표지판 판은 깃대 1.7m 앞, 건너편 절벽 턱 위. 턱 위 나무와 겹치면 나무 앞쪽으로 비킨다.
+        // 표지판 판은 깃대 1.7m 앞, 건너편 절벽 턱 위.
         float signZ = z + 2.3f;
         WallShape shape = ShapeAt(signZ, 0);
+        // 판은 비스듬히(-50°) 서서 z로 ±1.2m에 걸치지만, 가운데에서 0.7m 넘게 떨어진 곳은 판이 턱의 앞이나 뒤로 비껴가
+        // 나무와 부딪히지 않는다. 판 가운데는 덩어리 안쪽에 두어 옆 덩어리(높이가 다른 턱)에 덜 묻히게 한다.
         if (std::abs(shape.treeZ - signZ) < 0.8f) { signZ = shape.treeZ + 0.9f; }
-        signZ = std::clamp(signZ, shape.z + 0.7f, shape.z + WALL_BLOCK_LENGTH - 0.7f); // 한 덩어리 위에만 서게.
-        prop.anchor = glm::vec3(-(shape.inner + 0.65f), shape.height, signZ);
+        signZ = std::clamp(signZ, shape.z + 0.9f, shape.z + WALL_BLOCK_LENGTH - 0.9f);
+        prop.anchor = glm::vec3(-(shape.inner + 0.55f), shape.height, signZ);
+        // 깃대는 표지판 너머(+Z)에 세운다. 카메라는 뒤(-Z)·+X 쪽에 있으므로 표지판 앞에 서면 그림을 가린다.
+        prop.position.z = signZ + 1.9f;
         if (k < static_cast<int>(state.obstacles.size()))
         {
             ObstacleType next = state.obstacles[static_cast<size_t>(k)].type;
@@ -671,6 +710,59 @@ static void PlaceCheckpointSigns(const GameState &state)
         }
         flagRaise[k] = k == 0 ? 1.0f : 0.0f; // 시작 지점의 깃발은 처음부터 올라가 있다.
     }
+}
+
+// 해(달)를 가리지 않는 높이(월드 y). 진행도 0 / 0.5 / 1의 해 방향을 그때의 플레이 눈(길 가운데, 높이 2m)과
+// 타이틀 눈(Sky.cpp TitleCamera와 같은 자리: 출발점 뒤 5.5m, 해가 낮을수록 높다)에서 본다. 방위가 7° 안인 눈마다
+// "해보다 4° 낮은 선"의 높이를 구해 가장 낮은 값을 돌려준다. 해 쪽이 아니면 아주 큰 값.
+static float SunClearHeight(const GameState &state, const glm::vec3 &base)
+{
+    const StageDef &stage = CurrentStage(state);
+    float clear = 1000.0f;
+    for (int view = 0; view < 4; ++view)
+    {
+        float t = view == 3 ? 0.0f : 0.5f * static_cast<float>(view);
+        float azimuth = glm::mix(stage.sunAzimuthStart, stage.sunAzimuthEnd, t);
+        float elevation = glm::mix(stage.sunElevationStart, stage.sunElevationEnd, t);
+        glm::vec3 eye(0.0f, 2.0f, glm::mix(stage.startZ, state.stageLength, t));
+        if (view == 3) { eye = glm::vec3(2.5f, std::clamp(3.0f - elevation * 0.1f, 0.4f, 3.0f), stage.startZ - 5.5f); }
+        glm::vec3 toward = base - eye;
+        if (toward.z <= 1.0f) { continue; } // 해는 앞(+Z) 하늘에 있다.
+        float distance = std::sqrt(toward.x * toward.x + toward.z * toward.z);
+        float pieceAzimuth = glm::degrees(std::atan2(-toward.x, toward.z)); // 0 = +Z, 90 = -X(SkyDirection과 같은 약속).
+        if (std::abs(pieceAzimuth - azimuth) > 7.0f) { continue; } // 해 원반 반지름(약 3°) + 여유.
+        clear = std::min(clear, eye.y + distance * std::tan(glm::radians(elevation - 4.0f)));
+    }
+    return clear;
+}
+
+// 타이틀 눈에서 본 상자(boxMin ~ boxMax)가 해(달) 원반(반지름 약 3°)에 걸치는가. 꼭짓점 8개의 방위·고도 범위를
+// 해 원반 반지름 + 여유(3.5°)만큼 넓혀 해의 방위·고도가 그 안에 드는지 본다(랜드마크 자리를 고를 때 쓴다).
+static bool HidesSunFromTitle(const GameState &state, const glm::vec3 &boxMin, const glm::vec3 &boxMax)
+{
+    const StageDef &stage = CurrentStage(state);
+    float elevation = stage.sunElevationStart, azimuth = stage.sunAzimuthStart;
+    glm::vec3 eye(2.5f, std::clamp(3.0f - elevation * 0.1f, 0.4f, 3.0f), stage.startZ - 5.5f);
+    float azMin = 1e9f, azMax = -1e9f, elMin = 1e9f, elMax = -1e9f;
+    for (int i = 0; i < 8; ++i)
+    {
+        glm::vec3 corner(i & 1 ? boxMax.x : boxMin.x, i & 2 ? boxMax.y : boxMin.y, i & 4 ? boxMax.z : boxMin.z);
+        glm::vec3 toward = corner - eye;
+        float distance = std::sqrt(toward.x * toward.x + toward.z * toward.z);
+        float az = glm::degrees(std::atan2(-toward.x, toward.z)), el = glm::degrees(std::atan2(toward.y, distance));
+        azMin = std::min(azMin, az);
+        azMax = std::max(azMax, az);
+        elMin = std::min(elMin, el);
+        elMax = std::max(elMax, el);
+    }
+    const float margin = 3.5f;
+    return azimuth > azMin - margin && azimuth < azMax + margin && elevation > elMin - margin && elevation < elMax + margin;
+}
+
+// 원경 하나가 해(달)를 가리면 키를 낮춘다(최소 1m).
+static float BackdropHeightUnderSun(const GameState &state, const glm::vec3 &base, float height)
+{
+    return std::min(height, std::max(SunClearHeight(state, base) - base.y, 1.0f));
 }
 
 // S5 원경 두 겹과 절벽 뒤 땅. 건너편(-X)이 길 너머로 보이는 쪽이라 거기 둔다. 색은 하늘색에 섞어 멀어 보이게 한다.
@@ -733,6 +825,7 @@ static void PlaceBackdrop(const GameState &state)
         float h = PropHash(seed);
         Prop &prop = AddProp(PropKind::Backdrop, {-(20.0f + 4.0f * h), groundTop, z + 4.0f * PropHash(seed + 50)}, seed);
         prop.size = glm::vec3(6.0f + 4.0f * PropHash(seed + 70), nearHeight * (0.6f + 0.8f * PropHash(seed + 90)), 8.0f + 4.0f * h);
+        prop.size.y = BackdropHeightUnderSun(state, prop.position, prop.size.y * 1.3f) / 1.3f; // 꼭대기 상자까지 1.3배.
         prop.color = nearColor * (0.92f + 0.16f * PropHash(seed + 110));
         prop.farReach = true;
     }
@@ -741,6 +834,7 @@ static void PlaceBackdrop(const GameState &state)
         float h = PropHash(seed);
         Prop &prop = AddProp(PropKind::Backdrop, {-(34.0f + 6.0f * h), groundTop, z + 6.0f * PropHash(seed + 50)}, seed);
         prop.size = glm::vec3(6.0f + 4.0f * PropHash(seed + 70), farHeight * (0.6f + 0.8f * PropHash(seed + 90)), 9.0f + 5.0f * h);
+        prop.size.y = BackdropHeightUnderSun(state, prop.position, prop.size.y * 1.5f) / 1.5f; // 숲 줄기는 1.5배까지 솟는다.
         prop.color = farColor * (0.94f + 0.12f * PropHash(seed + 110));
         prop.farReach = true;
     }
@@ -764,6 +858,57 @@ static void AddLedgeProp(PropKind kind, float side, const WallShape &shape, floa
     prop.scale = scale;
     prop.side = side;
     prop.color = rockColor;
+}
+
+// 랜드마크 자리: 장애물 i-1과 i 사이 구간의 가운데(level-design: 고비 앞이 아니라 쉬는 구간에 "어디쯤 왔는지" 표지).
+// 협곡은 구간 1·2·3, 숲·강기슭은 1·3·5를 먼저 고른다. 훈련장은 없다.
+static constexpr int MAX_LANDMARKS = 4;
+static float landmarkZ[MAX_LANDMARKS];
+static int landmarkCount = 0;
+
+static void FindLandmarkSpots(const GameState &state)
+{
+    landmarkCount = 0;
+    if (theme == PropTheme::Training) { return; }
+    // 앞의 것부터 고르되, 해(달)를 가리는 자리와 이미 고른 자리의 이웃 구간은 건너뛴다(협곡은 구간이 넷뿐이라 이웃도 허용).
+    // 구간 0(출발점 ~ 첫 장애물)은 맨 나중 후보다. 새벽 강기슭은 해가 길 끝 지평선(방위 5°, 고도 2°)에 있어 먼 랜드마크가
+    // 타이틀에서 해를 가리므로 가까운 구간이 뽑힌다.
+    const int canyonOrder[5]{1, 2, 3, 4, 0}, otherOrder[8]{1, 3, 5, 2, 4, 6, 7, 0};
+    const int *order = theme == PropTheme::Canyon ? canyonOrder : otherOrder;
+    int orderCount = theme == PropTheme::Canyon ? 5 : 8;
+    int chosen[MAX_LANDMARKS]{};
+    for (int k = 0; k < orderCount && landmarkCount < 3; ++k)
+    {
+        int segment = order[k];
+        size_t i = static_cast<size_t>(segment);
+        if (i >= state.obstacles.size()) { continue; }
+        float segmentStart = i == 0 ? CurrentStage(state).startZ + 4.0f : state.obstacles[i - 1].position.z; // 구간 0은 출발 푯말 뒤부터.
+        float z = (segmentStart + state.obstacles[i].position.z) * 0.5f;
+        // 랜드마크(z ±4.5m)가 다음 장애물 앞 2m 안에 들면 그만큼 앞(-Z)으로 당긴다(장애물이 또렷이 보이게).
+        float nextFront = state.obstacles[i].position.z - state.obstacles[i].halfSize.z - PROP_OBSTACLE_CLEARANCE;
+        z = std::min(z, nextFront - 4.6f); // 회전한 바위 모서리까지 4.5m.
+        bool neighbor = false;
+        for (int c = 0; c < landmarkCount; ++c)
+        {
+            neighbor = neighbor || (theme != PropTheme::Canyon && std::abs(chosen[c] - segment) == 1);
+        }
+        float inner = ShapeAt(z, 0).inner, ledgeY = ShapeAt(z, 0).height;
+        glm::vec3 boxMin(-(inner + 2.6f), ledgeY, z - 3.8f), boxMax(-(inner - 0.8f), ledgeY + 6.0f, z + 3.8f); // 랜드마크 둘레.
+        if (neighbor || HidesSunFromTitle(state, boxMin, boxMax)) { continue; }
+        chosen[landmarkCount] = segment;
+        landmarkZ[landmarkCount++] = z;
+    }
+    std::sort(landmarkZ, landmarkZ + landmarkCount);
+}
+
+// 건너편 쪽 z가 랜드마크 근처(±4.5m)인가(작은 구조물을 비운다).
+static bool NearLandmark(float z)
+{
+    for (int i = 0; i < landmarkCount; ++i)
+    {
+        if (std::abs(landmarkZ[i] - z) < 4.5f) { return true; }
+    }
+    return false;
 }
 
 // 절벽 덩어리마다: 가장자리 돌(S6) 두 개 + 길가 자리 하나 + 턱 자리 하나를 테마별 표로 채운다.
@@ -795,7 +940,7 @@ static void PlaceWallProps(const GameState &state)
             float footZ = shape.z + 2.5f + (PropHash(seed + 20) - 0.5f) * 1.6f;
             float roll = PropHash(seed + 21);
             PropKind foot = PropKind::Count;
-            bool danger = BeforeObstacle(state, footZ, 14.0f);
+            bool danger = BeforeObstacle(state, footZ, 10.0f); // 복귀 지점 뒤 8m(차분한 구간)와 겹치지 않게 10m.
             bool meadow = theme == PropTheme::River && footZ > state.stageLength - 25.0f;
             switch (theme)
             {
@@ -827,7 +972,7 @@ static void PlaceWallProps(const GameState &state)
                 bool nearSign = false;
                 for (int k = 0; k <= static_cast<int>(state.obstacles.size()) && sideIndex == 0; ++k)
                 {
-                    if (std::abs(CheckpointZ(state, k) + 0.6f - footZ) < 2.0f) { nearSign = true; }
+                    if (std::abs(CheckpointZ(state, k) + 4.2f - footZ) < 2.6f) { nearSign = true; } // 깃대 z는 대략 복귀 지점 + 4.2.
                 }
                 float scale = foot == PropKind::Fence || foot == PropKind::BrokenFence ? 1.0f : 0.85f + 0.35f * PropHash(seed + 22);
                 if (!nearSign) { AddFootProp(foot, side, shape, footZ, seed + 23, scale, rockColor * (0.85f + 0.15f * PropHash(seed + 24))); }
@@ -863,16 +1008,18 @@ static void PlaceWallProps(const GameState &state)
             {
                 ledge = PropKind::Count;
             }
+            if (sideIndex == 0 && NearLandmark(ledgeZ)) { ledge = PropKind::Count; } // 랜드마크 둘레는 비운다.
             if (ledge != PropKind::Count) { AddLedgeProp(ledge, side, shape, ledgeZ, seed + 33, 0.9f + 0.3f * PropHash(seed + 34)); }
 
-            // 건너편 큰 구조물: 협곡은 위층 꼭대기의 바위 선반, 숲은 둔덕 위 수레 잔해.
-            if (sideIndex == 0 && theme == PropTheme::Canyon && index % 4 == 1)
+            // 건너편 큰 구조물: 협곡은 위층 꼭대기의 바위 선반, 숲은 둔덕 위 수레 잔해(랜드마크 둘레는 빼고).
+            bool landmarkBlock = sideIndex == 0 && NearLandmark(shape.z + 2.5f);
+            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Canyon && index % 4 == 1)
             {
                 Prop &shelf = AddProp(PropKind::RockShelf, {-(shape.inner + 0.1f), shape.height + shape.upper - 0.35f, shape.z + 2.5f}, seed + 40);
                 shelf.color = rockColor;
                 shelf.size = glm::vec3(1.0f, 1.0f, 3.0f);
             }
-            if (sideIndex == 0 && theme == PropTheme::Forest && PropHash(seed + 41) < 0.16f)
+            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Forest && PropHash(seed + 41) < 0.16f)
             {
                 Prop &cart = AddProp(PropKind::CartWreck, {-(shape.inner + 2.8f), shape.height + shape.upper, shape.z + 2.5f}, seed + 42);
                 cart.yaw = PropHash(seed + 43) * 360.0f;
@@ -882,31 +1029,26 @@ static void PlaceWallProps(const GameState &state)
     }
 }
 
-// 길 위를 가로지르는 구조물(바위 아치·쓰러진 나무)과 강마다의 나무다리 잔해.
+// 랜드마크(스테이지마다 3곳, 구간 가운데의 건너편 턱)와 강마다의 나무다리 잔해.
 static void PlaceLandmarks(const GameState &state)
 {
-    // 두 장애물 사이 가운데(구간의 한가운데)에 놓는다. 장애물 i-1과 i 사이.
-    auto midSegment = [&state](size_t i) {
-        return (state.obstacles[i - 1].position.z + state.obstacles[i].position.z) * 0.5f;
-    };
-    if (theme == PropTheme::Canyon && state.obstacles.size() >= 4)
+    PropKind kind = theme == PropTheme::Canyon ? PropKind::RockTower
+                    : theme == PropTheme::Forest ? PropKind::BurningGiant
+                    : theme == PropTheme::River ? PropKind::LeaningTree : PropKind::Count;
+    for (int i = 0; i < landmarkCount && kind != PropKind::Count; ++i)
     {
-        for (size_t i : {size_t(1), size_t(3)})
+        // 길이 7m라 덩어리 두세 개에 걸친다. 걸친 덩어리 가운데 가장 높은 턱과 가장 길 쪽 안쪽 면에 맞춘다.
+        float z = landmarkZ[i], ledgeY = 0.0f, inner = 0.0f;
+        for (float dz : {-3.5f, 0.0f, 3.5f})
         {
-            Prop &arch = AddProp(PropKind::Arch, {0.0f, 0.0f, midSegment(i)}, static_cast<int>(i));
-            arch.color = rockColor * 1.02f;
-            arch.size = glm::vec3(1.0f, 1.0f, 3.5f);
-            arch.farReach = true;
+            WallShape shape = ShapeAt(z + dz, 0);
+            ledgeY = std::max(ledgeY, shape.height);
+            inner = std::max(inner, shape.inner);
         }
-    }
-    if (theme == PropTheme::Forest && state.obstacles.size() >= 6)
-    {
-        for (size_t i : {size_t(2), size_t(5)})
-        {
-            Prop &tree = AddProp(PropKind::FallenTree, {0.0f, 0.0f, midSegment(i)}, static_cast<int>(i));
-            tree.size = glm::vec3(1.0f, 1.0f, 3.0f);
-            tree.farReach = true;
-        }
+        Prop &landmark = AddProp(kind, {-(inner + 0.9f), ledgeY, z}, 70 + i);
+        landmark.color = rockColor * 1.02f;
+        landmark.size = glm::vec3(1.0f, 1.0f, 8.0f);
+        landmark.farReach = true;
     }
     if (theme == PropTheme::River)
     {
@@ -969,6 +1111,7 @@ void BuildProps(const GameState &state)
     Prop &exit = AddProp(PropKind::ExitFlags, {0.0f, 0.0f, state.stageLength}, 7);
     exit.size = glm::vec3(1.0f, 1.0f, 2.0f);
     PlaceBackdrop(state);
+    FindLandmarkSpots(state);
     PlaceWallProps(state);
     PlaceLandmarks(state);
 }
@@ -985,7 +1128,7 @@ void DrawProps(const GameState &state, float time)
         flagRaise[k] += (target - flagRaise[k]) * blend;
     }
 
-    // 보이는 구간만 그린다: 추적점 뒤 12m(카메라가 9m 뒤에 있다) ~ 앞 50m(작은 구조물) / 90m(아치·원경).
+    // 보이는 구간만 그린다: 추적점 뒤 12m(카메라가 9m 뒤에 있다) ~ 앞 50m(작은 구조물) / 90m(랜드마크·원경).
     float focusZ = state.player.position.z;
     for (int i = 0; i < propCount; ++i)
     {
@@ -1009,6 +1152,14 @@ void AppendPropFireSpots(const GameState &state, std::vector<FireSpot> &spots)
     for (int i = 0; i < propCount; ++i)
     {
         const Prop &prop = props[i];
+        if (prop.kind == PropKind::BurningGiant) // 타는 고목: 꼭대기에서 크게 탄다(멀리서도 보이는 불빛 자리).
+        {
+            FireSpot spot;
+            spot.position = prop.position + glm::vec3(0.2f, 2.6f, -2.2f); // 고목 줄기 틈의 큰 불.
+            spot.scale = 1.6f;
+            spots.push_back(spot);
+            continue;
+        }
         if (prop.kind != PropKind::BurningBush) { continue; }
         FireSpot spot;
         spot.position = prop.position + glm::vec3(0.0f, 0.35f * prop.scale, 0.0f);
@@ -1040,10 +1191,11 @@ static bool SegmentHitsBox(const glm::vec3 &a, const glm::vec3 &b, const PropBox
 
 // 카메라 경로 검사(camera-systems): 플레이어가 길 위 어디(가운데, 양쪽 길 끝)를 달리든 카메라 눈(추적점 + (4, 8, -9))이
 // 상자 안에 들어가지 않고(0.3m 여유), 눈 → 원숭이(높이 1.3~2.0m) 시선을 상자가 가리지 않는지 0.5m마다 본다.
-static int CountCameraProblems(const GameState &state, int &clipCount)
+// 구조물과 절벽의 나무는 위반으로 세고, 절벽 덩어리(바위)는 참고로 rockBlocks에만 센다.
+static int CountCameraProblems(const GameState &state, int &clipCount, int &rockBlocks)
 {
     std::vector<PropBox> boxes;
-    std::vector<int> owners; // 상자마다 그 구조물 번호(위반을 출력할 때).
+    std::vector<int> owners; // 상자마다 구조물 번호(-1 = 절벽 나무, -2 = 절벽 덩어리).
     for (int i = 0; i < propCount; ++i)
     {
         if (props[i].kind == PropKind::ExitFlags) { continue; } // 출구를 지나면 판이 끝난다.
@@ -1052,8 +1204,18 @@ static int CountCameraProblems(const GameState &state, int &clipCount)
         boxes.insert(boxes.end(), recordedBoxes.begin(), recordedBoxes.end());
         owners.insert(owners.end(), recordedBoxes.size(), i);
     }
-    int blocked = 0;
+    std::vector<glm::mat4> rocks, trees;
+    CanyonWallBoxes(rocks, trees);
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        recordedBoxes.clear();
+        for (const glm::mat4 &model : pass == 0 ? trees : rocks) { RecordModel(model); }
+        boxes.insert(boxes.end(), recordedBoxes.begin(), recordedBoxes.end());
+        owners.insert(owners.end(), recordedBoxes.size(), pass == 0 ? -1 : -2);
+    }
+    int blocked = 0, printed = 0;
     clipCount = 0;
+    rockBlocks = 0;
     for (float z = 0.0f; z <= state.stageLength; z += 0.5f)
     {
         for (float x : {-PROP_LANE_HALF_WIDTH, 0.0f, PROP_LANE_HALF_WIDTH})
@@ -1065,17 +1227,23 @@ static int CountCameraProblems(const GameState &state, int &clipCount)
                 for (size_t b = 0; b < boxes.size(); ++b)
                 {
                     const PropBox &box = boxes[b];
+                    if (box.max.z < eye.z - 0.5f || box.min.z > z + 0.5f) { continue; } // 눈과 원숭이 사이의 z만.
                     bool clip = glm::all(glm::greaterThan(eye, box.min - glm::vec3(0.3f))) &&
                                 glm::all(glm::lessThan(eye, box.max + glm::vec3(0.3f)));
                     bool hit = SegmentHitsBox(eye, player, box);
+                    if (owners[b] == -2)
+                    {
+                        if (hit) { ++rockBlocks; }
+                        continue;
+                    }
                     if (clip) { ++clipCount; }
                     if (hit) { ++blocked; }
-                    if ((clip || hit) && clipCount + blocked <= 3)
+                    if ((clip || hit) && printed++ < 3)
                     {
-                        const Prop &prop = props[owners[b]];
-                        std::printf("    %s: %s z %.1f (플레이어 x %.1f z %.1f, 상자 x %.2f~%.2f y %.2f~%.2f z %.2f~%.2f)\n",
-                                    clip ? "카메라가 상자 속" : "시선 가림", PROP_KIND_NAMES[static_cast<int>(prop.kind)], prop.position.z, x, z,
-                                    box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z);
+                        const char *name = owners[b] == -1 ? "절벽 나무" : PROP_KIND_NAMES[static_cast<int>(props[owners[b]].kind)];
+                        std::printf("    %s: %s (플레이어 x %.1f z %.1f, 상자 x %.2f~%.2f y %.2f~%.2f z %.2f~%.2f)\n",
+                                    clip ? "카메라가 상자 속" : "시선 가림", name, x, z, box.min.x, box.max.x, box.min.y, box.max.y,
+                                    box.min.z, box.max.z);
                     }
                 }
             }
@@ -1120,8 +1288,6 @@ int RunPropTest()
         }
         int calmFires = fires[0], dangerFires = fires[1], otherFires = fires[2];
         float calmLength = lengths[0], dangerLength = lengths[1], otherLength = std::max(lengths[2], 1.0f);
-        std::printf("  불 10m당: 장애물 직전 %.1f, 그 밖 %.1f, 장애물 직후(복귀 지점) %.1f\n", dangerFires * 10.0f / std::max(dangerLength, 1.0f),
-                    otherFires * 10.0f / otherLength, calmFires * 10.0f / std::max(calmLength, 1.0f));
 
         int kindCount[PROP_KIND_COUNT]{};
         int laneViolations = 0, cameraViolations = 0, obstacleViolations = 0, exempt = 0;
@@ -1192,22 +1358,25 @@ int RunPropTest()
                 worstZ = focusZ;
             }
         }
-        int cameraClips = 0;
-        int sightBlocks = CountCameraProblems(state, cameraClips);
+        int cameraClips = 0, rockBlocks = 0;
+        int sightBlocks = CountCameraProblems(state, cameraClips, rockBlocks);
         recordBoxes = false;
         recordedBoxes.clear();
 
-        int violations = laneViolations + cameraViolations + obstacleViolations + propOverflow + sightBlocks + cameraClips;
+        int violations = laneViolations + cameraViolations + obstacleViolations + propOverflow + sightBlocks + cameraClips + rockBlocks;
         totalViolations += violations;
         std::printf("스테이지 %d %s: 구조물 %d개, 상자 %zu개, 한 화면 최대 %zu개(z %.0f), 벽 불 %zu → %zu곳(구조물 불 포함)\n",
                     stageIndex, STAGES[stageIndex].name, propCount, boxCount, worstBoxes, worstZ, wallCandidates, spots.size());
+        std::printf("  불 10m당: 장애물 직전 %.1f, 그 밖 %.1f, 장애물 직후(복귀 지점) %.1f\n", dangerFires * 10.0f / std::max(dangerLength, 1.0f),
+                    otherFires * 10.0f / otherLength, calmFires * 10.0f / std::max(calmLength, 1.0f));
         std::printf("  ");
         for (int k = 0; k < PROP_KIND_COUNT; ++k)
         {
             if (kindCount[k] > 0) { std::printf("%s %d  ", PROP_KIND_NAMES[k], kindCount[k]); }
         }
-        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d (출구 예외 상자 %d)\n",
-                    laneViolations, cameraViolations, obstacleViolations, propOverflow, cameraClips, sightBlocks, exempt);
+        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d(절벽 나무 포함)"
+                    " (출구 예외 상자 %d, 참고: 절벽 덩어리가 시선을 가린 횟수 %d)\n",
+                    laneViolations, cameraViolations, obstacleViolations, propOverflow, cameraClips, sightBlocks, exempt, rockBlocks);
     }
     std::printf(totalViolations == 0 ? "PROPTEST OK (0 violations)\n" : "PROPTEST FAILED (%d violations)\n", totalViolations);
     return totalViolations;
