@@ -225,7 +225,7 @@ static bool CheckCharge(GameState &state, const Animal &mount, Obstacle &rock)
     {
         rock.consumed = true;
         rock.breakTime = state.time;
-        Notify(state, "바위 돌파!");
+        Notify(state, "바위를 부쉈다");
         return true;
     }
     ApplyHurt(state, HurtCause::Rock);
@@ -280,7 +280,7 @@ static void CheckHazards(GameState &state, Animal &mount)
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
             hazard.broken = true; // 들소 돌진은 통나무도 부순다.
-            Notify(state, "통나무 돌파!", 0.8f);
+            Notify(state, "통나무를 부쉈다", 0.8f);
             continue;
         }
         ApplyHurt(state, HurtCause::Log);
@@ -297,8 +297,8 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
         const Obstacle &next = state.obstacles[static_cast<size_t>(player.checkpoint)];
         if (mount.position.z - mount.halfSize.z <= next.position.z + next.halfSize.z + 1.0f) { break; }
         ++player.checkpoint;
-        if (next.type == ObstacleType::Crack) { Notify(state, "균열 통과!"); }
-        if (next.type == ObstacleType::River) { Notify(state, "강을 건넜다!"); }
+        if (next.type == ObstacleType::Crack) { Notify(state, "균열을 넘었다"); }
+        if (next.type == ObstacleType::River) { Notify(state, "강을 건넜다"); }
     }
 }
 
@@ -376,15 +376,15 @@ void ApplyHurt(GameState &state, HurtCause cause)
     const char *text = "";
     switch (cause)
     {
-    case HurtCause::MissedJump: text = "착지 실패!"; break;
-    case HurtCause::Crack: text = "균열에 빠졌다!"; break;
-    case HurtCause::Rock: text = "바위에 부딪혔다!"; break;
-    case HurtCause::Log: text = "불붙은 통나무에 부딪혔다!"; break;
-    case HurtCause::Fire: text = "불길에 데었다!"; break;
-    case HurtCause::Water: text = "물에 빠졌다!"; break;
+    case HurtCause::MissedJump: text = "착지 실패"; break;
+    case HurtCause::Crack: text = "균열에 빠졌다"; break;
+    case HurtCause::Rock: text = "바위에 부딪혔다"; break;
+    case HurtCause::Log: text = "통나무에 부딪혔다"; break;
+    case HurtCause::Fire: text = "불길에 데었다"; break;
+    case HurtCause::Water: text = "물에 빠졌다"; break;
     default: return;
     }
-    Notify(state, std::string(text) + (tutorial ? "  다시 해 보자" : "  체력 -1"));
+    Notify(state, std::string(text) + (tutorial ? ", 다시 해 보자" : ""));
 }
 
 bool StartJump(GameState &state, int targetAnimalId)
@@ -404,13 +404,13 @@ bool StartJump(GameState &state, int targetAnimalId)
         if (obstacle.type != ObstacleType::River) { continue; }
         if (obstacle.position.z - obstacle.halfSize.z > nearZ && obstacle.position.z + obstacle.halfSize.z < farZ)
         {
-            Notify(state, "강 건너편으로는 뛸 수 없다", 0.8f);
+            Notify(state, "강 너머로는 못 뛴다", 0.8f);
             return false;
         }
     }
     if (glm::distance(target->position, player.position) > JUMP_RANGE)
     {
-        Notify(state, "너무 멀다!", 0.8f);
+        Notify(state, "너무 멀다", 0.8f);
         return false;
     }
 
@@ -455,7 +455,7 @@ bool UseAbility(GameState &state)
     if (!mount) { return false; }
     if (player.abilityCooldownLeft > 0.0f)
     {
-        Notify(state, "능력 재사용 대기 중", 0.8f);
+        Notify(state, "아직 준비 중", 0.8f);
         return false;
     }
     player.abilityActive = true;
@@ -463,12 +463,12 @@ bool UseAbility(GameState &state)
     player.abilityCooldownLeft = ABILITY_COOLDOWN; // 물이 닿지 않아도 쿨다운은 돈다(오사용).
     switch (mount->type)
     {
-    case AnimalType::Gazelle: Notify(state, "도약!", 0.8f); break;
-    case AnimalType::Bison: Notify(state, "돌진!", 0.8f); break;
-    case AnimalType::Hippo: Notify(state, "가속!", 0.8f); break;
+    case AnimalType::Gazelle: Notify(state, "도약", 0.8f); break;
+    case AnimalType::Bison: Notify(state, "돌진", 0.8f); break;
+    case AnimalType::Hippo: Notify(state, "가속", 0.8f); break;
     case AnimalType::Elephant:
-        if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다!"); }
-        else { Notify(state, "물이 닿지 않았다", 0.8f); }
+        if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다"); }
+        else { Notify(state, "물이 안 닿았다", 0.8f); }
         break;
     }
     return true;

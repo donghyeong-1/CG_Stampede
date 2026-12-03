@@ -13,6 +13,8 @@
  - monkey.png                        진행 길 위 원숭이 표시
  - icon_crack.png, icon_rock.png, icon_fire.png, icon_river.png   장애물 그림
  - arrow.png                         손으로 칠한 오른쪽 화살표
+ - animal_gazelle/bison/elephant/hippo.png   동물 옆모습(짙은 갈색 외곽선). HUD 초상·꼬리표·스테이지 판·인트로가 함께 쓴다
+ - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
 
 모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
 색은 게임 월드에서 가져온다: 나무 갈색, 크림색, 짙은 갈색 먹, 불씨 주황, 바랜 잎 초록, 그을린 빨강.
@@ -299,10 +301,21 @@ def draw_monkey(d, S, im):
 
 
 def draw_crack(d, S, im):
-    d.rounded_rectangle([S * 0.04, S * 0.3, S * 0.96, S * 0.74], radius=S * 0.06, fill=(186, 140, 92, 255))
-    pts = [(S * 0.12, S * 0.52), (S * 0.3, S * 0.4), (S * 0.42, S * 0.6), (S * 0.58, S * 0.38), (S * 0.72, S * 0.6), (S * 0.9, S * 0.46)]
-    d.line(pts, fill=INK + (255,), width=int(S * 0.12), joint="curve")
-    d.line(pts, fill=EMBER + (255,), width=int(S * 0.04), joint="curve")
+    """갈라진 땅: 흙덩이 둘 사이에 아래로 벌어진 짙은 틈, 틈 바닥에 불빛."""
+    soil = (176, 122, 72, 255)
+    top = (206, 158, 100, 255)
+    left = [(S * 0.03, S * 0.36), (S * 0.42, S * 0.34), (S * 0.46, S * 0.44), (S * 0.4, S * 0.52), (S * 0.45, S * 0.62),
+            (S * 0.36, S * 0.88), (S * 0.03, S * 0.88)]
+    right = [(S * 0.58, S * 0.34), (S * 0.97, S * 0.36), (S * 0.97, S * 0.88), (S * 0.62, S * 0.88), (S * 0.55, S * 0.66),
+             (S * 0.6, S * 0.52), (S * 0.54, S * 0.43)]
+    d.polygon([(S * 0.36, S * 0.4), (S * 0.64, S * 0.4), (S * 0.66, S * 0.9), (S * 0.34, S * 0.9)], fill=(30, 16, 10, 255))
+    d.polygon([(S * 0.42, S * 0.78), (S * 0.58, S * 0.78), (S * 0.62, S * 0.9), (S * 0.38, S * 0.9)], fill=EMBER + (255,))
+    for poly in (left, right):
+        d.polygon(poly, fill=soil, outline=INK + (255,), width=int(S * 0.035))
+    d.rectangle([S * 0.05, S * 0.37, S * 0.4, S * 0.43], fill=top)
+    d.rectangle([S * 0.6, S * 0.37, S * 0.95, S * 0.43], fill=top)
+    for x, y in [(0.15, 0.6), (0.25, 0.75), (0.78, 0.62), (0.86, 0.78)]:
+        d.ellipse([S * (x - 0.03), S * (y - 0.02), S * (x + 0.03), S * (y + 0.02)], fill=(140, 94, 56, 255))
 
 
 def draw_rock(d, S, im):
@@ -336,6 +349,91 @@ def draw_arrow(d, S, im):
     d.polygon(pts, fill=INK + (255,))
 
 
+def outlined(name, paint, size=128):
+    """색칠한 모양의 알파를 넓혀(MaxFilter) 짙은 갈색 외곽선을 만들고 그 위에 색을 얹는다."""
+    s4 = 4
+    S = size * s4
+    fill = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    paint(ImageDraw.Draw(fill), S)
+    alpha = fill.split()[3]
+    grown = alpha.filter(ImageFilter.MaxFilter(int(S * 0.035) | 1))
+    out = Image.new("RGBA", (S, S), INK + (0,))
+    out.putalpha(grown)
+    out.alpha_composite(fill)
+    out.resize((size, size), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
+def leg(d, S, x, y0, y1, w, color):
+    d.rounded_rectangle([S * x, S * y0, S * (x + w), S * y1], radius=S * w * 0.4, fill=color)
+
+
+def paint_gazelle(d, S):
+    body, dark, belly = (214, 160, 96, 255), (168, 118, 66, 255), (242, 230, 206, 255)
+    for x in (0.27, 0.34, 0.6, 0.67):
+        leg(d, S, x, 0.52, 0.93, 0.035, dark)
+    d.ellipse([S * 0.2, S * 0.36, S * 0.74, S * 0.62], fill=body)
+    d.ellipse([S * 0.28, S * 0.5, S * 0.66, S * 0.62], fill=belly)
+    d.polygon([(S * 0.6, S * 0.44), (S * 0.68, S * 0.18), (S * 0.77, S * 0.2), (S * 0.72, S * 0.48)], fill=body)
+    d.ellipse([S * 0.66, S * 0.13, S * 0.86, S * 0.27], fill=body)
+    d.ellipse([S * 0.8, S * 0.18, S * 0.9, S * 0.26], fill=dark)
+    d.line([(S * 0.72, S * 0.15), (S * 0.66, S * 0.05), (S * 0.6, S * 0.0)], fill=(70, 46, 28, 255), width=int(S * 0.025), joint="curve")
+    d.line([(S * 0.77, S * 0.14), (S * 0.73, S * 0.04), (S * 0.68, S * 0.0)], fill=(70, 46, 28, 255), width=int(S * 0.025), joint="curve")
+    d.polygon([(S * 0.2, S * 0.42), (S * 0.12, S * 0.36), (S * 0.16, S * 0.48)], fill=dark)
+
+
+def paint_bison(d, S):
+    body, shag, head = (110, 70, 42, 255), (74, 46, 28, 255), (62, 40, 26, 255)
+    for x in (0.18, 0.3, 0.58, 0.68):
+        leg(d, S, x, 0.66, 0.92, 0.08, shag)
+    d.ellipse([S * 0.08, S * 0.36, S * 0.74, S * 0.76], fill=body)
+    d.ellipse([S * 0.36, S * 0.16, S * 0.74, S * 0.62], fill=shag)
+    d.ellipse([S * 0.64, S * 0.42, S * 0.92, S * 0.7], fill=head)
+    d.polygon([(S * 0.7, S * 0.64), (S * 0.86, S * 0.64), (S * 0.8, S * 0.82)], fill=shag)
+    d.arc([S * 0.66, S * 0.32, S * 0.8, S * 0.5], 180, 300, fill=(236, 226, 200, 255), width=int(S * 0.03))
+    d.ellipse([S * 0.8, S * 0.5, S * 0.84, S * 0.54], fill=(230, 210, 170, 255))
+    d.polygon([(S * 0.08, S * 0.46), (S * 0.02, S * 0.56), (S * 0.08, S * 0.58)], fill=shag)
+
+
+def paint_elephant(d, S):
+    body, dark = (158, 158, 164, 255), (124, 124, 132, 255)
+    for x in (0.14, 0.28, 0.5, 0.62):
+        leg(d, S, x, 0.62, 0.94, 0.11, dark)
+    d.ellipse([S * 0.06, S * 0.24, S * 0.72, S * 0.74], fill=body)
+    d.ellipse([S * 0.56, S * 0.18, S * 0.86, S * 0.54], fill=body)
+    d.line([(S * 0.8, S * 0.44), (S * 0.86, S * 0.64), (S * 0.85, S * 0.84), (S * 0.92, S * 0.9)], fill=body, width=int(S * 0.08),
+           joint="curve")
+    d.ellipse([S * 0.48, S * 0.2, S * 0.7, S * 0.6], fill=dark)
+    d.line([(S * 0.74, S * 0.5), (S * 0.86, S * 0.56)], fill=(246, 240, 224, 255), width=int(S * 0.035))
+    d.ellipse([S * 0.72, S * 0.3, S * 0.76, S * 0.34], fill=INK + (255,))
+
+
+def paint_hippo(d, S):
+    body, dark, mouth = (152, 120, 162, 255), (118, 90, 128, 255), (214, 150, 160, 255)
+    for x in (0.12, 0.24, 0.52, 0.62):
+        leg(d, S, x, 0.72, 0.88, 0.09, dark)
+    d.ellipse([S * 0.04, S * 0.36, S * 0.74, S * 0.8], fill=body)
+    d.rounded_rectangle([S * 0.56, S * 0.36, S * 0.97, S * 0.74], radius=S * 0.16, fill=body)
+    d.rounded_rectangle([S * 0.62, S * 0.6, S * 0.95, S * 0.72], radius=S * 0.05, fill=mouth)
+    d.ellipse([S * 0.6, S * 0.28, S * 0.7, S * 0.4], fill=body)
+    d.ellipse([S * 0.63, S * 0.31, S * 0.67, S * 0.35], fill=INK + (255,))
+    d.ellipse([S * 0.56, S * 0.26, S * 0.6, S * 0.32], fill=dark)
+    d.ellipse([S * 0.86, S * 0.42, S * 0.9, S * 0.47], fill=dark)
+
+
+def gradient(name, horizontal):
+    """한쪽 끝이 진하고 반대쪽으로 부드럽게 옅어지는 띠(알파 = (1 − t)²). 256단계라 계단이 보이지 않는다."""
+    n = 256
+    t = np.linspace(0.0, 1.0, n)
+    a = ((1.0 - t) ** 2 * 255).astype(np.uint8)
+    arr = np.zeros((16, n, 4) if horizontal else (n, 16, 4), dtype=np.uint8)
+    arr[:, :, 0:3] = (40, 20, 10)
+    if horizontal:
+        arr[:, :, 3] = a[None, :]
+    else:
+        arr[:, :, 3] = a[:, None]
+    Image.fromarray(arr, "RGBA").save(os.path.join(OUT_DIR, name))
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plank("plank_light.png", (234, 192, 138), 11)
@@ -360,6 +458,12 @@ def main():
     icon("icon_fire.png", draw_fire)
     icon("icon_river.png", draw_river)
     icon("arrow.png", draw_arrow)
+    outlined("animal_gazelle.png", paint_gazelle)
+    outlined("animal_bison.png", paint_bison)
+    outlined("animal_elephant.png", paint_elephant)
+    outlined("animal_hippo.png", paint_hippo)
+    gradient("shade_v.png", False)
+    gradient("shade_h.png", True)
     print("saved to", OUT_DIR)
 
 

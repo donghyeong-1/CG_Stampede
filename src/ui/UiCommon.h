@@ -75,7 +75,7 @@ float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, 
 // 화면 가장자리를 따뜻한 갈색으로 옅게 어둡게(왼쪽 또는 위·아래 띠). 검은 전체 덮개 대신 쓴다.
 void DrawWarmShade(float w, float h, bool left, bool topBottom, float strength);
 
-// 동물 옆모습 그림: 사각형 몇 개로 종류마다 색과 모양(뿔·혹·코·넓은 주둥이)을 다르게 그린다. (x, y)는 왼쪽 위.
+// 동물 옆모습 그림(스크립트로 만든 텍스처: 가젤 긴 뿔, 들소 어깨 혹, 코끼리 코와 귀, 하마 큰 주둥이). (x, y)는 왼쪽 위.
 void DrawAnimalIcon(const glm::mat4 &frame, AnimalType type, float x, float y, float size, float alpha = 1.0f);
 
 // 스테이지 번호 글자: 본 스테이지는 "1"~"3", 훈련장은 빈 문자열(그림으로 대신한다).
