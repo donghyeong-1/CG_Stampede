@@ -7,19 +7,16 @@
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
 #include "model/Models.h"
+#include "model/Scene.h"
 #include "render/Renderer.h"
 #include "ui/Hud.h"
 
-// 바닥·절벽을 그리는 z 범위. 불 위치 계산도 같은 범위를 쓴다.
-static constexpr float WORLD_Z_START = -30.0f;
-static constexpr float FLOOR_HALF_WIDTH = CANYON_HALF_WIDTH + 0.7f; // 절벽 안쪽 면이 들쭉날쭉하므로 조금 넓게 깐다.
 static constexpr float SHAKE_TIME = 0.4f;
 static const char *BEST_RECORD_FILE = "best_record.txt"; // 실행 파일 옆에 저장한다.
 
 // ── 전역 상태 ──
 static GLFWwindow *gameWindow = nullptr;
 static GameState gameState;
-static std::vector<FireSpot> fireSpots;
 static std::string lastTitle;
 static bool autoPlay = false;
 static float elapsed = 0.0f;    // 실행 후 지난 시간(초).
@@ -46,12 +43,6 @@ static int BrokenLogs()
     return count;
 }
 
-// 바닥·절벽을 그리는 z 끝. 스테이지 길이에 따라 달라진다.
-static float WorldZEnd()
-{
-    return gameState.stageLength + 40.0f;
-}
-
 static glm::vec3 CameraTarget()
 {
     // 점프·도약·추락으로 높이가 바뀌어도 화면이 출렁이지 않도록 높이 변화는 조금만 따라간다.
@@ -61,23 +52,12 @@ static glm::vec3 CameraTarget()
     return target;
 }
 
-// 스테이지를 처음 상태로 만들고, 균열 자리를 비운 바닥 조각을 VBO에 다시 올린다.
+// 스테이지를 처음 상태로 만들고, 그 스테이지의 바닥·불 위치를 다시 준비한다.
 static void ResetStage()
 {
     BuildStage(gameState, gameState.stageIndex);
-    std::vector<FloorPiece> pieces;
-    float z = WORLD_Z_START;
-    for (const Obstacle &obstacle : gameState.obstacles)
-    {
-        if (obstacle.type != ObstacleType::Crack)
-        {
-            continue;
-        }
-        pieces.push_back({z, obstacle.position.z - obstacle.halfSize.z});
-        z = obstacle.position.z + obstacle.halfSize.z;
-    }
-    pieces.push_back({z, WorldZEnd()});
-    BuildFloor(pieces, FLOOR_HALF_WIDTH);
+    BuildStageWorld(gameState);
+    ClearParticles();
     ResetCamera(CameraTarget());
 }
 
@@ -98,7 +78,6 @@ void InitGame(GLFWwindow *window, bool autoPlayMode)
     autoPlay = autoPlayMode;
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
-    fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd());
     ResetStage(); // 타이틀 뒤에 보일 장면을 미리 구성.
     gameState.mode = GameMode::Title;
 
@@ -287,34 +266,7 @@ static void UpdateShake(float dt)
 // 불꽃·연기·불티·흙먼지 블록.
 static void UpdateEffects(float dt)
 {
-    // 산불: 화면에 들어올 만한 범위의 나무와 통나무에서만 불꽃·연기를 낸다. 타이틀·결과 화면에서도 계속 탄다.
-    glm::vec3 focus = CameraTarget();
-    auto visible = [&focus](float z) { return z > focus.z - 14.0f && z < focus.z + 48.0f; };
-    for (const FireSpot &spot : fireSpots)
-    {
-        if (visible(spot.position.z)) { EmitFire(spot.position, spot.scale, dt); }
-    }
-    for (const Hazard &hazard : gameState.hazards)
-    {
-        if (hazard.broken || !visible(hazard.position.z)) { continue; }
-        for (float offset : {-0.6f, 0.6f}) // 통나무 양쪽에서 탄다.
-        {
-            EmitFire(hazard.position + glm::vec3(offset * hazard.halfSize.x, hazard.halfSize.y * 2.0f, 0.0f), 0.55f, dt);
-        }
-    }
-    EmitEmbers(focus, dt);
-
-    // 흙먼지: 땅을 딛고 달리는 동물의 뒷발 쪽에서 흙 조각이 튄다. 능력으로 빨라진 동물은 더 많이.
-    if (gameState.mode == GameMode::Playing)
-    {
-        for (const Animal &animal : gameState.animals)
-        {
-            if (animal.waiting || std::abs(animal.yOffset) > 0.05f || !visible(animal.position.z)) { continue; }
-            bool boosted = gameState.player.abilityActive && animal.id == gameState.player.mountedAnimalId;
-            float rate = (animal.type == AnimalType::Bison ? 12.0f : 8.0f) * (boosted ? 3.5f : 1.0f);
-            EmitDust(animal.position - glm::vec3(0.0f, 0.0f, animal.halfSize.z * 0.8f), rate, dt);
-        }
-    }
+    UpdateWorldEffects(gameState, CameraTarget(), dt);
     UpdateParticles(dt);
 }
 
@@ -355,33 +307,8 @@ void DrawScene()
     BeginScene(ViewMatrix(), ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight), CameraEye(),
                LightForProgress(player.progress, CameraTarget()));
 
-    // 1) 불투명 물체: 바닥(균열 자리는 비어 있다) → 균열 구덩이 → 협곡 → 장애물 → 동물 → 원숭이 → 효과 조각.
-    DrawFloor();
-    for (const Obstacle &obstacle : gameState.obstacles)
-    {
-        if (obstacle.type == ObstacleType::Crack) { DrawCrackPit(obstacle, FLOOR_HALF_WIDTH); }
-    }
-    DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd());
-    DrawExitMarker(gameState.stageLength, CANYON_HALF_WIDTH);
-    for (const Obstacle &obstacle : gameState.obstacles)
-    {
-        if (obstacle.type == ObstacleType::Rock) { DrawRockWall(obstacle, gameState.time); }
-    }
-    for (const Hazard &hazard : gameState.hazards)
-    {
-        if (!hazard.broken) { DrawBurningLog(hazard, elapsed); }
-    }
-    for (const Animal &animal : gameState.animals)
-    {
-        bool boosted = player.abilityActive && animal.id == player.mountedAnimalId;
-        DrawAnimal(animal, animal.id == gameState.hoveredAnimalId, boosted);
-    }
-    // 복귀 직후 무적 시간에는 원숭이를 깜빡여 알린다.
-    bool blinkHidden = player.invincibleLeft > 0.0f && std::fmod(player.invincibleLeft * 10.0f, 2.0f) < 1.0f;
-    if (!blinkHidden && player.position.y > -6.0f)
-    {
-        DrawMonkey(player.position, elapsed, player.isJumping);
-    }
+    // 1) 불투명 물체: 바닥 → 협곡 → 장애물 → 동물 → 원숭이 → 효과 조각. 반투명 물체는 목록에 모아 둔다.
+    DrawWorld(gameState, elapsed);
     DrawParticles();
 
     // 2) 반투명 물체: DrawTransparentCube로 모아 둔 것을 먼 것부터(깊이 쓰기 끔).
