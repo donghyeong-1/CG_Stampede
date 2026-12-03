@@ -3,6 +3,7 @@
 
 GLuint VAO = 0, VBO = 0;
 DrawRange cubeRange{}, quadRange{}, floorRange{};
+int drawCallCount = 0;
 
 // 매 프레임 내용이 바뀌는 도형(흐르는 물 평면)용 버퍼. 그릴 때마다 glBufferData(GL_DYNAMIC_DRAW)로 다시 올린다(실습14~29).
 static GLuint dynamicVAO = 0, dynamicVBO = 0;
@@ -189,6 +190,7 @@ static void DrawShape(const DrawRange &range, const glm::mat4 &model, const glm:
     glUniform3fv(uniforms.objectColor, 1, glm::value_ptr(color));
     glUniform1i(uniforms.useLighting, lit ? 1 : 0);
     glDrawArrays(GL_TRIANGLES, range.first, range.count);
+    ++drawCallCount;
 }
 
 static glm::mat4 CubeModel(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size)
@@ -358,6 +360,7 @@ static void DrawUiQuad(const glm::mat4 &parent, float x, float y, float width, f
     glUniform3fv(uniforms.objectColor, 1, glm::value_ptr(glm::vec3(rgba)));
     glUniform1f(uniforms.alpha, rgba.a);
     glDrawArrays(GL_TRIANGLES, quadRange.first, quadRange.count);
+    ++drawCallCount;
 }
 
 void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba)

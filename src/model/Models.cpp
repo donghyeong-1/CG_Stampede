@@ -502,7 +502,8 @@ static void DrawBurntTree(const WallTree &wallTree)
     }
 }
 
-void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style)
+void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style, float visibleStart,
+                     float visibleEnd)
 {
     // 크기·색이 조금씩 다른 암석 덩어리를 두 층으로 쌓아 절벽을 만든다. 안쪽 면은 바닥 가장자리 밖에 둔다.
     const glm::mat4 world(1.0f);
@@ -513,6 +514,8 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
         for (int sideIndex = 0; sideIndex < 2; ++sideIndex)
         {
             WallBlock block = MakeWallBlock(index, sideIndex, halfWidth, zStart, style);
+            // 보이는 구간 밖의 덩어리는 그리지 않는다(모양은 index로 정해지므로 건너뛰어도 나머지가 달라지지 않는다).
+            if (block.z + WALL_STEP < visibleStart || block.z > visibleEnd) { continue; }
             glm::vec3 color = wallColor * block.tone;
             float centerZ = block.z + WALL_STEP * 0.5f;
             // 아래쪽은 균열 깊이까지 내려가 구덩이의 옆면이 된다.

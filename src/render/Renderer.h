@@ -33,6 +33,7 @@ enum class TextAlign { Left, Center, Right };
 
 extern GLuint VAO, VBO;
 extern DrawRange cubeRange, quadRange, floorRange;
+extern int drawCallCount; // glDrawArrays를 부른 횟수(검증용 --fps가 프레임마다 읽고 0으로 되돌린다).
 
 // ── 준비·정리 ──
 void InitBuffer();         // VAO·VBO를 만들고 단위 육면체·단위 사각형을 올린다.

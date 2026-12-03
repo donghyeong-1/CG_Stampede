@@ -27,7 +27,9 @@ void DrawExitMarker(float z, float halfWidth);
 
 // 협곡 양옆의 모양. Canyon: 바위 절벽 + 턱 위의 그을린 나무(스테이지 1). Forest: 낮은 둔덕 위에 불탄 나무가 촘촘히 줄지어 선 숲.
 enum class WallStyle { Canyon, Forest };
-void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style);
+// zStart~zEnd가 스테이지 전체 범위(덩어리 모양의 기준)이고, 그중 visibleStart~visibleEnd에 걸친 덩어리만 그린다.
+void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style, float visibleStart,
+                     float visibleEnd);
 
 // 절벽 턱 위의 불타는 나무 위치. DrawCanyonWalls가 그리는 그을린 나무와 같은 자리이며, 불꽃 조각을 여기서 낸다.
 struct FireSpot

@@ -13,7 +13,8 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
 // 불투명 월드 물체를 모두 그린다(바닥 → 균열 구덩이·강바닥 → 협곡 → 장애물 → 통나무 → 동물 → 원숭이).
 // 반투명 물체(불길 판, 물 평면)는 DrawTransparentCube / DrawTransparentQuad로 목록에 넣어 두고,
 // 실제 그리기는 DrawScene()의 DrawTransparentObjects()가 한다. time은 실행 후 지난 시간(초)으로 일렁임·모션에 쓴다.
-void DrawWorld(const GameState &state, float time);
+// decorations가 false면 장식(구조물)을 그리지 않는다(미니맵은 위에서 내려다보므로 길 위 구조물이 길을 가린다).
+void DrawWorld(const GameState &state, float time, bool decorations = true);
 
 // 지금 스테이지의 하늘·안개 색(StageDef::skyColor).
 glm::vec3 WorldSkyColor(const GameState &state);

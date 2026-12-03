@@ -12,7 +12,7 @@
 - 빌드: `Stampede.sln`을 Visual Studio(2022 이상)에서 열고 x64 Debug/Release 빌드(F5). 또는 `MSBuild Stampede.sln /p:Configuration=Release /p:Platform=x64`.
 - 실행: `bin/<구성>/Stampede.exe` (셰이더·텍스처·`glew32.dll`은 빌드 후 자동 복사). 소스는 `src/**` 아래에 추가하면 자동 포함된다.
 - 조작: 메뉴는 방향키·W/S + Enter 또는 마우스 클릭. 플레이 중 A/D=조향, 마우스=조준, 좌클릭=조준한 동물로 점프, Space=능력(가젤 도약/들소 돌진/코끼리 물 뿌리기/하마 가속), P/Esc=일시정지 메뉴, M=미니맵, R=다시 시작, K=디버그 피해. Esc는 타이틀에서만 종료다.
-- 검증: `bin/Release/Stampede.exe --selftest`(창 없이 규칙 검증, 실패 수가 종료 코드), `--savetest <파일>`(저장 왕복). 화면 확인은 `--autoplay [--stage 1|2|3|t] --shot <초> <파일.bmp> --exit-after <초>`, 특정 화면은 `--screen <title|select|intro|countdown|play|pause|result|fail|tutorial>`, 창 크기는 `--window <폭> <높이>`, 동물·장애물 전시는 `--showcase [카메라 0~4] [바닥 0~2]`. **규칙·수치·배치를 바꾸면 selftest를 통과시킨 뒤 커밋한다.**
+- 검증: `bin/Release/Stampede.exe --selftest`(창 없이 규칙 검증, 실패 수가 종료 코드), `--savetest <파일>`(저장 왕복). 화면 확인은 `--autoplay [--stage 1|2|3|t] --shot <초> <파일.bmp> --exit-after <초>`, 특정 화면은 `--screen <title|select|intro|countdown|play|pause|result|fail|tutorial>`, 창 크기는 `--window <폭> <높이>`, 동물·장애물 전시는 `--showcase [카메라 0~4] [바닥 0~2]`, 성능 측정은 `--fps --autoplay --stage 2 --exit-after 25`(수직 동기를 끄고 프레임 시간과 그리기 호출 수 출력). **규칙·수치·배치를 바꾸면 selftest를 통과시킨 뒤 커밋한다.**
 - 구조: 규칙은 `src/logic/Simulation.cpp`(OpenGL 호출 금지), 스테이지 정의는 `src/logic/Stage.cpp`의 `STAGES[]`, 튜토리얼은 `src/logic/Tutorial.cpp`, 수치는 `src/core/Config.h`, 진행·입력은 `src/core/Game.cpp`, 그리기 기반은 `src/render`, 모델·월드 장면은 `src/model`(`Scene.cpp`의 `DrawWorld`), 화면·메뉴·미니맵은 `src/ui`, 블록 효과(불·연기·먼지·물)는 `src/fx`, 효과음은 `src/audio`. 클래스·네임스페이스 없이 구조체 + 전역 함수로 쓴다(수업 실습 방식).
 
 ## 언어 및 코딩 규칙

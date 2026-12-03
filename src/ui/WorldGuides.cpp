@@ -208,7 +208,7 @@ void DrawMinimapWorld(const GameState &state, float time, const Light &light)
     MinimapMatrices(state, view, projection, eye);
     BeginViewport(x, y, width, height); // 이 영역만 지우고 그린다.
     BeginScene(view, projection, eye, light, WorldSkyColor(state));
-    DrawWorld(state, time);
+    DrawWorld(state, time, false); // 미니맵에서는 장식을 그리지 않는다.
     DrawTransparentObjects();
     EndViewport(state.framebufferWidth, state.framebufferHeight);
 }

@@ -4,6 +4,7 @@
 #include "logic/AutoPlay.h"
 #include "render/Renderer.h"
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 // --shot 옵션 하나: time초가 지나면 그 프레임의 화면을 path에 저장한다.
@@ -35,6 +36,8 @@ static int ParseStage(const std::string &value)
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
 //   --exit-after <초>      해당 시각에 종료한다.
 //   --showcase [카메라] [바닥]  동물·장애물 전시 장면(카메라 0~4, 바닥 텍스처 0~2. 생략하면 0).
+//   --fps                  수직 동기를 끄고 프레임 시간을 잰다. 처음 1초는 버리고, 끝날 때 평균·95번째 백분위·최댓값(ms)과
+//                          프레임당 그리기 호출 수를 출력한다(성능 전후 비교용. --autoplay --exit-after와 함께 쓴다).
 int main(int argc, char **argv)
 {
     std::vector<Shot> shots;
@@ -42,6 +45,7 @@ int main(int argc, char **argv)
     int windowWidth = WINDOW_WIDTH, windowHeight = WINDOW_HEIGHT;
     double exitAfter = -1.0;
     int showcaseView = -1, showcaseFloor = 0; // --showcase [카메라 번호] [바닥 텍스처 번호]
+    bool measureFps = false;                  // --fps
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
@@ -66,6 +70,7 @@ int main(int argc, char **argv)
             i += 2;
         }
         if (arg == "--exit-after" && i + 1 < argc) { exitAfter = std::atof(argv[++i]); }
+        if (arg == "--fps") { measureFps = true; }
         if (arg == "--showcase")
         {
             showcaseView = 0;
@@ -97,7 +102,7 @@ int main(int argc, char **argv)
         glfwTerminate();
         return -1;
     }
-    glfwSwapInterval(1);
+    glfwSwapInterval(measureFps ? 0 : 1); // 수직 동기가 켜져 있으면 빠른 프레임도 느린 프레임도 같은 60fps로 보여 잴 수 없다.
     glfwSetKeyCallback(window, KeyCallback);
     glfwSetMouseButtonCallback(window, MouseButtonCallback);
     glfwSetCursorPosCallback(window, CursorPosCallback);
@@ -123,6 +128,9 @@ int main(int argc, char **argv)
 
     double lastTime = glfwGetTime();
     const double startTime = lastTime;
+    std::vector<double> frameMs; // --fps: 프레임마다 걸린 시간(ms).
+    double drawCallSum = 0.0;
+    double frameStart = lastTime;
     while (!glfwWindowShouldClose(window))
     {
         glfwPollEvents();
@@ -142,6 +150,27 @@ int main(int argc, char **argv)
         }
         if (exitAfter >= 0.0 && currentTime - startTime >= exitAfter) { glfwSetWindowShouldClose(window, GLFW_TRUE); }
         glfwSwapBuffers(window);
+        if (measureFps)
+        {
+            double frameEnd = glfwGetTime();
+            if (frameEnd - startTime > 1.0) // 처음 1초(읽어 들이기, 첫 그리기)는 버린다.
+            {
+                frameMs.push_back((frameEnd - frameStart) * 1000.0);
+                drawCallSum += drawCallCount;
+            }
+            frameStart = frameEnd;
+            drawCallCount = 0;
+        }
+    }
+    if (measureFps && !frameMs.empty())
+    {
+        std::sort(frameMs.begin(), frameMs.end());
+        double sum = 0.0;
+        for (double ms : frameMs) { sum += ms; }
+        size_t count = frameMs.size();
+        std::printf("FRAME frames=%zu avg=%.3fms p95=%.3fms max=%.3fms draws=%.0f\n", count, sum / static_cast<double>(count),
+                    frameMs[std::min(count - 1, static_cast<size_t>(static_cast<double>(count) * 0.95))], frameMs.back(),
+                    drawCallSum / static_cast<double>(count));
     }
     DeleteShaderBuffer(); // 현재 OpenGL 컨텍스트가 살아 있을 때 해제.
     glfwDestroyWindow(window);

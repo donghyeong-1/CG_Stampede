@@ -2,6 +2,7 @@
 #include "fx/Particles.h"
 #include "logic/Stage.h"
 #include "model/Models.h"
+#include "model/Props.h"
 #include "model/Rabbit.h"
 #include "render/Renderer.h"
 
@@ -9,6 +10,9 @@
 static constexpr float WORLD_Z_START = -30.0f;
 static constexpr float WORLD_Z_MARGIN = 40.0f;                      // 출구 뒤로 더 그리는 길이.
 static constexpr float FLOOR_HALF_WIDTH = CANYON_HALF_WIDTH + 0.7f; // 절벽 안쪽 면이 들쭉날쭉하므로 조금 넓게 깐다.
+// 절벽·구조물을 그리는 구간(추적점 기준). 안개가 카메라에서 95m쯤에서 가장 짙어지므로 그 너머는 그리지 않는다.
+static constexpr float VISIBLE_BEHIND = 30.0f, VISIBLE_AHEAD = 120.0f;
+static constexpr float MINIMAP_VISIBLE_BEHIND = 12.0f, MINIMAP_VISIBLE_AHEAD = 50.0f;
 
 static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 위치(스테이지마다 다시 계산).
 static int floorTextureOverride = -1;   // 0 이상이면 스테이지 값 대신 이 바닥 텍스처를 쓴다(전시 장면).
@@ -56,6 +60,8 @@ void BuildStageWorld(const GameState &state)
     BuildFloor(pieces, FLOOR_HALF_WIDTH);
 
     fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), StageWallStyle(state));
+    BuildProps(state);
+    AppendPropFireSpots(state, fireSpots);
 }
 
 void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt)
@@ -119,7 +125,7 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
     }
 }
 
-void DrawWorld(const GameState &state, float time)
+void DrawWorld(const GameState &state, float time, bool decorations)
 {
     const PlayerState &player = state.player;
     const StageDef &stage = CurrentStage(state);
@@ -129,8 +135,14 @@ void DrawWorld(const GameState &state, float time)
         if (obstacle.type == ObstacleType::Crack) { DrawCrackPit(obstacle, FLOOR_HALF_WIDTH); }
         if (obstacle.type == ObstacleType::River) { DrawRiver(obstacle, FLOOR_HALF_WIDTH, time); }
     }
-    DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), stage.wallColor, StageWallStyle(state));
+    // 절벽은 보이는 구간만 그린다. 본 화면은 추적점 뒤 30m ~ 앞 120m(그 너머는 안개), 미니맵은 뒤 12m ~ 앞 50m.
+    float focusZ = player.position.z;
+    float visibleStart = focusZ - (decorations ? VISIBLE_BEHIND : MINIMAP_VISIBLE_BEHIND);
+    float visibleEnd = focusZ + (decorations ? VISIBLE_AHEAD : MINIMAP_VISIBLE_AHEAD);
+    DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), stage.wallColor, StageWallStyle(state), visibleStart,
+                    visibleEnd);
     DrawExitMarker(state.stageLength, CANYON_HALF_WIDTH);
+    if (decorations) { DrawProps(state, time); } // 길가·절벽 위의 구조물(규칙과 무관한 장식).
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (obstacle.type == ObstacleType::Rock) { DrawRockWall(obstacle, state.time); }
