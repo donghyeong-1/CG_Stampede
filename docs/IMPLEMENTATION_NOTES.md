@@ -73,12 +73,12 @@
 - 직접 확인하는 방법: 다른 동물로 점프하면 카메라가 미끄러지듯 따라간다. `K`(디버그 피해)를 누르면 흔들림이 보인다.
 
 ### 자체 검증(`--selftest`)과 자동 플레이 봇
-- 무엇을 하는가: 창을 띄우지 않고 규칙 코드만 돌려 "스테이지가 클리어 가능한가, 피해가 한 번씩만 들어가는가" 같은 항목 31개를 검사한다. 자동 플레이 봇은 사람 대신 조향·점프·능력을 골라 한 판을 끝까지 진행한다.
+- 무엇을 하는가: 창을 띄우지 않고 규칙 코드만 돌려 "스테이지가 클리어 가능한가, 피해가 한 번씩만 들어가는가" 같은 항목 57개를 검사한다(스테이지 1·2·3·훈련장 봇 클리어, 장애물 규칙표, 튜토리얼, 별·저장, 배치 규칙 포함). 자동 플레이 봇은 사람 대신 조향·점프·능력을 골라 한 판을 끝까지 진행한다.
 - 왜 수업 방식으로 안 되는가: 그래픽스와 무관한 개발 도구다. 규칙·수치·배치를 바꿀 때마다 직접 플레이해서 확인하기 어렵기 때문에 넣었다.
 - 동작 순서:
   1) `main.cpp`가 `--selftest`를 보면 창을 만들지 않고 `RunSelfTest()`를 부른다. 규칙(`Simulation.cpp`)이 OpenGL을 호출하지 않으므로 창 없이 돈다.
   2) 각 시험은 `BuildStage(state, 0)`으로 새 판을 만들고 `StepSimulation(state, 1/120)`을 반복하며 조건을 본다. `Check(조건, 이름)`이 `[PASS]`/`[FAIL]`을 출력하고 실패 수가 종료 코드가 된다.
-  3) 봇(`AutoPlayStep`): 매 프레임 ① `DodgeDirection`으로 8m 앞 통나무를 피하도록 조향, ② 다음 장애물에 필요한 종류(균열 = 가젤, 바위 = 들소)를 타고 있지 않으면 사거리 안·장애물 앞쪽에서 가장 가까운 그 종류로 점프, ③ 맞는 동물이면 장애물 앞 거리 `gap`이 균열 1.2m, 바위 2.0m보다 작아질 때 능력을 쓴다.
+  3) 봇(`AutoPlayStep`): 매 프레임 ① `DodgeDirection`으로 8m 앞 통나무를 피하도록 조향, ② 다음 장애물에 맞는 동물(`CounterAnimal`: 균열 = 가젤, 바위 = 들소, 불길 = 코끼리, 강 = 하마)을 타고 있지 않으면 사거리 안·장애물 앞쪽에서 가장 가까운 그 종류로 점프, ③ 맞는 동물이면 통과 방식별 시점(`AbilityTime`)에 능력을 쓴다: 균열은 동물 중심이 1.2m 앞, 바위는 앞쪽 끝이 2.0m 앞, 불길은 앞쪽 끝이 `SPRAY_RANGE - 2`(4m) 안, 강은 쓰지 않는다. ④ 안내 패널이 뜨면 `CloseTutorialPanel`로 닫고, 튜토리얼 조향 단계에서는 왼쪽·오른쪽으로 1.1m씩 움직인다.
   4) 서브스텝 검사는 같은 판을 dt 1/120과 1/20으로 돌려 성공 여부·남은 체력·피해 원인 순서가 같은지 본다. 피킹 레이 검사는 `ScreenRay`를 `glm::unProject`(검증 코드에서만 사용)와 비교한다.
 - 코드 위치: `src/logic/AutoPlay.cpp:AutoPlayStep`, `RunSelfTest`와 `Test*` 함수들, `src/main.cpp`(옵션 처리), 화면 확인용 `--autoplay --shot <초> <파일.bmp> --exit-after <초>`는 `src/core/Game.cpp`
 - 수업 내용과 닿는 부분: 없다(개발 도구). 다만 봇도 사람과 같은 공개 함수(`StartJump`, `UseAbility`, `steerInput`)만 쓰므로 규칙을 우회하지 않는다.
@@ -95,7 +95,7 @@
 - 동작 순서:
   1) 시작(`StartJump`): 대상이 있고, 타고 있는 동물이 아니고, 원숭이와 대상의 거리 ≤ `JUMP_RANGE`(5.5m)여야 시작한다. `jumpCarry = 타던 동물 속도`(돌진·도약 중이면 2배)를 저장한다.
   2) 비행(`UpdateJump`): 매 스텝 `jumpEnd = 대상의 현재 등 위치`. `s = jumpTime / JUMP_TIME`(0~1), `position = mix(jumpStart, jumpEnd, s) + (0, 4·JUMP_HEIGHT·s·(1-s), 0)`. 포물선 높이는 `s = 0.5`에서 `JUMP_HEIGHT`(2m)로 가장 높다.
-  3) 착지(`s = 1`): 원숭이는 뛰어내린 동물의 속도만큼 앞으로 실려 간다고 보고 `carried = jumpStart + (0, 0, jumpCarry · JUMP_TIME)`을 잡는다. 대상이 남아 있고, 추락 중이 아니고(`yOffset > -0.5`), `carried`와 대상 발 위치의 수평 거리 ≤ `JUMP_RANGE · JUMP_LAND_SLACK`(5.5 × 1.15 = 6.325m)이면 성공.
+  3) 착지(`s = 1`): 원숭이는 뛰어내린 동물의 속도만큼 앞으로 실려 간다고 보고 `carried = jumpStart + (0, 0, jumpCarry · JUMP_TIME)`을 잡는다. 대상이 남아 있고, 추락 중이 아니고(`IsFalling`: `yOffset < -(SWIM_DEPTH + 0.05)`이면 추락. 헤엄치는 하마의 `-SWIM_DEPTH`는 추락이 아니다), `carried`와 대상 발 위치의 수평 거리 ≤ `JUMP_RANGE · JUMP_LAND_SLACK`(5.5 × 1.15 = 6.325m)이면 성공.
   4) 실패하면 `ApplyHurt(MissedJump)`(체력 -1, 바닥으로 떨어지는 연출). 성공하면 그 동물에 타고, 그 동물은 이후 구간 대기 없이 계속 달린다(`segment = 0`).
 - 코드 위치: `src/logic/Simulation.cpp:StartJump`, `UpdateJump`, 수치는 `src/core/Config.h`의 `JUMP_RANGE`, `JUMP_TIME`, `JUMP_HEIGHT`, `JUMP_LAND_SLACK`
 - 수업 내용과 닿는 부분: 비행 위치는 실습17의 `glm::mix` 구간 보간과 같은 모양이고, 높이는 포물선 식이다. 대상 상자는 피킹과 같은 AABB다.
@@ -113,12 +113,45 @@
   1) 체크포인트 = 지나온 장애물 수. 탄 동물의 뒤쪽 끝(`z - halfSize.z`)이 다음 장애물의 뒤쪽 끝 + 1m를 넘으면 1 올린다(`UpdateCheckpoint`).
   2) 피해(`ApplyHurt`): 피해 연출 중(`respawnTimer > 0`)이거나 무적(`invincibleLeft > 0`)이면 무시한다. 아니면 체력 -1, `respawnTimer = RESPAWN_DELAY`(0.9초), 원인(`HurtCause`) 기록, 점프·능력 중단. 그래서 같은 원인이 여러 스텝 이어져도 피해는 한 번이다.
   3) 연출(`UpdateHurt`): 균열이면 동물과 함께 아래로 떨어지고, 착지 실패면 바닥까지 떨어진다. 타이머가 끝났을 때 체력이 0이면 `Result`(실패)로 간다.
-  4) 복귀(`SpawnHerd(state, checkpoint)`): 체크포인트가 0이면 스테이지의 시작 동물·시작 z, 아니면 지나온 장애물의 종류(균열 → 가젤, 바위 → 들소)를 `장애물 뒤쪽 끝 + CHECKPOINT_MARGIN`(3m), x = 0에 둔다. 이미 지나온 구간(`segment < checkpoint`)의 동물은 다시 만들지 않는다. 장애물 상태(부서진 바위)와 체력은 그대로 둔다. 마지막에 `invincibleLeft = INVINCIBLE_TIME`(1.5초).
+  4) 복귀(`SpawnHerd(state, checkpoint)`): 체크포인트가 0이면 스테이지의 시작 동물·시작 z, 아니면 지나온 장애물에 맞는 동물(`CounterAnimal`: 균열 → 가젤, 바위 → 들소, 불길 → 코끼리, 강 → 하마)을 `장애물 뒤쪽 끝 + CHECKPOINT_MARGIN`(3m), x = 0에 둔다. 이미 지나온 구간(`segment < checkpoint`)의 동물은 다시 만들지 않는다. 장애물 상태(부서진 바위)와 체력은 그대로 둔다. 마지막에 `invincibleLeft = INVINCIBLE_TIME`(1.5초).
 - 코드 위치: `src/logic/Simulation.cpp:ApplyHurt`, `UpdateHurt`, `UpdateCheckpoint`, `src/logic/Stage.cpp:SpawnHerd`
 - 수업 내용과 닿는 부분: 상태 값(`enum class HurtCause`)으로 연출을 나누는 것은 실습24의 상태 머신과 같다. 위치는 장애물 상자의 중심 ± 반크기로 계산한다.
 - 받을 만한 질문과 답:
-  - Q 왜 지나온 장애물 종류로 탈 동물을 정하는가? / A 균열을 지났다면 가젤을, 바위를 지났다면 들소를 타고 있었을 것이므로 그 상태로 되돌린다. 다음 장애물에 맞는 동물은 그 구간 동물 떼에 있으므로 갈아타야 하는 것은 같다.
+  - Q 왜 지나온 장애물 종류로 탈 동물을 정하는가? / A 균열을 지났다면 가젤을, 바위를 지났다면 들소를, 불길을 지났다면 코끼리를, 강을 지났다면 하마를 타고 있었을 것이므로 그 상태로 되돌린다. 다음 장애물에 맞는 동물은 그 구간 동물 떼에 있으므로 갈아타야 하는 것은 같다.
   - Q 통나무에 부딪혀도 체크포인트가 바뀌는가? / A 아니다. 통나무는 장애물 번호와 무관하므로 마지막으로 지난 균열·바위 뒤로 돌아간다. 부서진 통나무는 부서진 채로 남는다.
   - Q 복귀 위치에 통나무가 있으면? / A 통나무는 복귀 지점(x = 0, 장애물 뒤 3m)을 피해 배치한다(`Stage.cpp`의 `STAGES[0].logs` 주석). 그래도 1.5초 무적이 있다.
   - Q 피해가 두 번 들어가는 일은 없는가? / A `ApplyHurt`가 연출 중·무적 중 호출을 무시한다. selftest "피해 연출 중 중복 피해 없음", "피해가 한 번에 정확히 1씩"이 확인한다.
 - 직접 확인하는 방법: 들소를 탄 채 첫 균열에 들어가면 떨어졌다가 시작 지점(체크포인트 0)에서 들소를 타고 복귀한다. 균열을 넘은 뒤 바위에 가젤로 부딪히면 균열 뒤 3m에서 가젤을 타고 복귀한다. `K`로 즉시 피해를 줄 수도 있다.
+
+### 튜토리얼 안내 패널이 규칙을 멈추는 방식
+- 무엇을 하는가: 훈련장의 각 단계(조향 → 피하기 → 갈아타기 → 도약 → 돌진 → 완료)에 들어가거나, 본 스테이지에서 불길·강을 처음 만나면 안내 패널을 띄우고 그동안 게임을 멈춘다. Enter·클릭으로 닫으면 다시 움직인다.
+- 왜 수업 방식으로 안 되는가: 단계 진행 자체는 실습24의 `enum class` 상태 머신과 같지만, "화면에 글을 띄우고 규칙 시간을 멈춘다"는 진행 제어는 수업에 없다. 일시정지(P)와 달리 규칙 쪽이 스스로 멈춰야 selftest에서 같은 조건을 검증할 수 있다.
+- 동작 순서:
+  1) `BuildStage`가 훈련장이면 `tutorial.active = true`, `step = Steer`, `panelOpen = true`로 시작한다.
+  2) `StepSimulation`은 `panelOpen`이면 아무것도 하지 않고 돌아간다(시간·위치·쿨다운 모두 그대로).
+  3) 서브스텝마다 `UpdateSimulation` 뒤에 `UpdateTutorial`이 지금 단계의 통과 조건(`StepCleared`)을 본다. 조건을 채우면 `EnterStep`이 다음 단계로 바꾸고 `stepStartZ = 원숭이 z`를 기록하고 `panelOpen = true`. 그 순간 남은 서브스텝은 버린다.
+  4) 단계 조건: 조향 = 탄 동물 x 변화를 +X(화면 왼쪽)와 -X(화면 오른쪽)로 나눠 쌓아 각각 1m 이상, 피하기 = 단계 시작 지점 앞의 첫 통나무를 뒤쪽 끝까지 지남, 갈아타기 = 다음 장애물(균열)에 맞는 동물을 타고 있음, 도약 = 균열을 지나 체크포인트가 올라감, 돌진 = 바위가 부서짐(`consumed`), 완료 = 출구(`Result`).
+  5) 실패: `ApplyHurt`는 튜토리얼에서 체력을 줄이지 않고 피해 연출만 한다. 연출이 끝나면 `RestartTutorialStep`이 `SpawnHerd`로 기본 동물 떼를 만든 뒤, 탄 동물을 `z = max(기본 복귀 z, min(stepStartZ, 다음 장애물 앞 - TUTORIAL_RESPAWN_GAP))`으로 옮기고(도약 단계는 가젤로 바꿔 태움), 같은 구간 동물도 같은 거리만큼 옮긴 다음 패널을 다시 연다.
+  6) 첫 만남 안내(`CheckFirstMeeting`): 튜토리얼이 아니고, 다음 장애물이 불길·강이고, `hintsShown`에 그 종류의 비트(`1 << ObstacleType 번호`)가 없고, 원숭이가 장애물 앞면에서 `HINT_DISTANCE`(18m) 안이면 비트를 켜고 `tutorial.hint = 종류 번호`, `panelOpen = true`. `hintsShown`은 `BuildStage`가 지우지 않으므로 한 번 본 안내는 다시 뜨지 않는다.
+- 코드 위치: `src/logic/Tutorial.cpp:UpdateTutorial`, `StepCleared`, `EnterStep`, `RestartTutorialStep`, `CheckFirstMeeting`, `CloseTutorialPanel`, `PanelTitle`, `PanelText`, `TutorialHighlight`, 멈춤은 `src/logic/Simulation.cpp:StepSimulation`
+- 수업 내용과 닿는 부분: 단계는 실습24처럼 `enum class TutorialStep` 값 하나로 나누고 `switch`로 처리한다. 판정은 기존 규칙 상태(체크포인트, `consumed`, 탄 동물 종류)를 읽기만 한다.
+- 받을 만한 질문과 답:
+  - Q 패널이 떠 있는 동안 왜 시간이 흐르지 않는가? / A `StepSimulation`이 처음에 `panelOpen`을 보고 바로 돌아가므로 `state.time`, 동물 위치, 쿨다운이 하나도 바뀌지 않는다. 기록 시간에도 패널을 읽는 시간은 들어가지 않는다.
+  - Q 튜토리얼에서 실패하면 어디로 돌아가는가? / A 그 단계를 시작한 z 근처다. 다만 다음 장애물 앞 7m보다 가깝지는 않게(바로 또 빠지지 않게), 지나온 장애물 뒤 3m보다 뒤로는 가지 않게 자른다. 갈아탈 동물도 함께 옮기므로 옆에 늘 있다.
+  - Q 조향 단계에서 "왼쪽으로 1m"는 어떻게 재는가? / A 매 서브스텝 탄 동물의 x 변화량을 더한다. 화면 오른쪽이 월드 -X이므로 x가 늘면 왼쪽, 줄면 오른쪽에 쌓는다. 다른 동물로 갈아타면 그 순간의 위치 차이는 세지 않는다.
+  - Q 첫 만남 안내가 같은 판에서 두 번 뜨지 않는 이유는? / A 띄울 때 `hintsShown`에 비트를 켜고, 띄우기 전에 그 비트를 본다. selftest "첫 만남 안내: … 처음 한 번만"이 봇으로 스테이지 2 전체를 돌며 패널이 한 번만 열리는지 센다.
+- 직접 확인하는 방법: 훈련장을 시작하면 첫 패널이 뜨고 Enter 전에는 아무것도 움직이지 않는다. 통나무에 일부러 부딪히면 체력은 그대로이고 같은 안내가 다시 뜬다. selftest의 "튜토리얼:" 항목들.
+
+### 별 계산과 저장 갱신 규칙
+- 무엇을 하는가: 클리어한 판에 별 0~3개를 매기고, 진행 기록(`SaveData`: 튜토리얼 완료, 열린 스테이지 수, 스테이지별 최고 기록·별)을 더 좋은 값으로만 고친다.
+- 왜 수업 방식으로 안 되는가: 게임 진행 기록은 그래픽스 수업 범위 밖이다. 파일 읽기·쓰기는 진행 쪽(`core`)이 하고, 규칙 쪽은 값을 고치는 규칙만 가진다(창 없이 검증하기 위해).
+- 동작 순서:
+  1) `ComputeStars`: 실패면 0. 클리어 1개 + `player.hp ≥ STAR_HP_REQUIRED`(2)이면 1개 + `state.time ≤ starTime`이면 1개. `starTime`은 스테이지 정의(`StageDef`)에 있다(봇 기록보다 넉넉하게: 1 = 35초, 2 = 50초, 3 = 65초).
+  2) `ApplyClearToSave`: 실패면 아무것도 안 한다. `state.stars = ComputeStars`. 훈련장이면 `tutorialDone = true`로 끝. 본 스테이지 i면 `unlockedStages = max(unlockedStages, min(i + 2, 3))`(다음 스테이지 열기), 기록이 없거나 더 빠르면 `bestTime[i]` 갱신과 `newRecord = true`, `bestStars[i] = max(bestStars[i], stars)`, HUD용 `state.bestTime = bestTime[i]`.
+- 코드 위치: `src/logic/Stage.cpp:ComputeStars`, `ApplyClearToSave`, 구조체는 `src/core/GameState.h:SaveData`
+- 수업 내용과 닿는 부분: 없다(진행 기록). 값은 모두 구조체 필드와 `std::max`·비교로만 다룬다.
+- 받을 만한 질문과 답:
+  - Q 더 나쁜 기록으로 다시 깨면 어떻게 되는가? / A 시간은 더 빠를 때만, 별은 더 많을 때만 바뀐다. 기록과 별은 따로 본다(느렸지만 별이 더 많으면 별만 바뀐다). selftest "저장: … 덮어쓰지 않음"이 확인한다.
+  - Q 왜 파일을 여기서 쓰지 않는가? / A 규칙 쪽은 OpenGL·파일 없이 selftest로 검증하는 것이 원칙이다. 진행 쪽이 결과 화면으로 넘어갈 때 `ApplyClearToSave`를 부르고 `state.save`를 파일에 쓴다. 자동 플레이는 저장하지 않는다.
+  - Q 별 기준 시간은 어떻게 정했는가? / A 봇이 무피해로 깬 시간(24.6초, 39.6초, 48.9초)보다 10~16초 넉넉하게 잡았다. 사람은 조준·갈아타기에 시간이 더 걸리기 때문이다.
+- 직접 확인하는 방법: selftest의 "별:", "저장:" 항목. 게임에서는 결과 화면의 별 수와 스테이지 선택 카드의 잠금·기록.

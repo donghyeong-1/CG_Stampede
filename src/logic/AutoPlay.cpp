@@ -3,11 +3,32 @@
 #include "logic/Picking.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
+#include "logic/Tutorial.h"
+
+// 맞는 동물을 타고 있을 때 능력을 쓸 때인가(통과 방식별 시점). 강(헤엄)은 능력이 필요 없다.
+static bool AbilityTime(const Animal &mount, const Obstacle &next)
+{
+    float front = next.position.z - next.halfSize.z;
+    float nose = mount.position.z + mount.halfSize.z; // 동물 앞쪽 끝.
+    switch (next.type)
+    {
+    case ObstacleType::Crack: return front - mount.position.z < 1.2f; // 도약: 중심이 균열 1.2m 앞일 때.
+    case ObstacleType::Rock: return !next.consumed && front - nose < 2.0f; // 돌진: 닿기 2m 전.
+    case ObstacleType::FireWall: return !next.consumed && front - nose < SPRAY_RANGE - 2.0f; // 물 뿌리기: 사거리 안쪽 여유.
+    case ObstacleType::River: return false; // 헤엄: 타고 있으면 된다.
+    }
+    return false;
+}
 
 void AutoPlayStep(GameState &state)
 {
     PlayerState &player = state.player;
     if (state.mode != GameMode::Playing) { return; }
+    if (state.tutorial.panelOpen) // 안내 패널은 사람처럼 Enter로 닫는다.
+    {
+        CloseTutorialPanel(state);
+        return;
+    }
     player.steerInput = 0.0f;
     if (player.isJumping || player.respawnTimer > 0.0f) { return; }
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
@@ -15,18 +36,23 @@ void AutoPlayStep(GameState &state)
 
     // 조향: 앞쪽 통나무를 피한다. x 이동 = steerInput × STEER_RIGHT_SIGN 이므로 부호를 맞춘다.
     player.steerInput = DodgeDirection(state, *mount, 8.0f) * STEER_RIGHT_SIGN;
+    // 튜토리얼 조향 단계: 왼쪽(steerInput -1 → +X)으로, 다음에 오른쪽으로 조금씩 움직인다.
+    if (state.tutorial.active && state.tutorial.step == TutorialStep::Steer && player.steerInput == 0.0f)
+    {
+        player.steerInput = state.tutorial.movedLeft < 1.1f ? -1.0f : (state.tutorial.movedRight < 1.1f ? 1.0f : 0.0f);
+    }
 
     const Obstacle *next = NextObstacle(state);
     if (!next) { return; }
-    AnimalType needed = next->type == ObstacleType::Crack ? AnimalType::Gazelle : AnimalType::Bison;
+    AnimalType needed = CounterAnimal(next->type); // 규칙표의 맞는 동물.
     if (mount->type != needed)
     {
-        // 필요한 종류 중 사거리 안에서 가장 가까운 동물로 갈아탄다.
+        // 맞는 종류 중 사거리 안에서 가장 가까운 동물로 갈아탄다.
         int best = -1;
         float bestDistance = JUMP_RANGE;
         for (const Animal &animal : state.animals)
         {
-            if (animal.type != needed || animal.id == mount->id || animal.yOffset < 0.0f) { continue; }
+            if (animal.type != needed || animal.id == mount->id || animal.yOffset < -(SWIM_DEPTH + 0.05f)) { continue; }
             if (animal.position.z > next->position.z) { continue; } // 장애물 너머의 동물은 고르지 않는다.
             float distance = glm::distance(animal.position, player.position);
             if (distance < bestDistance)
@@ -39,11 +65,7 @@ void AutoPlayStep(GameState &state)
         return;
     }
     if (player.abilityActive || player.abilityCooldownLeft > 0.0f) { return; }
-    float front = next->position.z - next->halfSize.z;
-    float gap = next->type == ObstacleType::Crack ? front - mount->position.z
-                                                  : front - (mount->position.z + mount->halfSize.z);
-    float trigger = next->type == ObstacleType::Crack ? 1.2f : 2.0f;
-    if (gap < trigger) { UseAbility(state); }
+    if (AbilityTime(*mount, *next)) { UseAbility(state); }
 }
 
 // ── 자체 검증 ──
@@ -51,7 +73,7 @@ static const float DT = 1.0f / 120.0f;
 static int failures = 0;
 
 // 항목 하나의 결과를 출력하고 실패 수를 센다.
-static void Check(bool condition, const char *name)
+static void Check(bool condition, const std::string &name)
 {
     std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
     if (!condition) { ++failures; }
@@ -349,6 +371,431 @@ static void TestStageDef()
           "스테이지 정의: BuildStage(state, 0) 뒤 길이·장애물·동물(시작 동물 포함)·통나무 수가 STAGES[0]과 일치");
 }
 
+// ── 스테이지 2·3·훈련장, 장애물 규칙표, 튜토리얼, 별·저장 ──
+
+// stageIndex 스테이지를 Playing 상태로 새로 시작한다. allHints면 첫 만남 안내를 이미 본 것으로 둔다(패널 없이 진행).
+static GameState NewStage(int stageIndex, bool allHints = false)
+{
+    GameState state;
+    if (allHints) { state.hintsShown = ~0u; }
+    BuildStage(state, stageIndex);
+    state.mode = GameMode::Playing;
+    return state;
+}
+
+// 봇으로 한 판을 끝까지 진행한 결과.
+struct BotRun
+{
+    bool success = false;
+    int hp = 0;
+    float time = 0.0f;
+    std::vector<HurtCause> hurts; // 피해 원인 순서(디버그 출력용).
+};
+
+// 스테이지별 봇 클리어: 안내 패널은 봇이 닫아 가며 진행한다(최대 300초).
+static BotRun BotClear(int stageIndex)
+{
+    GameState state = NewStage(stageIndex);
+    BotRun run;
+    float lastRespawn = 0.0f;
+    for (float t = 0.0f; t < 300.0f && state.mode == GameMode::Playing; t += DT)
+    {
+        AutoPlayStep(state);
+        StepSimulation(state, DT);
+        // 튜토리얼은 체력이 줄지 않으므로 피해 연출이 시작될 때를 센다.
+        if (state.player.respawnTimer > 0.0f && lastRespawn <= 0.0f)
+        {
+            run.hurts.push_back(state.player.hurtCause);
+            std::cout << "    (스테이지 " << stageIndex << " 피해: 원인 " << static_cast<int>(state.player.hurtCause)
+                      << ", z " << state.player.position.z << ", 체크포인트 " << state.player.checkpoint << ")\n";
+        }
+        lastRespawn = state.player.respawnTimer;
+    }
+    run.success = state.mode == GameMode::Result && state.resultSuccess;
+    run.hp = state.player.hp;
+    run.time = state.time;
+    return run;
+}
+
+static void TestStageClears()
+{
+    for (int stage = 0; stage < STAGE_COUNT; ++stage)
+    {
+        BotRun run = BotClear(stage);
+        std::cout << "  스테이지 " << stage << " " << STAGES[stage].name << ": 봇 클리어 " << run.time << "초, 체력 " << run.hp
+                  << ", 별 기준 " << STAGES[stage].starTime << "초\n";
+        Check(run.success && run.hurts.empty() && run.hp == START_HP && run.time < STAGES[stage].starTime,
+              std::string("자동 플레이: ") + STAGES[stage].name + "을(를) 무피해로 별 기준 시간 안에 클리어");
+    }
+}
+
+// 시작 동물을 type으로 바꾼다(규칙 단위 시험용).
+static void SetMount(GameState &state, AnimalType type)
+{
+    Animal &mount = state.animals[0];
+    mount = MakeAnimal(mount.id, type, mount.position.x, mount.position.z, mount.speed, 0);
+    state.player.position = RiderPosition(mount);
+}
+
+// 탄 동물의 앞쪽 끝에서 obstacle 앞면까지 거리.
+static float GapTo(const GameState &state, const Obstacle &obstacle)
+{
+    const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    if (!mount) { return 1.0e9f; }
+    return obstacle.position.z - obstacle.halfSize.z - (mount->position.z + mount->halfSize.z);
+}
+
+static void TestFireWall()
+{
+    // 코끼리 물 뿌리기: 사거리 안에서 누르면 꺼지고 무사히 지난다.
+    GameState spray = NewStage(1, true);
+    spray.hazards.clear();
+    SetMount(spray, AnimalType::Elephant);
+    Run(spray, 30.0f, false, [](const GameState &s) { return GapTo(s, s.obstacles[0]) < 4.0f; });
+    Check(UseAbility(spray) && spray.obstacles[0].consumed, "불길: 코끼리 물 뿌리기(사거리 안)로 꺼짐");
+    Run(spray, 0.3f, false, [](const GameState &) { return false; });
+    float raised = spray.animals[0].abilityPose;
+    Run(spray, ABILITY_DURATION + 0.3f, false, [](const GameState &) { return false; });
+    Check(raised > 0.99f && spray.animals[0].abilityPose == 0.0f, "능력 동작: 물 뿌리는 동안 abilityPose가 1로 오르고 끝나면 0으로 내려감");
+    Run(spray, 10.0f, false, [](const GameState &s) { return s.player.checkpoint >= 1; });
+    Check(spray.player.checkpoint >= 1 && spray.player.hp == START_HP, "불길: 꺼진 뒤에는 피해 없이 지남");
+
+    // 사거리 밖에서 누르면 꺼지지 않고 쿨다운만 돈다. 그대로 닿으면 체력 -1 한 번.
+    GameState early = NewStage(1, true);
+    early.hazards.clear();
+    SetMount(early, AnimalType::Elephant);
+    Run(early, 30.0f, false, [](const GameState &s) { return GapTo(s, s.obstacles[0]) < SPRAY_RANGE + 3.0f; });
+    bool used = UseAbility(early);
+    Check(used && !early.obstacles[0].consumed && early.player.abilityCooldownLeft > 0.0f,
+          "불길: 사거리 밖에서 누르면 꺼지지 않고 쿨다운만 돎");
+    Run(early, 10.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+    Run(early, RESPAWN_DELAY * 0.9f, false, [](const GameState &) { return false; });
+    Check(early.player.hp == START_HP - 1 && early.player.hurtCause == HurtCause::Fire, "불길: 꺼지지 않은 불길에 닿으면 체력 -1(한 번만)");
+
+    // 다른 동물(들소)로 닿으면 체력 -1 한 번.
+    GameState bison = NewStage(1, true);
+    bison.hazards.clear();
+    Run(bison, 30.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+    Run(bison, RESPAWN_DELAY * 0.9f, false, [](const GameState &) { return false; });
+    Check(bison.player.hp == START_HP - 1 && bison.player.hurtCause == HurtCause::Fire && !bison.obstacles[0].consumed,
+          "불길: 들소로 닿으면 체력 -1(한 번만), 불길은 그대로");
+}
+
+static void TestRiver()
+{
+    // 하마로 통과: 물에서는 잠기고 느려진다.
+    GameState hippo = NewStage(2, true);
+    hippo.hazards.clear();
+    SetMount(hippo, AnimalType::Hippo);
+    bool sank = false, slowed = false;
+    const Obstacle river = hippo.obstacles[0];
+    for (float t = 0.0f; t < 30.0f && hippo.player.checkpoint < 1 && hippo.mode == GameMode::Playing; t += DT)
+    {
+        const Animal *mount = FindAnimal(hippo, hippo.player.mountedAnimalId);
+        float before = mount->position.z;
+        StepSimulation(hippo, DT);
+        mount = FindAnimal(hippo, hippo.player.mountedAnimalId);
+        if (mount && std::abs(mount->position.z - river.position.z) < river.halfSize.z - 0.5f)
+        {
+            sank = sank || mount->yOffset == -SWIM_DEPTH;
+            slowed = slowed || (mount->position.z - before) < mount->speed * DT * 0.8f;
+        }
+    }
+    Check(hippo.player.checkpoint >= 1 && hippo.player.hp == START_HP && sank && slowed,
+          "강: 하마로 헤엄쳐 통과(물에서 잠기고 느려짐), 피해 없음");
+
+    // 다른 동물(들소)로 들어가면 체력 -1 한 번.
+    GameState bison = NewStage(2, true);
+    bison.hazards.clear();
+    Run(bison, 30.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+    Run(bison, RESPAWN_DELAY * 0.9f, false, [](const GameState &) { return false; });
+    Check(bison.player.hp == START_HP - 1 && bison.player.hurtCause == HurtCause::Water, "강: 들소로 들어가면 체력 -1(한 번만)");
+
+    // 강 건너편 동물로는 점프가 시작되지 않는다.
+    GameState across = NewStage(2, true);
+    Animal &mount = across.animals[0];
+    mount.position.z = river.position.z - river.halfSize.z - mount.halfSize.z - 0.1f; // 강 바로 앞.
+    across.player.position = RiderPosition(mount);
+    Animal other = MakeAnimal(99, AnimalType::Gazelle, 0.5f, river.position.z + river.halfSize.z + 0.5f, 2.9f, 99);
+    across.animals.push_back(other);
+    Check(!StartJump(across, 99) && !across.player.isJumping, "강: 강 건너편 동물로는 점프가 시작되지 않음");
+}
+
+static void TestRespawnAfterNewObstacles()
+{
+    // 불길을 지난 뒤 피해: 코끼리를 타고 불길 뒤에서 복귀.
+    GameState fire = NewStage(1, true);
+    Run(fire, 60.0f, true, [](const GameState &s) { return s.player.checkpoint >= 1 && !s.player.isJumping; });
+    fire.hazards.clear();
+    Run(fire, 30.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+    Run(fire, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    const Animal *mount = FindAnimal(fire, fire.player.mountedAnimalId);
+    const Obstacle &passedFire = fire.obstacles[0];
+    Check(fire.player.hp == START_HP - 1 && mount && mount->type == AnimalType::Elephant &&
+              mount->position.z > passedFire.position.z + passedFire.halfSize.z && fire.player.checkpoint == 1,
+          "복귀: 불길을 지난 뒤 피해를 받으면 코끼리를 타고 불길 뒤에서 복귀");
+
+    // 강을 지난 뒤 피해: 하마를 타고 강 뒤에서 복귀.
+    GameState river = NewStage(2, true);
+    Run(river, 60.0f, true, [](const GameState &s) { return s.player.checkpoint >= 1 && !s.player.isJumping; });
+    river.hazards.clear();
+    Run(river, 30.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+    Run(river, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    mount = FindAnimal(river, river.player.mountedAnimalId);
+    const Obstacle &passedRiver = river.obstacles[0];
+    Check(river.player.hp == START_HP - 1 && mount && mount->type == AnimalType::Hippo &&
+              mount->position.z > passedRiver.position.z + passedRiver.halfSize.z && river.player.checkpoint == 1,
+          "복귀: 강을 지난 뒤 피해를 받으면 하마를 타고 강 뒤에서 복귀");
+}
+
+static void TestStageSwitch()
+{
+    // 한 판을 조금 진행해 상태를 어지럽힌 뒤 다른 스테이지로 바꾼다.
+    bool allMatch = true;
+    for (int stage = 0; stage < STAGE_COUNT; ++stage)
+    {
+        GameState state = NewStage(0);
+        Run(state, 40.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
+        state.player.abilityCooldownLeft = 2.0f;
+        state.player.checkpoint = 2;
+        BuildStage(state, stage);
+        const StageDef &def = STAGES[stage];
+        bool ok = state.stageIndex == stage && state.player.hp == START_HP && state.player.abilityCooldownLeft == 0.0f &&
+                  state.player.checkpoint == 0 && state.stageLength == def.length &&
+                  state.obstacles.size() == def.obstacles.size() && state.animals.size() == def.animals.size() + 1 &&
+                  state.hazards.size() == def.logs.size() && state.tutorial.active == (stage == TUTORIAL_STAGE);
+        if (!ok) { allMatch = false; }
+    }
+    Check(allMatch, "스테이지 전환: 4개 스테이지 모두 체력·쿨다운·체크포인트 초기화, 길이·장애물·동물 수가 정의와 일치");
+}
+
+static void TestNoInputEachStage()
+{
+    // 입력이 없으면 피해가 1씩 들어가 실패로 끝난다(첫 만남 안내는 본 것으로 둔다).
+    bool allFail = true;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        GameState state = NewStage(stage, true);
+        int drops = 0, lastHp = state.player.hp;
+        bool single = true;
+        for (float t = 0.0f; t < 120.0f && state.mode == GameMode::Playing; t += DT)
+        {
+            StepSimulation(state, DT);
+            if (state.player.hp != lastHp)
+            {
+                if (lastHp - state.player.hp != 1) { single = false; }
+                ++drops;
+                lastHp = state.player.hp;
+            }
+        }
+        if (!(state.mode == GameMode::Result && !state.resultSuccess && drops == START_HP && single)) { allFail = false; }
+    }
+    Check(allFail, "입력 없음: 스테이지 1·2·3 모두 피해가 1씩 들어가 실패로 끝남(멈춤 없음)");
+}
+
+static void TestTutorial()
+{
+    // 패널이 열려 있으면 진행이 멈춘다.
+    GameState state = NewStage(TUTORIAL_STAGE);
+    float z0 = state.player.position.z;
+    Run(state, 2.0f, false, [](const GameState &) { return false; });
+    Check(state.tutorial.panelOpen && state.player.position.z == z0 && state.time == 0.0f && state.tutorial.step == TutorialStep::Steer,
+          "튜토리얼: 안내 패널이 열려 있으면 진행이 멈춤");
+
+    // 조건을 채우기 전에는 다음 단계로 넘어가지 않는다: 왼쪽만 움직이면 조향 단계에 머문다.
+    CloseTutorialPanel(state);
+    for (float t = 0.0f; t < 0.8f; t += DT)
+    {
+        state.player.steerInput = -1.0f; // 왼쪽(+X).
+        StepSimulation(state, DT);
+    }
+    bool stayed = state.tutorial.step == TutorialStep::Steer && !state.tutorial.panelOpen;
+    for (float t = 0.0f; t < 1.2f && !state.tutorial.panelOpen; t += DT)
+    {
+        state.player.steerInput = 1.0f; // 오른쪽(-X).
+        StepSimulation(state, DT);
+    }
+    state.player.steerInput = 0.0f;
+    Check(stayed && state.tutorial.step == TutorialStep::Dodge && state.tutorial.panelOpen,
+          "튜토리얼: 좌우 조향을 모두 채우기 전에는 다음 단계로 넘어가지 않음");
+
+    // 실패해도 체력 유지, 단계 시작 지점으로 복귀하고 패널을 다시 연다(피하기 단계에서 통나무에 부딪힘).
+    float stepStart = state.tutorial.stepStartZ;
+    CloseTutorialPanel(state);
+    state.animals[0].position.x = state.hazards[0].position.x; // 통나무 정면으로.
+    Run(state, 10.0f, false, [](const GameState &s) { return s.player.respawnTimer > 0.0f; });
+    HurtCause cause = state.player.hurtCause;
+    Run(state, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    Check(cause == HurtCause::Log && state.player.hp == START_HP && state.tutorial.step == TutorialStep::Dodge &&
+              state.tutorial.panelOpen && mount && std::abs(mount->position.z - stepStart) < 0.5f,
+          "튜토리얼: 통나무에 부딪혀도 체력 유지, 피하기 단계 시작 지점으로 복귀하고 안내를 다시 띄움");
+
+    // 도약 단계에서 균열에 빠지면 가젤을 탄 채 단계 시작 근처로 돌아온다.
+    GameState leap = NewStage(TUTORIAL_STAGE);
+    Run(leap, 60.0f, true, [](const GameState &s) { return s.tutorial.step == TutorialStep::Leap; });
+    CloseTutorialPanel(leap);
+    Run(leap, 20.0f, false, [](const GameState &s) { return s.player.respawnTimer > 0.0f; });
+    cause = leap.player.hurtCause;
+    Run(leap, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    mount = FindAnimal(leap, leap.player.mountedAnimalId);
+    Check(cause == HurtCause::Crack && leap.player.hp == START_HP && leap.tutorial.step == TutorialStep::Leap &&
+              leap.tutorial.panelOpen && mount && mount->type == AnimalType::Gazelle &&
+              mount->position.z < leap.obstacles[0].position.z - TUTORIAL_RESPAWN_GAP,
+          "튜토리얼: 균열에 빠져도 체력 유지, 가젤을 탄 채 도약 단계 시작 지점으로 복귀");
+
+    // 단계 순서: 봇으로 끝까지 가며 지나간 단계를 기록한다.
+    GameState order = NewStage(TUTORIAL_STAGE);
+    std::vector<TutorialStep> steps{order.tutorial.step};
+    for (float t = 0.0f; t < 120.0f && order.mode == GameMode::Playing; t += DT)
+    {
+        AutoPlayStep(order);
+        StepSimulation(order, DT);
+        if (order.tutorial.step != steps.back()) { steps.push_back(order.tutorial.step); }
+    }
+    std::vector<TutorialStep> expected{TutorialStep::Steer, TutorialStep::Dodge, TutorialStep::Mount,
+                                       TutorialStep::Leap, TutorialStep::Charge, TutorialStep::Done};
+    Check(steps == expected && order.resultSuccess, "튜토리얼: 조향 → 피하기 → 갈아타기 → 도약 → 돌진 → 완료 순서로 진행해 출구 도착");
+}
+
+static void TestFirstMeeting()
+{
+    // 스테이지 2: 불길이 다가오면 한 번 멈추고 안내, 두 번째 불길에서는 다시 띄우지 않는다.
+    GameState state = NewStage(1);
+    Run(state, 30.0f, false, [](const GameState &s) { return s.tutorial.panelOpen; });
+    bool first = state.tutorial.panelOpen && state.tutorial.hint == static_cast<int>(ObstacleType::FireWall) &&
+                 std::string(PanelTitle(state)).find("불길") != std::string::npos;
+    int opened = 0;
+    GameState bot = NewStage(1);
+    for (float t = 0.0f; t < 120.0f && bot.mode == GameMode::Playing; t += DT)
+    {
+        if (bot.tutorial.panelOpen) { ++opened; }
+        AutoPlayStep(bot);
+        StepSimulation(bot, DT);
+    }
+    Check(first && opened == 1 && bot.resultSuccess, "첫 만남 안내: 스테이지 2의 불길은 처음 한 번만 멈추고 안내");
+}
+
+static void TestLayoutRules()
+{
+    // 배치 규칙(plan_final.md 4.4)을 스테이지 정의에서 직접 확인한다. 어긋난 곳은 이유를 출력한다.
+    bool ok = true;
+    for (int stage = 0; stage < STAGE_COUNT; ++stage)
+    {
+        GameState state = NewStage(stage, true);
+        const StageDef &def = STAGES[stage];
+        for (size_t k = 0; k <= state.obstacles.size(); ++k)
+        {
+            // 복귀 지점(구간 k의 시작)에서 1.5m 달린 곳에서 구간 k의 맞는 동물이 사거리 안(여유 5%)에 있다.
+            float respawnZ = def.startZ;
+            AnimalType ride = def.startAnimal;
+            if (k > 0)
+            {
+                const Obstacle &passed = state.obstacles[k - 1];
+                respawnZ = passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
+                ride = CounterAnimal(passed.type);
+            }
+            glm::vec3 rider(0.0f, AnimalBackHeight(ride), respawnZ + 1.5f);
+            if (k < state.obstacles.size())
+            {
+                AnimalType needed = CounterAnimal(state.obstacles[k].type);
+                bool reachable = ride == needed;
+                for (const AnimalSpawn &spawn : def.animals)
+                {
+                    glm::vec3 feet(spawn.x, 0.0f, spawn.z);
+                    if (spawn.segment == static_cast<int>(k) && spawn.type == needed && glm::distance(rider, feet) <= JUMP_RANGE * 0.95f)
+                    {
+                        reachable = true;
+                    }
+                }
+                if (!reachable)
+                {
+                    ok = false;
+                    std::cout << "    (스테이지 " << stage << " 구간 " << k << ": 복귀 지점에서 맞는 동물이 사거리 밖)\n";
+                }
+
+                // 장애물 앞에서는 다음 구간 동물이 사거리 밖이다(건너뛰기 방지). 원숭이 높이는 가장 낮은 1.2m로 본다.
+                const Obstacle &obstacle = state.obstacles[k];
+                float playerZ = obstacle.position.z - obstacle.halfSize.z - 0.8f;
+                for (const AnimalSpawn &spawn : def.animals)
+                {
+                    if (spawn.segment <= static_cast<int>(k)) { continue; }
+                    float dz = spawn.z - playerZ;
+                    if (std::sqrt(dz * dz + 1.2f * 1.2f) <= JUMP_RANGE)
+                    {
+                        ok = false;
+                        std::cout << "    (스테이지 " << stage << " 장애물 " << k << ": 너머의 동물(z " << spawn.z << ")이 사거리 안)\n";
+                    }
+                }
+            }
+
+            // 복귀 지점 바로 앞(-2 ~ +6m)의 가운데 길에는 통나무가 없다.
+            for (const Hazard &hazard : state.hazards)
+            {
+                float dz = hazard.position.z - respawnZ;
+                if (dz > -2.0f && dz < 6.0f && std::abs(hazard.position.x) < hazard.halfSize.x + 0.7f)
+                {
+                    ok = false;
+                    std::cout << "    (스테이지 " << stage << " 구간 " << k << ": 복귀 지점 앞에 통나무 z " << hazard.position.z << ")\n";
+                }
+            }
+        }
+        // 통나무가 동물의 처음 자리와 겹치지 않는다.
+        for (const Hazard &hazard : state.hazards)
+        {
+            for (const Animal &animal : state.animals)
+            {
+                if (std::abs(hazard.position.x - animal.position.x) < hazard.halfSize.x + animal.halfSize.x &&
+                    std::abs(hazard.position.z - animal.position.z) < hazard.halfSize.z + animal.halfSize.z)
+                {
+                    ok = false;
+                    std::cout << "    (스테이지 " << stage << ": 통나무 z " << hazard.position.z << "가 동물 자리와 겹침)\n";
+                }
+            }
+        }
+    }
+    Check(ok, "배치 규칙: 복귀 지점에서 맞는 동물이 사거리 안, 장애물 너머 동물은 사거리 밖, 복귀 지점·동물 자리에 통나무 없음");
+}
+
+static void TestStarsAndSave()
+{
+    GameState state = NewStage(0);
+    state.mode = GameMode::Result;
+    state.resultSuccess = true;
+    float limit = STAGES[0].starTime;
+    state.player.hp = START_HP;
+    state.time = limit - 1.0f;
+    int all = ComputeStars(state);
+    state.player.hp = 1;
+    int lowHp = ComputeStars(state);
+    state.player.hp = START_HP;
+    state.time = limit + 1.0f;
+    int slow = ComputeStars(state);
+    state.player.hp = 1;
+    int clearOnly = ComputeStars(state);
+    state.resultSuccess = false;
+    int failed = ComputeStars(state);
+    Check(all == 3 && lowHp == 2 && slow == 2 && clearOnly == 1 && failed == 0,
+          "별: 클리어·체력·기준 시간 조합(3·2·2·1개, 실패 0개)");
+
+    // 저장: 클리어하면 다음 스테이지가 열리고, 더 나쁜 기록·별로는 덮어쓰지 않는다.
+    GameState save = NewStage(0);
+    save.mode = GameMode::Result;
+    save.resultSuccess = true;
+    save.player.hp = START_HP;
+    save.time = limit - 5.0f;
+    ApplyClearToSave(save);
+    bool unlocked = save.save.unlockedStages == 2 && save.save.bestTime[0] == limit - 5.0f && save.save.bestStars[0] == 3 && save.newRecord;
+    save.player.hp = 1;
+    save.time = limit + 5.0f;
+    ApplyClearToSave(save);
+    bool kept = save.save.bestTime[0] == limit - 5.0f && save.save.bestStars[0] == 3 && !save.newRecord && save.stars == 1 &&
+                save.save.unlockedStages == 2;
+    save.stageIndex = TUTORIAL_STAGE;
+    ApplyClearToSave(save);
+    Check(unlocked && kept && save.save.tutorialDone, "저장: 클리어 시 다음 스테이지 열림, 더 나쁜 기록·별로는 덮어쓰지 않음, 훈련장 완료 기록");
+}
+
 int RunSelfTest()
 {
     failures = 0;
@@ -362,6 +809,16 @@ int RunSelfTest()
     TestSubstep();
     TestScreenRay();
     TestStageDef();
+    TestStageClears();
+    TestFireWall();
+    TestRiver();
+    TestRespawnAfterNewObstacles();
+    TestStageSwitch();
+    TestNoInputEachStage();
+    TestTutorial();
+    TestFirstMeeting();
+    TestLayoutRules();
+    TestStarsAndSave();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";
     return failures;
 }

@@ -58,3 +58,8 @@ constexpr float RIVER_HALF_LENGTH = 3.0f;
 constexpr float INTRO_TIME = 2.0f;      // 스테이지 소개 카드 시간. 뒤이어 3·2·1 카운트다운.
 constexpr float COUNTDOWN_TIME = 3.0f;
 constexpr int STAR_HP_REQUIRED = 2;     // 남은 체력이 이 값 이상이면 별 하나 추가.
+
+// 튜토리얼·첫 만남 안내.
+constexpr float HINT_DISTANCE = 18.0f;         // 처음 보는 장애물이 이 거리 안에 들어오면 안내 패널을 띄운다.
+constexpr float TUTORIAL_RESPAWN_GAP = 7.0f;   // 튜토리얼 복귀 지점은 다음 장애물 앞 이 거리보다 가깝지 않게 둔다.
+constexpr float ABILITY_POSE_SPEED = 5.0f;     // 능력 동작(abilityPose)이 0↔1로 바뀌는 빠르기(초당).

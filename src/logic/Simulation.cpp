@@ -1,12 +1,14 @@
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
+#include "logic/Tutorial.h"
 
 static const float PI = 3.14159265f;
 static const float FALL_SPEED = 7.0f;
+static const float SINK_SPEED = 2.0f;     // 강에 빠졌을 때 가라앉는 빠르기.
 static const float SUBSTEP_RATE = 120.0f; // 서브스텝: 한 번에 1/120초보다 길게 진행하지 않는다(실습21·23).
 
 // HUD 중앙에 안내 문구를 잠깐 띄운다.
-static void Notify(GameState &state, const char *text, float seconds = 1.8f)
+static void Notify(GameState &state, const std::string &text, float seconds = 1.8f)
 {
     state.notice = text;
     state.noticeLeft = seconds;
@@ -18,6 +20,13 @@ static float HorizontalDistance(const glm::vec3 &a, const glm::vec3 &b)
     return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
 }
 
+// 현재 값을 목표까지 일정량씩 접근시킨다(실습15 Approach).
+static float Approach(float value, float target, float step)
+{
+    if (value < target) { return std::min(value + step, target); }
+    return std::max(value - step, target);
+}
+
 // 두 상자가 xz 평면에서 겹치는가: 축마다 중심 거리(abs 차)가 반크기의 합 이하이면 겹친다(실습23 OverlapXZ).
 // 반크기를 0으로 주면 그 축은 "중심이 상대 구간 안에 있는가"를 묻는 것이 된다.
 static bool OverlapXZ(const glm::vec3 &centerA, const glm::vec3 &halfA, const glm::vec3 &centerB, const glm::vec3 &halfB)
@@ -26,11 +35,57 @@ static bool OverlapXZ(const glm::vec3 &centerA, const glm::vec3 &halfA, const gl
            std::abs(centerA.z - centerB.z) <= halfA.z + halfB.z;
 }
 
-// 탑승하지 않은 동물이 이 장애물을 스스로 지날 수 있는가: 가젤은 균열을 뛰어넘고, 부서진 바위는 누구나 지난다.
+// 동물의 중심이 장애물 구간 안에 있는가(z 반크기 0 = 중심점).
+static bool CenterInside(const Animal &animal, const Obstacle &obstacle)
+{
+    return OverlapXZ(animal.position, glm::vec3(animal.halfSize.x, 0.0f, 0.0f), obstacle.position, obstacle.halfSize);
+}
+
+// 동물의 중심이 강 위에 있는가(헤엄 판정).
+static bool InRiver(const GameState &state, const Animal &animal)
+{
+    for (const Obstacle &obstacle : state.obstacles)
+    {
+        if (obstacle.type == ObstacleType::River && CenterInside(animal, obstacle)) { return true; }
+    }
+    return false;
+}
+
+// 균열·강에 빠져 떨어지는 중인가. 헤엄치는 하마(yOffset = -SWIM_DEPTH)는 빠진 것이 아니다.
+static bool IsFalling(const Animal &animal)
+{
+    return animal.yOffset < -(SWIM_DEPTH + 0.05f);
+}
+
+// 탄 동물의 지금 빠르기: 능력(도약·돌진·가속) 중에는 빨라지고(물 뿌리기는 그대로), 물에서는 느려진다.
+static float MountSpeed(const GameState &state, const Animal &mount)
+{
+    float speed = mount.speed;
+    if (state.player.abilityActive && mount.type != AnimalType::Elephant) { speed *= ABILITY_SPEED_SCALE; }
+    if (InRiver(state, mount)) { speed *= RIVER_SPEED_SCALE; }
+    return speed;
+}
+
+AnimalType CounterAnimal(ObstacleType type)
+{
+    switch (type)
+    {
+    case ObstacleType::Crack: return AnimalType::Gazelle;
+    case ObstacleType::Rock: return AnimalType::Bison;
+    case ObstacleType::FireWall: return AnimalType::Elephant;
+    case ObstacleType::River: return AnimalType::Hippo;
+    }
+    return AnimalType::Bison;
+}
+
+// 탑승하지 않은 동물이 이 장애물을 스스로 지날 수 있는가: 가젤은 균열을 뛰어넘고, 하마는 강을 헤엄쳐 건넌다.
+// 바위는 부서질 때까지, 불길은 꺼질 때까지 누구도 지나지 못한다.
 static bool CanPass(const Animal &animal, const Obstacle &obstacle)
 {
     if (obstacle.consumed) { return true; }
-    return obstacle.type == ObstacleType::Crack && animal.type == AnimalType::Gazelle;
+    if (obstacle.type == ObstacleType::Crack) { return animal.type == AnimalType::Gazelle; }
+    if (obstacle.type == ObstacleType::River) { return animal.type == AnimalType::Hippo; }
+    return false;
 }
 
 // 이동한 거리만큼 다리 모션 위상을 진행한다.
@@ -39,10 +94,10 @@ static void AdvanceLegs(Animal &animal, float distance)
     animal.legPhase = std::fmod(animal.legPhase + distance * 4.0f, 2.0f * PI);
 }
 
-// 타지 않은 동물: 구간 대기, 넘을 수 없는 장애물 앞에서 멈춤, 통나무 회피, 가젤의 균열 뛰어넘기.
+// 타지 않은 동물: 구간 대기, 넘을 수 없는 장애물 앞에서 멈춤, 통나무 회피, 가젤의 균열 뛰어넘기, 하마의 헤엄.
 static void UpdateNpc(GameState &state, Animal &animal, float dt)
 {
-    if (animal.yOffset < 0.0f) // 균열에 빠진 동물은 계속 떨어진다.
+    if (IsFalling(animal)) // 균열에 빠진 동물은 계속 떨어진다.
     {
         animal.yOffset -= FALL_SPEED * dt;
         return;
@@ -53,7 +108,10 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
         return;
     }
     const float endZ = state.stageLength + 6.0f;
-    float nextZ = std::min(animal.position.z + animal.speed * dt, endZ);
+    bool swimming = InRiver(state, animal); // 강에 들어갈 수 있는 것은 하마뿐이다(다른 동물은 강 앞에서 멈춘다).
+    float speed = animal.speed;
+    if (swimming) { speed *= RIVER_SPEED_SCALE; }
+    float nextZ = std::min(animal.position.z + speed * dt, endZ);
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (CanPass(animal, obstacle)) { continue; }
@@ -87,14 +145,15 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
             if (d < 1.0f) { animal.yOffset = LEAP_HEIGHT * (1.0f - d * d); }
         }
     }
+    // 하마는 물에서 몸이 반쯤 잠긴 채 헤엄친다.
+    if (animal.type == AnimalType::Hippo && InRiver(state, animal)) { animal.yOffset = -SWIM_DEPTH; }
 }
 
-// 탄 동물: 자동 달리기, A/D 조향, 가젤 도약 높이. 원숭이는 동물 등 위에 앉는다.
+// 탄 동물: 자동 달리기, A/D 조향, 가젤 도약 높이, 하마 헤엄. 원숭이는 동물 등 위에 앉는다.
 static void UpdateMounted(GameState &state, Animal &mount, float dt)
 {
     PlayerState &player = state.player;
-    float speed = mount.speed * (player.abilityActive ? ABILITY_SPEED_SCALE : 1.0f);
-    float moved = speed * dt;
+    float moved = MountSpeed(state, mount) * dt;
     mount.position.z += moved;
     mount.waiting = false;
     AdvanceLegs(mount, moved);
@@ -110,6 +169,8 @@ static void UpdateMounted(GameState &state, Animal &mount, float dt)
         float u = 1.0f - player.abilityTimeLeft / ABILITY_DURATION;
         mount.yOffset = LEAP_HEIGHT * std::sin(PI * std::clamp(u, 0.0f, 1.0f));
     }
+    // 하마 헤엄: 물 위에서는 반쯤 잠긴다.
+    if (mount.type == AnimalType::Hippo && InRiver(state, mount)) { mount.yOffset = -SWIM_DEPTH; }
     player.position = RiderPosition(mount);
 }
 
@@ -131,7 +192,7 @@ static void UpdateJump(GameState &state, float dt)
     // 그만큼 옮긴 지점에서 거리를 잰다(앞서 달리는 동물은 닿기 쉽고, 뒤에 멈춘 동물은 멀어진다).
     player.isJumping = false;
     glm::vec3 carried = player.jumpStart + glm::vec3(0.0f, 0.0f, player.jumpCarry * JUMP_TIME);
-    bool landed = target && target->yOffset > -0.5f &&
+    bool landed = target && !IsFalling(*target) &&
                   HorizontalDistance(carried, target->position) <= JUMP_RANGE * JUMP_LAND_SLACK;
     if (!landed)
     {
@@ -145,35 +206,66 @@ static void UpdateJump(GameState &state, float dt)
     player.position = RiderPosition(*target);
 }
 
-// 탄 동물과 균열·바위의 충돌. 균열은 "동물 중심이 균열 구간 안", 바위는 "두 상자가 겹침"으로 판정한다.
+// ── 장애물 규칙표(plan_final.md 4.1): 통과 방식 네 가지 ──
+
+// 도약(균열-가젤): 동물의 중심이 균열 위에 있을 때 도약 중인 가젤만 무사하다.
+static bool CheckLeap(GameState &state, const Animal &mount, const Obstacle &crack)
+{
+    if (!CenterInside(mount, crack)) { return true; }
+    if (state.player.abilityActive && mount.type == AnimalType::Gazelle) { return true; }
+    ApplyHurt(state, HurtCause::Crack);
+    return false;
+}
+
+// 돌진(바위-들소): 돌진 중인 들소가 닿으면 바위가 부서지고, 그 밖에는 부딪힌다.
+static bool CheckCharge(GameState &state, const Animal &mount, Obstacle &rock)
+{
+    if (!OverlapXZ(mount.position, mount.halfSize, rock.position, rock.halfSize)) { return true; }
+    if (state.player.abilityActive && mount.type == AnimalType::Bison)
+    {
+        rock.consumed = true;
+        rock.breakTime = state.time;
+        Notify(state, "바위 돌파!");
+        return true;
+    }
+    ApplyHurt(state, HurtCause::Rock);
+    return false;
+}
+
+// 물 뿌리기(불길-코끼리): 불길은 UseAbility에서 미리 꺼야 한다. 꺼지지 않은 불길에 닿으면 누구든 화상.
+static bool CheckSpray(GameState &state, const Animal &mount, const Obstacle &fire)
+{
+    if (!OverlapXZ(mount.position, mount.halfSize, fire.position, fire.halfSize)) { return true; }
+    ApplyHurt(state, HurtCause::Fire);
+    return false;
+}
+
+// 헤엄(강-하마): 하마는 그대로 건너고(속도·높이는 UpdateMounted), 다른 동물은 물에 닿으면 빠진다.
+// 도약으로 물 위에 떠 있는 동안(LOG_CLEAR_HEIGHT 위)은 닿지 않은 것으로 본다.
+static bool CheckSwim(GameState &state, const Animal &mount, const Obstacle &river)
+{
+    if (mount.type == AnimalType::Hippo) { return true; }
+    if (!OverlapXZ(mount.position, mount.halfSize, river.position, river.halfSize)) { return true; }
+    if (mount.yOffset > LOG_CLEAR_HEIGHT) { return true; }
+    ApplyHurt(state, HurtCause::Water);
+    return false;
+}
+
+// 탄 동물과 장애물의 충돌. 장애물 종류마다 위의 통과 방식 하나로 판정한다.
 static void CheckObstacles(GameState &state, Animal &mount)
 {
-    PlayerState &player = state.player;
     for (Obstacle &obstacle : state.obstacles)
     {
-        if (obstacle.type == ObstacleType::Crack)
+        if (obstacle.consumed) { continue; } // 부서진 바위·꺼진 불길은 누구나 지난다.
+        bool safe = true;
+        switch (obstacle.type)
         {
-            // 동물의 중심이 균열 위에 있을 때(z 반크기 0 = 중심점), 도약 중인 가젤만 무사하다.
-            glm::vec3 centerHalf(mount.halfSize.x, 0.0f, 0.0f);
-            bool over = OverlapXZ(mount.position, centerHalf, obstacle.position, obstacle.halfSize);
-            bool leaping = player.abilityActive && mount.type == AnimalType::Gazelle;
-            if (over && !leaping) { ApplyHurt(state, HurtCause::Crack); return; }
+        case ObstacleType::Crack: safe = CheckLeap(state, mount, obstacle); break;
+        case ObstacleType::Rock: safe = CheckCharge(state, mount, obstacle); break;
+        case ObstacleType::FireWall: safe = CheckSpray(state, mount, obstacle); break;
+        case ObstacleType::River: safe = CheckSwim(state, mount, obstacle); break;
         }
-        else if (!obstacle.consumed)
-        {
-            if (!OverlapXZ(mount.position, mount.halfSize, obstacle.position, obstacle.halfSize)) { continue; }
-            if (player.abilityActive && mount.type == AnimalType::Bison)
-            {
-                obstacle.consumed = true; // 돌진으로 바위를 부순다.
-                obstacle.breakTime = state.time;
-                Notify(state, "바위 돌파!");
-            }
-            else
-            {
-                ApplyHurt(state, HurtCause::Rock);
-                return;
-            }
-        }
+        if (!safe) { return; }
     }
 }
 
@@ -206,10 +298,11 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
         if (mount.position.z - mount.halfSize.z <= next.position.z + next.halfSize.z + 1.0f) { break; }
         ++player.checkpoint;
         if (next.type == ObstacleType::Crack) { Notify(state, "균열 통과!"); }
+        if (next.type == ObstacleType::River) { Notify(state, "강을 건넜다!"); }
     }
 }
 
-// 피해 연출(추락) 후 체크포인트에서 복귀하거나, 체력이 0이면 실패로 끝낸다.
+// 피해 연출(추락) 후 체크포인트에서 복귀하거나, 체력이 0이면 실패로 끝낸다. 튜토리얼은 단계 시작 지점으로 돌아간다.
 static void UpdateHurt(GameState &state, float dt)
 {
     PlayerState &player = state.player;
@@ -219,6 +312,12 @@ static void UpdateHurt(GameState &state, float dt)
         // 균열: 탄 동물과 함께 아래로 떨어진다.
         player.position.y -= FALL_SPEED * dt;
         if (Animal *mount = FindAnimal(state, player.mountedAnimalId)) { mount->yOffset -= FALL_SPEED * dt; }
+    }
+    else if (player.hurtCause == HurtCause::Water)
+    {
+        // 강: 탄 동물과 함께 천천히 가라앉는다.
+        player.position.y -= SINK_SPEED * dt;
+        if (Animal *mount = FindAnimal(state, player.mountedAnimalId)) { mount->yOffset -= SINK_SPEED * dt; }
     }
     else if (player.hurtCause == HurtCause::MissedJump)
     {
@@ -233,7 +332,14 @@ static void UpdateHurt(GameState &state, float dt)
         state.mode = GameMode::Result;
         return;
     }
-    SpawnHerd(state, player.checkpoint); // 가까운 안전 구간에서 탑승 상태로 복귀.
+    if (state.tutorial.active)
+    {
+        RestartTutorialStep(state); // 튜토리얼: 이 단계의 시작 지점에서 다시, 안내 패널도 다시 연다.
+    }
+    else
+    {
+        SpawnHerd(state, player.checkpoint); // 가까운 안전 구간에서 탑승 상태로 복귀.
+    }
     player.invincibleLeft = INVINCIBLE_TIME;
 }
 
@@ -260,36 +366,59 @@ void ApplyHurt(GameState &state, HurtCause cause)
 {
     PlayerState &player = state.player;
     if (player.respawnTimer > 0.0f || player.invincibleLeft > 0.0f) { return; }
-    player.hp = std::max(0, player.hp - 1);
+    bool tutorial = state.tutorial.active;
+    if (!tutorial) { player.hp = std::max(0, player.hp - 1); } // 튜토리얼에서는 체력이 줄지 않는다.
     player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
     player.isJumping = false;
     player.abilityActive = false;
     player.abilityTimeLeft = 0.0f;
+    const char *text = "";
     switch (cause)
     {
-    case HurtCause::MissedJump: Notify(state, "착지 실패!  체력 -1"); break;
-    case HurtCause::Crack: Notify(state, "균열에 빠졌다!  체력 -1"); break;
-    case HurtCause::Rock: Notify(state, "바위에 부딪혔다!  체력 -1"); break;
-    case HurtCause::Log: Notify(state, "불붙은 통나무에 부딪혔다!  체력 -1"); break;
-    default: break;
+    case HurtCause::MissedJump: text = "착지 실패!"; break;
+    case HurtCause::Crack: text = "균열에 빠졌다!"; break;
+    case HurtCause::Rock: text = "바위에 부딪혔다!"; break;
+    case HurtCause::Log: text = "불붙은 통나무에 부딪혔다!"; break;
+    case HurtCause::Fire: text = "불길에 데었다!"; break;
+    case HurtCause::Water: text = "물에 빠졌다!"; break;
+    default: return;
     }
+    Notify(state, std::string(text) + (tutorial ? "  다시 해 보자" : "  체력 -1"));
 }
 
 bool StartJump(GameState &state, int targetAnimalId)
 {
     PlayerState &player = state.player;
-    if (state.mode != GameMode::Playing || player.isJumping || player.respawnTimer > 0.0f) { return false; }
+    if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f)
+    {
+        return false;
+    }
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     const Animal *target = FindAnimal(state, targetAnimalId);
     if (!mount || !target || target->id == mount->id) { return false; }
-    if (glm::distance(target->position, player.position) > JUMP_RANGE) { return false; }
+    // 강 전체가 원숭이와 대상 사이에 있으면 건너뛸 수 없다(강은 사거리보다 길다).
+    float nearZ = std::min(player.position.z, target->position.z), farZ = std::max(player.position.z, target->position.z);
+    for (const Obstacle &obstacle : state.obstacles)
+    {
+        if (obstacle.type != ObstacleType::River) { continue; }
+        if (obstacle.position.z - obstacle.halfSize.z > nearZ && obstacle.position.z + obstacle.halfSize.z < farZ)
+        {
+            Notify(state, "강 건너편으로는 뛸 수 없다", 0.8f);
+            return false;
+        }
+    }
+    if (glm::distance(target->position, player.position) > JUMP_RANGE)
+    {
+        Notify(state, "너무 멀다!", 0.8f);
+        return false;
+    }
 
     player.isJumping = true;
     player.jumpTargetId = target->id;
     player.jumpTime = 0.0f;
     player.jumpStart = player.position;
-    player.jumpCarry = mount->speed * (player.abilityActive ? ABILITY_SPEED_SCALE : 1.0f);
+    player.jumpCarry = MountSpeed(state, *mount);
     player.jumpEnd = RiderPosition(*target);
     player.mountedAnimalId = -1;
     player.abilityActive = false; // 뛰어내리면 능력은 끊긴다.
@@ -297,10 +426,31 @@ bool StartJump(GameState &state, int targetAnimalId)
     return true;
 }
 
+// 코끼리 물 뿌리기: 앞쪽 SPRAY_RANGE 안에 있는 꺼지지 않은 불길 장벽을 끈다. 하나라도 껐으면 true.
+static bool SprayWater(GameState &state, const Animal &elephant)
+{
+    bool extinguished = false;
+    float nose = elephant.position.z + elephant.halfSize.z; // 코끼리 앞쪽 끝.
+    for (Obstacle &obstacle : state.obstacles)
+    {
+        if (obstacle.type != ObstacleType::FireWall || obstacle.consumed) { continue; }
+        float front = obstacle.position.z - obstacle.halfSize.z;
+        float back = obstacle.position.z + obstacle.halfSize.z;
+        if (back < elephant.position.z || front - nose > SPRAY_RANGE) { continue; } // 지나왔거나 물이 닿지 않는다.
+        obstacle.consumed = true;
+        obstacle.breakTime = state.time;
+        extinguished = true;
+    }
+    return extinguished;
+}
+
 bool UseAbility(GameState &state)
 {
     PlayerState &player = state.player;
-    if (state.mode != GameMode::Playing || player.isJumping || player.respawnTimer > 0.0f) { return false; }
+    if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f)
+    {
+        return false;
+    }
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     if (!mount) { return false; }
     if (player.abilityCooldownLeft > 0.0f)
@@ -310,8 +460,17 @@ bool UseAbility(GameState &state)
     }
     player.abilityActive = true;
     player.abilityTimeLeft = ABILITY_DURATION;
-    player.abilityCooldownLeft = ABILITY_COOLDOWN;
-    Notify(state, mount->type == AnimalType::Gazelle ? "도약!" : "돌진!", 0.8f);
+    player.abilityCooldownLeft = ABILITY_COOLDOWN; // 물이 닿지 않아도 쿨다운은 돈다(오사용).
+    switch (mount->type)
+    {
+    case AnimalType::Gazelle: Notify(state, "도약!", 0.8f); break;
+    case AnimalType::Bison: Notify(state, "돌진!", 0.8f); break;
+    case AnimalType::Hippo: Notify(state, "가속!", 0.8f); break;
+    case AnimalType::Elephant:
+        if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다!"); }
+        else { Notify(state, "물이 닿지 않았다", 0.8f); }
+        break;
+    }
     return true;
 }
 
@@ -328,6 +487,10 @@ static void UpdateSimulation(GameState &state, float dt)
     for (Animal &animal : state.animals)
     {
         if (animal.id != player.mountedAnimalId) { UpdateNpc(state, animal, dt); }
+        // 능력 동작(코끼리 코 들기·하마 입 벌리기): 능력 중에는 1로, 끝나면 0으로 일정 빠르기로 다가간다.
+        bool posing = animal.id == player.mountedAnimalId && player.abilityActive &&
+                      (animal.type == AnimalType::Elephant || animal.type == AnimalType::Hippo);
+        animal.abilityPose = Approach(animal.abilityPose, posing ? 1.0f : 0.0f, ABILITY_POSE_SPEED * dt);
     }
     if (hurting)
     {
@@ -373,7 +536,8 @@ static void UpdateSimulation(GameState &state, float dt)
 
 void StepSimulation(GameState &state, float dt)
 {
-    if (state.mode != GameMode::Playing) { return; }
+    // 안내 패널이 떠 있는 동안에는 규칙이 멈춘다(CloseTutorialPanel로 닫으면 다시 움직인다).
+    if (state.mode != GameMode::Playing || state.tutorial.panelOpen) { return; }
     // 큰 dt를 잘게 나눠 반복한다(실습21·23): 한 프레임이 길어도 얇은 균열·통나무를 건너뛰지 않는다.
     int steps = std::max(1, static_cast<int>(std::ceil(dt * SUBSTEP_RATE)));
     float step = dt / static_cast<float>(steps);
@@ -381,5 +545,8 @@ void StepSimulation(GameState &state, float dt)
     {
         UpdateSimulation(state, step);
         if (state.mode != GameMode::Playing) { return; } // 성공·실패가 정해지면 남은 서브스텝은 버린다.
+        UpdateTutorial(state);    // 튜토리얼 단계 조건을 채웠으면 다음 단계(패널 열림).
+        CheckFirstMeeting(state); // 처음 보는 장애물이 다가오면 한 번만 안내(패널 열림).
+        if (state.tutorial.panelOpen) { return; } // 패널이 뜨면 남은 서브스텝은 버린다.
     }
 }
