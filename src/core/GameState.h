@@ -4,10 +4,19 @@
 #include "core/Config.h"
 #include "core/Platform.h"
 
-enum class GameMode { Title, Playing, Result };
-enum class AnimalType { Gazelle, Bison };
-enum class ObstacleType { Crack, Rock };
-enum class HurtCause { None, MissedJump, Crack, Rock, Log };
+// 화면 흐름: Title → StageSelect → Intro(스테이지 소개·카운트다운) → Playing → Result.
+enum class GameMode { Title, StageSelect, Intro, Playing, Result };
+// 탑승 동물과 맞는 장애물: 가젤-균열(도약), 들소-바위(돌진), 코끼리-불길 장벽(물 뿌리기), 하마-강(헤엄).
+enum class AnimalType { Gazelle, Bison, Elephant, Hippo };
+enum class ObstacleType { Crack, Rock, FireWall, River };
+enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water };
+// 튜토리얼 단계(실습24의 enum class 상태 머신 방식). None이면 튜토리얼이 아니다.
+enum class TutorialStep { None, Steer, Dodge, Mount, Leap, Charge, Done };
+
+constexpr int ANIMAL_TYPE_COUNT = 4;
+constexpr int OBSTACLE_TYPE_COUNT = 4;
+constexpr int PLAY_STAGE_COUNT = 3; // 튜토리얼을 뺀 본 스테이지 수(저장 배열 크기).
+constexpr int TUTORIAL_STAGE = PLAY_STAGE_COUNT; // STAGES[0~2] = 본 스테이지 1~3, STAGES[3] = 튜토리얼(훈련장).
 
 struct Animal
 {
@@ -20,6 +29,7 @@ struct Animal
     int segment = 0;        // 속한 구간. 플레이어가 이 구간에 들어오기 전에는 제자리에서 기다린다.
     float yOffset = 0.0f;   // 도약(+)·추락(-) 높이. 그리기와 탑승 위치에 더한다.
     bool waiting = false;   // 멈춰 있는 중(다리 모션 정지).
+    float abilityPose = 0.0f; // 능력 동작 정도 0~1(코끼리 코 들기, 하마 입 벌리기). 화면 연출용.
 };
 
 struct Obstacle
@@ -61,6 +71,25 @@ struct PlayerState
     glm::vec3 position{0};          // 원숭이 위치(탑승 중에는 동물 등 위).
 };
 
+// 튜토리얼 진행 상태. 규칙(logic/Tutorial)이 쓰고 HUD가 읽는다.
+struct TutorialState
+{
+    bool active = false;                  // 튜토리얼 스테이지를 진행 중이다.
+    TutorialStep step = TutorialStep::None;
+    bool panelOpen = false;               // 안내 패널이 떠 있는 동안 게임이 멈춘다(Enter·클릭으로 닫는다).
+    float stepStartZ = 0.0f;              // 이 단계를 시작한 z. 실패하면 여기로 돌아온다.
+    float movedLeft = 0.0f, movedRight = 0.0f; // 조향 단계: 좌우로 움직인 거리(m).
+};
+
+// 저장 파일(save.txt)에 남는 진행 기록.
+struct SaveData
+{
+    bool tutorialDone = false;
+    int unlockedStages = 1;                       // 열린 본 스테이지 수(1~PLAY_STAGE_COUNT).
+    float bestTime[PLAY_STAGE_COUNT]{};           // 스테이지별 최고 기록(초). 0이면 기록 없음.
+    int bestStars[PLAY_STAGE_COUNT]{};            // 스테이지별 최고 별 수(0~3).
+};
+
 struct GameState
 {
     GameMode mode = GameMode::Title;
@@ -80,7 +109,13 @@ struct GameState
     float bestTime = 0.0f;          // 최고 기록(초). 0이면 기록 없음. 재시작해도 유지한다.
     bool newRecord = false;         // 이번 판이 최고 기록을 갈아치웠다.
     int stageIndex = 0;             // 지금 스테이지 번호(STAGES 배열 인덱스). BuildStage가 정한다.
-    float stageLength = STAGE_LENGTH; // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
+    float stageLength = STAGE_LENGTH;
+    float introLeft = 0.0f;         // Intro 화면의 남은 시간(초).
+    int menuCursor = 0;             // 메뉴에서 방향키로 고른 버튼·카드 번호.
+    int stars = 0;                  // 이번 판의 별 수(성공 결과에서 계산).
+    TutorialState tutorial;
+    SaveData save;
+    unsigned int hintsShown = 0;    // "첫 만남 안내"를 이미 보여 준 동물·장애물(비트). // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)

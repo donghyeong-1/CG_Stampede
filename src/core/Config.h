@@ -46,3 +46,15 @@ constexpr float CAMERA_FOLLOW_SPEED = 6.0f;
 
 // 바닥 텍스처 한 장이 덮는 길이(m).
 constexpr float FLOOR_TILE_METERS = 4.0f;
+
+// 코끼리 물 뿌리기: Space를 누른 순간 앞쪽 이 거리 안의 불길 장벽이 꺼진다.
+constexpr float SPRAY_RANGE = 6.0f;
+// 강: 물에서는 느려지고 몸이 이만큼 잠긴다. 강의 길이(z)는 점프 사거리보다 길어야 한다.
+constexpr float RIVER_SPEED_SCALE = 0.7f;
+constexpr float SWIM_DEPTH = 0.5f;
+constexpr float RIVER_HALF_LENGTH = 3.0f;
+
+// 화면 흐름.
+constexpr float INTRO_TIME = 2.0f;      // 스테이지 소개 카드 시간. 뒤이어 3·2·1 카운트다운.
+constexpr float COUNTDOWN_TIME = 3.0f;
+constexpr int STAR_HP_REQUIRED = 2;     // 남은 체력이 이 값 이상이면 별 하나 추가.
