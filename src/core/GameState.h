@@ -79,6 +79,8 @@ struct GameState
     bool paused = false;            // P 키 일시정지(Playing에서만).
     float bestTime = 0.0f;          // 최고 기록(초). 0이면 기록 없음. 재시작해도 유지한다.
     bool newRecord = false;         // 이번 판이 최고 기록을 갈아치웠다.
+    int stageIndex = 0;             // 지금 스테이지 번호(STAGES 배열 인덱스). BuildStage가 정한다.
+    float stageLength = STAGE_LENGTH; // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)

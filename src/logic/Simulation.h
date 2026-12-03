@@ -3,7 +3,8 @@
 #pragma once
 #include "core/GameState.h"
 
-// Playing 상태에서 매 프레임 호출한다. 성공/실패가 결정되면 state.mode를 Result로 바꾼다.
+// Playing 상태에서 매 프레임 호출한다. dt를 ceil(dt * 120)개의 서브스텝으로 나눠 진행한다(실습21·23).
+// 성공/실패가 결정되면 state.mode를 Result로 바꾼다.
 void StepSimulation(GameState &state, float dt);
 
 // 조준한 동물로 점프를 시작한다. 시작하지 못하면 false(대상 없음, 사거리 밖, 이미 점프 중 등).

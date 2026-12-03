@@ -47,27 +47,27 @@ void AutoPlayStep(GameState &state)
 }
 
 // ── 자체 검증 ──
-namespace
-{
-const float DT = 1.0f / 120.0f;
-int failures = 0;
+static const float DT = 1.0f / 120.0f;
+static int failures = 0;
 
-void Check(bool condition, const char *name)
+// 항목 하나의 결과를 출력하고 실패 수를 센다.
+static void Check(bool condition, const char *name)
 {
     std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
     if (!condition) { ++failures; }
 }
 
-GameState NewGame()
+// 스테이지 0을 Playing 상태로 새로 시작한다.
+static GameState NewGame()
 {
     GameState state;
-    BuildStage(state);
+    BuildStage(state, 0);
     state.mode = GameMode::Playing;
     return state;
 }
 
 // until이 참이 되거나 시간이 다 될 때까지 진행한다. bot이면 자동 플레이.
-template <typename Predicate> bool Run(GameState &state, float seconds, bool bot, Predicate until)
+template <typename Predicate> static bool Run(GameState &state, float seconds, bool bot, Predicate until)
 {
     for (float t = 0.0f; t < seconds; t += DT)
     {
@@ -79,7 +79,8 @@ template <typename Predicate> bool Run(GameState &state, float seconds, bool bot
     return until(state);
 }
 
-int FirstOfType(const GameState &state, AnimalType type, int exceptId)
+// 사거리 안에서 처음 찾은 type 동물의 id. 없으면 -1.
+static int FirstOfType(const GameState &state, AnimalType type, int exceptId)
 {
     for (const Animal &animal : state.animals)
     {
@@ -92,7 +93,7 @@ int FirstOfType(const GameState &state, AnimalType type, int exceptId)
     return -1;
 }
 
-void TestClear()
+static void TestClear()
 {
     GameState state = NewGame();
     bool finished = Run(state, 120.0f, true, [](const GameState &s) { return s.mode == GameMode::Result; });
@@ -101,7 +102,7 @@ void TestClear()
     Check(state.obstacles[1].consumed && state.obstacles[3].consumed, "들소 돌진: 바위가 부서짐");
 }
 
-void TestNoInputFails()
+static void TestNoInputFails()
 {
     GameState state = NewGame();
     int drops = 0, lastHp = state.player.hp;
@@ -120,7 +121,7 @@ void TestNoInputFails()
     Check(drops == START_HP && singleStep, "입력 없음: 피해가 한 번에 정확히 1씩, 모두 체력만큼 적용");
 }
 
-void TestJump()
+static void TestJump()
 {
     GameState state = NewGame();
     int target = FirstOfType(state, AnimalType::Gazelle, state.player.mountedAnimalId);
@@ -159,7 +160,7 @@ void TestJump()
     Check(!StartJump(distant, farthest), "점프: 사거리 밖 동물로는 점프할 수 없음");
 }
 
-void TestAbilityMisuse()
+static void TestAbilityMisuse()
 {
     // 들소로 균열에 돌진(오사용): 피해 1회. 통나무는 이 시험과 무관하므로 치운다.
     GameState state = NewGame();
@@ -191,7 +192,7 @@ void TestAbilityMisuse()
           "바위 충돌 후: 균열 뒤 체크포인트에서 복귀");
 }
 
-void TestHazards()
+static void TestHazards()
 {
     // 조향하지 않으면 시작 차선의 통나무에 부딪힌다.
     GameState hit = NewGame();
@@ -224,18 +225,18 @@ void TestHazards()
     Check(!leap.hazards[0].broken && leap.player.hp == START_HP, "통나무: 가젤 도약으로 뛰어넘음");
 }
 
-void TestRestart()
+static void TestRestart()
 {
     GameState state = NewGame();
     Run(state, 12.0f, false, [](const GameState &) { return false; });
-    BuildStage(state);
+    BuildStage(state, 0);
     const PlayerState &p = state.player;
     Check(p.hp == START_HP && p.checkpoint == 0 && p.abilityCooldownLeft == 0.0f && !p.isJumping &&
               state.time == 0.0f && !state.obstacles[1].consumed && FindAnimal(state, p.mountedAnimalId) != nullptr,
           "재시작: 체력·체크포인트·쿨다운·장애물·시간이 모두 초기화");
 }
 
-void TestPicking()
+static void TestPicking()
 {
     // 동물 중심을 화면에 투영한 점으로 레이를 쏘면 그 동물이 선택되어야 한다(창 크기·화면비가 달라도).
     const int sizes[][2]{{1280, 720}, {800, 600}, {1920, 1080}, {500, 900}};
@@ -243,24 +244,110 @@ void TestPicking()
     for (const auto &size : sizes)
     {
         GameState state = NewGame();
-        Camera camera;
-        camera.Reset(state.player.position);
-        glm::mat4 view = camera.View(), projection = camera.Projection(size[0], size[1]);
+        ResetCamera(state.player.position);
+        glm::mat4 view = ViewMatrix(), projection = ProjectionMatrix(size[0], size[1]);
         for (const Animal &animal : state.animals)
         {
             if (animal.id == state.player.mountedAnimalId) { continue; }
             if (glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
             glm::vec3 center = animal.position + glm::vec3(0.0f, animal.halfSize.y, 0.0f);
             glm::vec3 screen = glm::project(center, view, projection, glm::vec4(0, 0, size[0], size[1]));
-            Ray ray = camera.ScreenRay(screen.x, static_cast<float>(size[1]) - screen.y, size[0], size[1]);
+            Ray ray = ScreenRay(screen.x, static_cast<float>(size[1]) - screen.y, size[0], size[1]);
             if (PickAnimal(state, ray) != animal.id) { allMatch = false; }
         }
-        Ray corner = camera.ScreenRay(1.0f, 1.0f, size[0], size[1]);
+        Ray corner = ScreenRay(1.0f, 1.0f, size[0], size[1]);
         if (PickAnimal(state, corner) != -1) { allMatch = false; }
     }
     Check(allMatch, "피킹: 창 크기 4종에서 조준한 동물과 선택된 동물이 일치");
 }
-} // namespace
+
+// 한 판을 고정 dt로 끝까지 돌린 결과: 성공 여부, 남은 체력, 피해 원인 순서.
+struct RunOutcome
+{
+    bool finished = false;
+    bool success = false;
+    int hp = 0;
+    std::vector<HurtCause> hurts;
+};
+
+static RunOutcome PlayWithStep(float dt, bool bot)
+{
+    GameState state = NewGame();
+    RunOutcome outcome;
+    int lastHp = state.player.hp;
+    for (float t = 0.0f; t < 120.0f && state.mode == GameMode::Playing; t += dt)
+    {
+        if (bot) { AutoPlayStep(state); }
+        StepSimulation(state, dt);
+        if (state.player.hp != lastHp)
+        {
+            outcome.hurts.push_back(state.player.hurtCause);
+            lastHp = state.player.hp;
+        }
+    }
+    outcome.finished = state.mode == GameMode::Result;
+    outcome.success = state.resultSuccess;
+    outcome.hp = state.player.hp;
+    return outcome;
+}
+
+static void TestSubstep()
+{
+    // 프레임이 느려 dt가 커져도(1/20초) 서브스텝으로 나눠 진행하므로 결과가 1/120초로 돌린 것과 같아야 한다.
+    RunOutcome fineBot = PlayWithStep(1.0f / 120.0f, true), coarseBot = PlayWithStep(1.0f / 20.0f, true);
+    Check(fineBot.finished && coarseBot.finished && fineBot.success == coarseBot.success && fineBot.hp == coarseBot.hp &&
+              fineBot.hurts == coarseBot.hurts,
+          "서브스텝: 자동 플레이를 dt 1/120과 1/20으로 돌려도 클리어·피해 결과가 같음");
+    RunOutcome fineIdle = PlayWithStep(1.0f / 120.0f, false), coarseIdle = PlayWithStep(1.0f / 20.0f, false);
+    Check(fineIdle.finished && coarseIdle.finished && fineIdle.success == coarseIdle.success &&
+              fineIdle.hp == coarseIdle.hp && fineIdle.hurts == coarseIdle.hurts,
+          "서브스텝: 입력 없이 dt 1/120과 1/20으로 돌려도 피해 원인·순서가 같음");
+}
+
+static void TestScreenRay()
+{
+    // 역행렬로 직접 만든 레이가 glm::unProject(검증에서만 사용)로 만든 레이와 같아야 한다.
+    const int sizes[][2]{{1280, 720}, {800, 600}, {1920, 1080}, {500, 900}};
+    GameState state = NewGame();
+    ResetCamera(state.player.position);
+    bool allMatch = true;
+    for (const auto &size : sizes)
+    {
+        float w = static_cast<float>(size[0]), h = static_cast<float>(size[1]);
+        const float points[][2]{{w * 0.5f, h * 0.5f}, {0.0f, 0.0f}, {w, 0.0f}, {0.0f, h}, {w, h}, {w * 0.5f, 0.0f}, {0.0f, h * 0.5f}};
+        glm::mat4 view = ViewMatrix(), projection = ProjectionMatrix(size[0], size[1]);
+        glm::vec4 viewport(0.0f, 0.0f, w, h);
+        for (const auto &point : points)
+        {
+            // unProject의 창 좌표는 좌하단 원점이므로 y를 뒤집어 넣는다. z=0 근평면, z=1 원평면.
+            glm::vec3 nearPoint = glm::unProject(glm::vec3(point[0], h - point[1], 0.0f), view, projection, viewport);
+            glm::vec3 farPoint = glm::unProject(glm::vec3(point[0], h - point[1], 1.0f), view, projection, viewport);
+            glm::vec3 expected = glm::normalize(farPoint - nearPoint);
+            Ray ray = ScreenRay(point[0], point[1], size[0], size[1]);
+            if (glm::distance(ray.origin, nearPoint) > 1.0e-3f || glm::distance(ray.direction, expected) > 1.0e-4f)
+            {
+                allMatch = false;
+            }
+        }
+    }
+    Check(allMatch, "피킹 레이: 창 크기 4종의 중앙·가장자리에서 역행렬 계산이 glm::unProject와 일치");
+}
+
+static void TestStageDef()
+{
+    // 스테이지 정의를 그대로 상태로 옮겼는가.
+    GameState state;
+    BuildStage(state, 0);
+    const StageDef &stage = STAGES[0];
+    bool sameObstacles = state.obstacles.size() == stage.obstacles.size();
+    for (size_t i = 0; sameObstacles && i < state.obstacles.size(); ++i)
+    {
+        sameObstacles = state.obstacles[i].type == stage.obstacles[i].type && state.obstacles[i].position.z == stage.obstacles[i].z;
+    }
+    Check(state.stageIndex == 0 && &CurrentStage(state) == &STAGES[0] && state.stageLength == stage.length && sameObstacles &&
+              state.animals.size() == stage.animals.size() + 1 && state.hazards.size() == stage.logs.size(),
+          "스테이지 정의: BuildStage(state, 0) 뒤 길이·장애물·동물(시작 동물 포함)·통나무 수가 STAGES[0]과 일치");
+}
 
 int RunSelfTest()
 {
@@ -272,6 +359,9 @@ int RunSelfTest()
     TestHazards();
     TestRestart();
     TestPicking();
+    TestSubstep();
+    TestScreenRay();
+    TestStageDef();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";
     return failures;
 }
