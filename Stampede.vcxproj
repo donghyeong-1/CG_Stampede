@@ -26,8 +26,7 @@
     <ClInclude Include="src\**\*.h"/>
   </ItemGroup>
   <ItemGroup>
-    <None Include="shaders\*.vert"/>
-    <None Include="shaders\*.frag"/>
+    <None Include="shaders\*.glsl"/>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
 </Project>

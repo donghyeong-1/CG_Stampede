@@ -1,8 +1,9 @@
-// 텍스처. 바닥은 assets/textures/ground.bmp를 읽고, 파일이 없으면 코드로 만든 체크 무늬로 대신한다.
+// [장수현] 텍스처. 실습30의 stb_image + InitTexture 방식으로 바닥 그림(assets/textures/ground.bmp)을 읽는다.
+// 파일이 없으면 코드로 만든 체크 무늬로 대신한다.
 #pragma once
 #include "core/Platform.h"
 
-// 24/32비트 무압축 BMP를 읽어 반복(GL_REPEAT)·밉맵 텍스처로 만든다. 실패하면 0.
-GLuint LoadBmpTexture(const char *assetName);
+extern GLuint floorTexture;
 
-GLuint MakeCheckerTexture(int size, int cells, glm::vec3 colorA, glm::vec3 colorB);
+// 바닥 텍스처를 만든다(GL_REPEAT, mipmap). 그림을 읽지 못해도 체크 무늬로 대신하므로 항상 텍스처가 생긴다.
+void InitTexture();

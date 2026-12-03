@@ -5,16 +5,17 @@
 ## 현재 상태
 
 - 단계: 2단계 핵심 기능 구현 완료(한 판이 끝까지 이어짐). **최종 확장 계획 `plan_final.md` 확정(사용자 확인), 구현은 아직 시작 전.** 마감 2026-12-06
-- 진행: P0 완료(브랜치 `refactor/course-style`, 기준 스크린샷 `docs/baseline/`, `cfg::` 제거, `stb_image.h`). A 단계 작업자 2명 진행 중
+- 진행: P0·A 단계 완료(수업 방식 정렬 병합, 브랜치 `refactor/course-style`). B0 공용 상태 추가 완료. B 단계 작업자 3명 진행 중
 - 마지막 갱신: 2026-12-04 (Claude)
 
 ## 진행 중
 
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
-| Claude(오케스트레이터) | `plan_final.md` A 단계 통합. 브랜치 `refactor/course-style` | `docs/PROGRESS.md`, `plan_final.md`, 병합 시 `src/core/` | 2026-12-04 |
-| Claude 작업자 A-R (작업 트리 `course-render`) | 화면·진행 쪽 수업 방식 정렬 | `shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/core/Game.*`, `src/main.cpp` | 2026-12-04 |
-| Claude 작업자 A-L (작업 트리 `course-logic`) | 규칙 쪽 수업 방식 정렬 + 스테이지 데이터화 | `src/logic/`, `src/core/GameState.h`(추가만) | 2026-12-04 |
+| Claude(오케스트레이터) | `plan_final.md` B·C 단계 통합. 브랜치 `refactor/course-style` | `docs/PROGRESS.md`, `plan_final.md`, 병합 시 `src/core/` | 2026-12-04 |
+| Claude 작업자 B-1 (작업 트리 `course-logic`) | 코끼리·하마 규칙, 스테이지 2·3·훈련장 배치, 튜토리얼 상태 머신, 별·저장 계산 | `src/logic/`, `src/core/GameState.h`·`Config.h`(추가만) | 2026-12-04 |
+| Claude 작업자 B-2 (작업 트리 `course-render`) | 코끼리·하마 모델, 불길 장벽·강, 스테이지별 조명·바닥·벽, 텍스처 자산 | `src/model/`, `src/render/`, `src/fx/`, `assets/`, `tools/`, `Game.cpp`의 월드 그리기 부분 | 2026-12-04 |
+| Claude 작업자 B-3 (작업 트리 `course-ui`) | 스테이지 선택·인트로·일시정지 메뉴·결과 별점·HUD 개선·미니맵·저장 | `src/ui/`, `Game.cpp`의 입력·진행 부분, `src/main.cpp` | 2026-12-04 |
 
 ## 다음 할 일
 
@@ -69,6 +70,17 @@
 | 2026-12-04 | 수업 방식 정렬은 클래스·네임스페이스 전환까지 전부 한다. 장수현 담당 폴더(`render/`, `model/`, `ui/`)도 함께 고친다. 보고서·발표자료는 사용자가 따로 지시할 때 시작한다 | 사용자 확정 |
 
 ## 작업 로그 (최신순)
+
+### 2026-12-04 · Claude (오케스트레이터) — A 단계 병합
+- 한 일: 작업자 2명(Opus 5.5, 높음)이 각자 작업 트리에서 한 수업 방식 정렬을 `refactor/course-style`에 병합했다.
+  - A-L(`donghyeong-1/course-logic`, b2d768b): `Camera` 클래스 → 전역 `cameraPos / cameraTarget / cameraUp` + 함수(`ResetCamera`, `FollowCamera`, `ViewMatrix`, `ProjectionMatrix`, `ScreenRay` 등), 피킹 레이를 NDC → `inverse(P·V)` → w 나눗셈으로 풀어 씀, `OverlapXZ` 충돌과 `ceil(dt·120)` 서브스텝, `StageDef STAGES[]`와 `BuildStage(state, stageIndex)`, `state.stageIndex / stageLength`.
+  - A-R(`donghyeong-1/course-render`, 264a951): 셰이더 1벌(`shaders/vertex.glsl`, `fragment.glsl`, 실습26 조명 식 + 텍스처·알파·안개), `Shader / Mesh / Renderer / ParticleSystem / TextCache / Game` 클래스 → 구조체 + 전역 함수, 한 VBO를 범위로 나눠 그림, 바닥 UV를 정점에 굽기, 멀리 둔 점광원, stb_image(mipmap 유지), RGBA 글자, 실습14 뼈대의 main·콜백 4개, 부모 행렬 체인 모델, `Particle` 고정 배열, 반투명 그리기 단계(`DrawTransparentCube`, `DrawTransparentObjects`).
+  - 병합 충돌(`Game.cpp`, `Game.h`, `Config.h`)은 화면 쪽 버전을 받고 카메라·`BuildStage` 호출부를 새 이름으로 맞췄다. 월드 끝 z는 `gameState.stageLength` 기준 함수(`WorldZEnd`)로 바꿨다.
+  - B0: `GameState.h`에 `AnimalType::Elephant / Hippo`, `ObstacleType::FireWall / River`, `HurtCause::Fire / Water`, `GameMode::StageSelect / Intro`, `TutorialStep`, `TutorialState`, `SaveData`, `PLAY_STAGE_COUNT`, `TUTORIAL_STAGE` 추가. `Config.h`에 `SPRAY_RANGE`, `RIVER_*`, `INTRO_TIME` 등 추가.
+- 검증: 병합 후 Release 전체 재빌드·Debug 빌드 경고 0, `--selftest` 31개 통과(기존 27 + 서브스텝 2, 레이 일치 1, 스테이지 정의 1). 자동 플레이 화면 4장을 `docs/baseline/`과 직접 비교해 구도·모델·UI·글자가 같음을 확인했다.
+- **기준 화면과 달라진 점**: 실습26 식은 주변광에도 `lightColor`를 곱하므로 그림자 쪽이 약간 더 붉다. `AMBIENT_STRENGTH 0.33`, 조명 세기 0.96 → 0.82, 끝 색 (1, 0.55, 0.35)로 맞췄다. 조준 강조는 이제 조명 전에 `objectColor`에 섞는다.
+- **검증하지 못한 것**: 조준 강조 색, 창 크기를 바꿨을 때의 UI(뷰포트를 `FramebufferSizeCallback`에서만 설정), 효과음. 사람 손 플레이로 확인해야 한다.
+- 다음 에이전트 참고: 그리기 함수 목록은 `src/render/Renderer.h`, 수업 근거는 `docs/COURSE_MAP.md`, 범위 밖 구현 설명은 `docs/IMPLEMENTATION_NOTES.md`. `Config.h`의 `STAGE_LENGTH`는 `GameState::stageLength`의 기본값으로만 남아 있다. `Game.cpp`의 `fireSpots`는 아직 시작할 때 한 번만 계산한다(스테이지가 바뀌면 다시 계산해야 함).
 
 ### 2026-12-04 · Claude
 - 한 일: 최종 확장 계획 `plan_final.md` 작성. 강의자료 PDF 7개(전 쪽)와 실습 14~31(전 파일)을 읽어 "수업 방식 기준표"를 만들고, 현재 코드와의 차이 15건(A1~A15), 제안서 3장 기능별 수업 근거 대조표, 새 동물·장애물·스테이지 설계, UI/UX, 튜토리얼, 단계별 작업 순서와 통과 조건을 정리했다. 코드는 바꾸지 않았다.

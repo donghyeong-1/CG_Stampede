@@ -19,10 +19,3 @@ std::filesystem::path AssetPath(const char *name)
     std::cerr << "Asset file not found: " << name << '\n';
     return executableFolder / name;
 }
-
-std::string ReadTextFile(const char *name)
-{
-    std::ifstream file(AssetPath(name), std::ios::binary);
-    if (!file) { return {}; }
-    return std::string(std::istreambuf_iterator<char>(file), {});
-}

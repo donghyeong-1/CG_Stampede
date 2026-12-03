@@ -1,30 +1,23 @@
-// [장수현] 셰이더 래퍼. 실습의 filetobuf → MakeShader → make_shaderProgram 흐름을 클래스로 묶었다.
-// 컴파일·링크 로그를 항상 출력한다(제안서의 셰이더 오류 대응).
+// [장수현] 셰이더 읽기·컴파일·링크. 실습14·26의 filetobuf → MakeShader → make_vertexShaders /
+// make_fragmentShaders → make_shaderProgram 흐름 그대로이며, uniform 위치는 링크 직후 한 번 조회해 구조체에 저장한다.
 #pragma once
 #include "core/Platform.h"
-#include <string>
-#include <unordered_map>
 
-class Shader
+// shaders/vertex.glsl, shaders/fragment.glsl의 uniform 위치(실습26 LightingUniforms에 텍스처·알파·안개를 더했다).
+struct Uniforms
 {
-public:
-    bool Load(const char *vertexFile, const char *fragmentFile);
-    void Destroy();
-    void Use() const { glUseProgram(program); }
-
-    void SetInt(const char *name, int value) { glUniform1i(Location(name), value); }
-    void SetFloat(const char *name, float value) { glUniform1f(Location(name), value); }
-    void SetVec2(const char *name, const glm::vec2 &v) { glUniform2fv(Location(name), 1, glm::value_ptr(v)); }
-    void SetVec3(const char *name, const glm::vec3 &v) { glUniform3fv(Location(name), 1, glm::value_ptr(v)); }
-    void SetVec4(const char *name, const glm::vec4 &v) { glUniform4fv(Location(name), 1, glm::value_ptr(v)); }
-    // GLM은 열 우선이므로 전치하지 않는다.
-    void SetMat3(const char *name, const glm::mat3 &m) { glUniformMatrix3fv(Location(name), 1, GL_FALSE, glm::value_ptr(m)); }
-    void SetMat4(const char *name, const glm::mat4 &m) { glUniformMatrix4fv(Location(name), 1, GL_FALSE, glm::value_ptr(m)); }
-
-private:
-    GLint Location(const char *name);
-    static GLuint Compile(GLenum type, const char *fileName);
-
-    GLuint program = 0;
-    std::unordered_map<std::string, GLint> locations;
+    GLint model, view, projection;
+    GLint viewPos, lightPos, lightColor, objectColor, useLighting;
+    GLint useTexture, outTexture, alpha;
+    GLint ambientStrength, shininess;
+    GLint fogColor, fogAmount;
 };
+
+extern GLuint shaderProgramID, vertexShader, fragmentShader;
+extern Uniforms uniforms;
+
+std::string filetobuf(const char *name);              // 파일 전체를 문자열로 읽는다(없으면 빈 문자열).
+GLuint MakeShader(GLenum type, const char *fileName); // 컴파일 실패 시 로그를 std::cerr에 출력하고 0.
+void make_vertexShaders();
+void make_fragmentShaders();
+GLuint make_shaderProgram(); // 링크 후 uniform 위치를 uniforms에 채운다. 실패하면 0.

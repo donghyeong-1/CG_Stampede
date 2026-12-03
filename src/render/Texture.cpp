@@ -1,8 +1,15 @@
 #include "render/Texture.h"
 
-namespace
-{
-void SetRepeatMipmap()
+#define STB_IMAGE_IMPLEMENTATION // 이미지 로더 구현은 이 CPP 한 곳에 둔다.
+#define STBI_WINDOWS_UTF8        // 한글이 포함된 경로도 읽는다.
+#include <stb_image.h>           // 꺾쇠로 포함해 외부 헤더로 취급(우리 코드가 아니므로 경고를 끈다).
+
+GLuint floorTexture = 0;
+
+static const char *FLOOR_TEXTURE_FILE = "assets/textures/ground.bmp";
+
+// 반복(GL_REPEAT)과 mipmap 필터. 바닥은 멀리까지 이어지므로 먼 곳의 무늬가 지글거리지 않게 mipmap을 쓴다.
+static void SetRepeatMipmap()
 {
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -11,39 +18,27 @@ void SetRepeatMipmap()
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
 
-unsigned int ReadU32(const std::string &data, size_t offset)
+// 그림 파일을 읽어 texture에 올린다(실습30 LoadTexture). 실패하면 원인을 출력하고 false.
+static bool LoadTexture(GLuint texture, const char *fileName)
 {
-    unsigned int value = 0;
-    for (int i = 3; i >= 0; --i) { value = (value << 8) | static_cast<unsigned char>(data[offset + static_cast<size_t>(i)]); }
-    return value;
-}
-} // namespace
-
-GLuint LoadBmpTexture(const char *assetName)
-{
-    std::string data = ReadTextFile(assetName); // 바이너리 그대로 읽는다.
-    if (data.size() < 54 || data[0] != 'B' || data[1] != 'M') { return 0; }
-    unsigned int pixelOffset = ReadU32(data, 10);
-    int width = static_cast<int>(ReadU32(data, 18));
-    int height = static_cast<int>(ReadU32(data, 22));
-    unsigned int bitsPerPixel = ReadU32(data, 28) & 0xFFFFu;
-    unsigned int compression = ReadU32(data, 30);
-    if (width <= 0 || height <= 0 || compression != 0 || (bitsPerPixel != 24 && bitsPerPixel != 32)) { return 0; }
-    size_t rowSize = (static_cast<size_t>(width) * bitsPerPixel + 31) / 32 * 4; // 행은 4바이트 단위로 채워진다.
-    if (data.size() < pixelOffset + rowSize * static_cast<size_t>(height)) { return 0; }
-
-    // BMP는 아래 행부터, BGR 순서로 저장된다. OpenGL도 아래 행이 먼저이므로 그대로 올린다.
-    GLuint texture = 0;
-    glGenTextures(1, &texture);
+    int width = 0, height = 0;
+    std::string path = AssetPath(fileName).u8string();
+    unsigned char *pixels = stbi_load(path.c_str(), &width, &height, nullptr, STBI_rgb_alpha);
+    if (!pixels)
+    {
+        std::cerr << fileName << ": " << stbi_failure_reason() << '\n';
+        return false;
+    }
     glBindTexture(GL_TEXTURE_2D, texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, bitsPerPixel == 24 ? GL_BGR : GL_BGRA, GL_UNSIGNED_BYTE,
-                 data.data() + pixelOffset);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4); // RGBA 한 픽셀 = 4바이트라 행이 항상 4의 배수.
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     SetRepeatMipmap();
-    return texture;
+    stbi_image_free(pixels);
+    return true;
 }
 
-GLuint MakeCheckerTexture(int size, int cells, glm::vec3 colorA, glm::vec3 colorB)
+// 그림이 없을 때 쓰는 체크 무늬(cells × cells 칸).
+static void MakeCheckerTexture(GLuint texture, int size, int cells, const glm::vec3 &colorA, const glm::vec3 &colorB)
 {
     std::vector<unsigned char> pixels(static_cast<size_t>(size) * size * 3);
     for (int y = 0; y < size; ++y)
@@ -58,11 +53,19 @@ GLuint MakeCheckerTexture(int size, int cells, glm::vec3 colorA, glm::vec3 color
             pixels[i + 2] = static_cast<unsigned char>(c.b * 255);
         }
     }
-    GLuint texture = 0;
-    glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, size, size, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
     SetRepeatMipmap();
-    return texture;
+}
+
+void InitTexture()
+{
+    stbi_set_flip_vertically_on_load(1); // 이미지 첫 행은 위쪽, UV의 v=0은 아래쪽.
+    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &floorTexture);
+    if (!LoadTexture(floorTexture, FLOOR_TEXTURE_FILE))
+    {
+        MakeCheckerTexture(floorTexture, 256, 8, {0.85f, 0.7f, 0.5f}, {0.7f, 0.55f, 0.38f});
+    }
 }
