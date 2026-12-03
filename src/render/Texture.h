@@ -9,5 +9,16 @@ constexpr int FLOOR_TEXTURE_COUNT = 3;
 extern GLuint floorTextures[FLOOR_TEXTURE_COUNT];
 extern GLuint waterTexture;
 
+// UI 그림(tools/make_ui_textures.py가 만든 assets/textures/ui/*.png, 알파 포함). 순서는 UI_IMAGE_FILES와 같다.
+enum class UiImage
+{
+    PlankLight, PlankDark, BoardLight, BoardDark, Paper, Rope, Chain,
+    Star, StarEmpty, Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
+    IconCrack, IconRock, IconFire, IconRiver, Arrow, Count
+};
+constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
+extern GLuint uiTextures[UI_IMAGE_COUNT];
+inline GLuint UiTexture(UiImage image) { return uiTextures[static_cast<int>(image)]; }
+
 // 바닥·물 텍스처를 만든다(GL_REPEAT, mipmap). 그림을 읽지 못해도 체크 무늬로 대신하므로 항상 텍스처가 생긴다.
 void InitTexture();

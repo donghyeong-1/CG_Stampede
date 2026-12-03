@@ -4,9 +4,48 @@
 static constexpr size_t MAX_TEXT_ENTRIES = 300; // 초 단위 숫자처럼 계속 바뀌는 문자열이 쌓이지 않게 한다.
 static std::unordered_map<std::string, TextTexture> textTextures; // 키: "크기:문자열".
 
+static const wchar_t *GAME_FONT = L"Jua";              // 배민 주아(assets/fonts/Jua-Regular.ttf, OFL 1.1).
+static const wchar_t *FALLBACK_FONT = L"Malgun Gothic"; // 주아에 없는 글자가 섞인 문자열만 이것으로 그린다.
+static bool fontLoaded = false;
+
+// 글꼴 파일을 이 프로그램 안에서만 쓰도록 올린다(FR_PRIVATE: 시스템에 설치하지 않고, 프로그램이 끝나면 사라진다).
+static void LoadGameFont()
+{
+    if (fontLoaded) { return; }
+    fontLoaded = true;
+    std::wstring path = AssetPath("assets/fonts/Jua-Regular.ttf").wstring();
+    if (AddFontResourceExW(path.c_str(), FR_PRIVATE, nullptr) == 0)
+    {
+        std::cerr << "font: assets/fonts/Jua-Regular.ttf을 올리지 못해 맑은 고딕으로 그린다\n";
+    }
+}
+
+static HFONT MakeFont(int pixelHeight, const wchar_t *face)
+{
+    // 주아는 굵기가 하나뿐이라 FW_NORMAL로 쓴다(FW_BOLD면 GDI가 가짜로 굵게 만들어 뭉개진다).
+    return CreateFontW(-pixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+}
+
+// 지금 고른 글꼴에 문자열의 글자가 모두 있는가. 없는 글자는 GetGlyphIndicesW가 0xFFFF로 표시한다.
+static bool FontHasAllGlyphs(HDC dc, const std::wstring &wide)
+{
+    std::vector<WORD> indices(wide.size());
+    if (GetGlyphIndicesW(dc, wide.c_str(), static_cast<int>(wide.size()), indices.data(), GGI_MARK_NONEXISTING_GLYPHS) == GDI_ERROR)
+    {
+        return false;
+    }
+    for (WORD index : indices)
+    {
+        if (index == 0xFFFF) { return false; }
+    }
+    return true;
+}
+
 // 문자열을 GDI로 그려 텍스처 하나로 만든다.
 static TextTexture Rasterize(const std::string &utf8, int pixelHeight)
 {
+    LoadGameFont();
     TextTexture result;
     int wideLength = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), nullptr, 0);
     if (wideLength <= 0) { return result; }
@@ -15,9 +54,17 @@ static TextTexture Rasterize(const std::string &utf8, int pixelHeight)
 
     HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) { return result; }
-    HFONT font = CreateFontW(-pixelHeight, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Malgun Gothic");
+    HFONT font = MakeFont(pixelHeight, GAME_FONT);
     HGDIOBJ oldFont = SelectObject(dc, font);
+    if (!FontHasAllGlyphs(dc, wide))
+    {
+        // 주아에 없는 글자가 있으면 이 문자열만 맑은 고딕으로 그리고 한 번 알린다(문구를 고치라는 신호).
+        std::cerr << "font: Jua has no glyph for some character in \"" << utf8 << "\" (drawn with Malgun Gothic)\n";
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+        font = MakeFont(pixelHeight, FALLBACK_FONT);
+        SelectObject(dc, font);
+    }
     SIZE size{};
     GetTextExtentPoint32W(dc, wide.c_str(), wideLength, &size);
     int width = std::max(static_cast<int>(size.cx) + 2, 1);

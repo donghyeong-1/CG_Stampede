@@ -1,0 +1,367 @@
+"""UI 그림(나무판·종이·밧줄·작은 그림)을 만든다. 실행: python tools/make_ui_textures.py
+
+만드는 파일(assets/textures/ui/, 모두 알파가 있는 32비트 PNG — stb_image가 읽는다):
+ - plank_light.png, plank_dark.png   버튼·꼬리표용 널빤지 한 장(512×128). 결·옹이·모서리 깎임.
+ - board_light.png, board_dark.png   간판·패널용 널빤지 여러 장을 이은 판(512×320). 이음매 틈.
+ - paper.png                         튜토리얼 안내 종이(512×320). 찢긴 가장자리, 얼룩.
+ - rope.png                          꼰 밧줄(512×32). 가로로 늘여 쓰고, 세로는 90° 돌려 쓴다.
+ - chain.png                         잠긴 판에 두르는 사슬(512×48).
+ - star.png, star_empty.png          결과 별(찍힌 별 / 빈 자리), heart.png, heart_empty.png 체력
+ - paw.png                           선택 표시 발자국, nail.png 못 머리
+ - flag.png, hourglass.png           결과 별 기준(탈출, 시간). 체력 기준은 heart.png
+ - key.png                           키 그림 바탕(글자는 게임이 위에 쓴다)
+ - monkey.png                        진행 길 위 원숭이 표시
+ - icon_crack.png, icon_rock.png, icon_fire.png, icon_river.png   장애물 그림
+ - arrow.png                         손으로 칠한 오른쪽 화살표
+
+모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
+색은 게임 월드에서 가져온다: 나무 갈색, 크림색, 짙은 갈색 먹, 불씨 주황, 바랜 잎 초록, 그을린 빨강.
+"""
+import math
+import os
+import random
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "textures", "ui")
+
+INK = (62, 36, 20)        # 짙은 갈색 먹
+CREAM = (244, 229, 196)   # 크림색
+EMBER = (236, 132, 40)    # 불씨 주황
+EMBER_LIGHT = (250, 190, 80)
+LEAF = (132, 166, 78)     # 바랜 잎 초록
+SCORCH = (176, 58, 36)    # 그을린 빨강
+
+
+def noise_1d(n, scale, rng):
+    """부드러운 1차원 잡음(선형 보간한 난수 격자)."""
+    points = rng.random(int(n / scale) + 3)
+    x = np.arange(n) / scale
+    i = x.astype(int)
+    f = x - i
+    f = f * f * (3 - 2 * f)
+    return points[i] * (1 - f) + points[i + 1] * f
+
+
+def wood(width, height, base, rng, ring_scale=1.0):
+    """나무결: 가로로 흐르는 결 줄무늬 + 결이 휘는 정도를 잡음으로 흔든다."""
+    y = np.arange(height)[:, None].astype(float)
+    x = np.arange(width)[None, :].astype(float)
+    wobble = noise_1d(width, 70, rng)[None, :] * 9 + noise_1d(width, 23, rng)[None, :] * 3
+    rings = np.sin((y + wobble) * 0.55 * ring_scale + np.sin(x / 90 + y / 30) * 1.2)
+    fine = rng.random((height, width)) * 0.08
+    streak = noise_1d(height, 6, rng)[:, None] * 0.18
+    shade = 0.86 + 0.08 * rings + streak - fine
+    img = np.zeros((height, width, 4), dtype=float)
+    for c in range(3):
+        img[:, :, c] = base[c] * shade
+    img[:, :, 3] = 255
+    return img
+
+
+def add_knot(img, cx, cy, rx, ry, rng):
+    """옹이: 짙은 타원 둘레에 동심 결."""
+    h, w = img.shape[:2]
+    y, x = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2)
+    ring = (np.sin(d * 9.0) * 0.5 + 0.5) * np.clip(1.6 - d, 0, 1) * 0.18
+    core = np.clip(1.0 - d * 1.6, 0, 1) * 0.45
+    for c in range(3):
+        img[:, :, c] *= 1.0 - ring - core
+
+
+def bevel(img, top=3, bottom=6, side=4):
+    """판의 위쪽 모서리는 밝게, 아래·옆 모서리는 어둡게(두께가 보이게)."""
+    h, w = img.shape[:2]
+    for i in range(top):
+        img[i, :, :3] *= 1.18 - i * 0.04
+    for i in range(bottom):
+        img[h - 1 - i, :, :3] *= 0.55 + i * 0.07
+    for i in range(side):
+        img[:, i, :3] *= 0.7 + i * 0.07
+        img[:, w - 1 - i, :3] *= 0.7 + i * 0.07
+
+
+def rough_alpha(img, rng, corner=10, jag=3):
+    """모서리를 비스듬히 깎고 끝을 조금 들쭉날쭉하게 해 손으로 자른 판처럼 만든다."""
+    h, w = img.shape[:2]
+    left = noise_1d(h, 9, rng) * jag
+    right = noise_1d(h, 9, rng) * jag
+    for yy in range(h):
+        cut = max(0, corner - yy, corner - (h - 1 - yy))
+        a = int(left[yy] + cut)
+        b = int(right[yy] + cut)
+        img[yy, :a, 3] = 0
+        if b > 0:
+            img[yy, w - b:, 3] = 0
+
+
+def save(img, name):
+    arr = np.clip(img, 0, 255).astype(np.uint8)
+    Image.fromarray(arr, "RGBA").save(os.path.join(OUT_DIR, name))
+
+
+def plank(name, base, seed):
+    rng = np.random.default_rng(seed)
+    img = wood(512, 128, base, rng)
+    add_knot(img, 120 + rng.random() * 60, 70 + rng.random() * 20, 18, 9, rng)
+    add_knot(img, 380 + rng.random() * 60, 40 + rng.random() * 30, 12, 6, rng)
+    bevel(img, top=4, bottom=8, side=5)
+    rough_alpha(img, rng, corner=9, jag=4)
+    save(img, name)
+
+
+def board(name, base, seed):
+    rng = np.random.default_rng(seed)
+    h, w, rows = 320, 512, 4
+    img = np.zeros((h, w, 4))
+    row_h = h // rows
+    for r in range(rows):
+        tint = 0.9 + rng.random() * 0.2
+        part = wood(w, row_h, [c * tint for c in base], rng, ring_scale=0.9 + rng.random() * 0.3)
+        if rng.random() < 0.8:
+            add_knot(part, 60 + rng.random() * 390, row_h * (0.3 + rng.random() * 0.4), 14, 7, rng)
+        bevel(part, top=3, bottom=5, side=0)
+        img[r * row_h:(r + 1) * row_h] = part
+    bevel(img, top=0, bottom=4, side=6)
+    rough_alpha(img, rng, corner=12, jag=5)
+    save(img, name)
+
+
+def paper(name, seed):
+    rng = np.random.default_rng(seed)
+    h, w = 320, 512
+    y, x = np.mgrid[0:h, 0:w]
+    fibers = rng.random((h, w)) * 0.06 + noise_1d(w, 40, rng)[None, :] * 0.05 + noise_1d(h, 30, rng)[:, None] * 0.05
+    edge = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y)).astype(float)
+    darken = np.clip(1 - edge / 40, 0, 1) * 0.16
+    img = np.zeros((h, w, 4))
+    for c in range(3):
+        img[:, :, c] = CREAM[c] * (0.97 - fibers - darken)
+    # 그을린 얼룩 두어 개.
+    for _ in range(3):
+        cx, cy, r = rng.random() * w, rng.random() * h, 20 + rng.random() * 40
+        d = np.sqrt((x - cx) ** 2 + (y - cy) ** 2) / r
+        stain = np.clip(1 - d, 0, 1) ** 2 * 0.12
+        img[:, :, 0] *= 1 - stain
+        img[:, :, 1] *= 1 - stain * 1.4
+        img[:, :, 2] *= 1 - stain * 2.0
+    img[:, :, 3] = 255
+    # 찢긴 가장자리: 둘레를 따라 들쭉날쭉하게 알파를 깎는다.
+    top = noise_1d(w, 7, rng) * 7 + rng.random(w) * 2
+    bottom = noise_1d(w, 7, rng) * 7 + rng.random(w) * 2
+    left = noise_1d(h, 7, rng) * 7 + rng.random(h) * 2
+    right = noise_1d(h, 7, rng) * 7 + rng.random(h) * 2
+    mask = (y >= top[None, :].repeat(h, 0)) & (y <= h - 1 - bottom[None, :].repeat(h, 0)) & \
+           (x >= left[:, None].repeat(w, 1)) & (x <= w - 1 - right[:, None].repeat(w, 1))
+    img[:, :, 3] = np.where(mask, 255, 0)
+    save(img, name)
+
+
+def rope(name, seed):
+    """꼰 밧줄: 비스듬한 가닥 줄무늬, 위아래는 둥글게 어둡다."""
+    rng = np.random.default_rng(seed)
+    h, w = 32, 512
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    t = (y - h / 2) / (h / 2 - 3)
+    inside = np.abs(t) <= 1
+    strand = np.sin((x + y * 1.3) * 0.42) * 0.5 + 0.5
+    round_shade = np.sqrt(np.clip(1 - t * t, 0, 1))
+    base = np.array([176, 140, 92], float)
+    img = np.zeros((h, w, 4))
+    shade = (0.55 + 0.35 * strand) * (0.55 + 0.45 * round_shade) * (0.95 + rng.random((h, w)) * 0.08)
+    for c in range(3):
+        img[:, :, c] = base[c] * shade
+    img[:, :, 3] = np.where(inside, 255, 0)
+    save(img, name)
+
+
+def chain(name):
+    w, h, s = 512, 48, 4
+    im = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    link = 44 * s
+    for i in range(-1, w * s // link + 2):
+        x0 = i * link
+        if i % 2 == 0:
+            d.rounded_rectangle([x0, 8 * s, x0 + link + 14 * s, 40 * s], radius=14 * s, outline=(70, 66, 62, 255), width=7 * s)
+            d.rounded_rectangle([x0 + 2 * s, 10 * s, x0 + link + 12 * s, 38 * s], radius=12 * s, outline=(128, 120, 110, 255), width=3 * s)
+        else:
+            d.rounded_rectangle([x0, 19 * s, x0 + link + 14 * s, 29 * s], radius=5 * s, fill=(88, 82, 76, 255))
+            d.line([x0 + 6 * s, 22 * s, x0 + link + 8 * s, 22 * s], fill=(140, 130, 118, 255), width=2 * s)
+    im.resize((w, h), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
+def icon(name, draw_fn, size=128):
+    s = 4
+    im = Image.new("RGBA", (size * s, size * s), (0, 0, 0, 0))
+    draw_fn(ImageDraw.Draw(im), size * s, im)
+    im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
+def wobbly_polygon(points, rng, amount):
+    return [(px + (rng.random() - 0.5) * amount, py + (rng.random() - 0.5) * amount) for px, py in points]
+
+
+def star_points(n, cx, cy, r_out, r_in, rot=-90):
+    pts = []
+    for i in range(n * 2):
+        r = r_out if i % 2 == 0 else r_in
+        a = math.radians(rot + i * 180 / n)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def draw_star(filled):
+    def fn(d, S, im):
+        rng = random.Random(7 if filled else 8)
+        pts = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.46, S * 0.2), rng, S * 0.03)
+        if filled:
+            d.polygon(pts, fill=INK + (255,))
+            inner = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.38, S * 0.16), rng, S * 0.02)
+            d.polygon(inner, fill=EMBER_LIGHT + (255,))
+            hi = star_points(5, S * 0.47, S * 0.48, S * 0.18, S * 0.08)
+            d.polygon(hi, fill=(255, 224, 140, 255))
+        else:
+            d.polygon(pts, fill=INK + (110,))
+            inner = star_points(5, S / 2, S * 0.53, S * 0.36, S * 0.15)
+            d.polygon(inner, fill=(110, 80, 52, 150))
+    return fn
+
+
+def heart_points(S, scale=1.0):
+    pts = []
+    for i in range(80):
+        t = i / 80 * 2 * math.pi
+        x = 16 * math.sin(t) ** 3
+        y = -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))
+        pts.append((S / 2 + x * S * 0.028 * scale, S * 0.52 + y * S * 0.028 * scale))
+    return pts
+
+
+def draw_heart(filled):
+    def fn(d, S, im):
+        d.polygon(heart_points(S, 1.0), fill=INK + (255 if filled else 120,))
+        if filled:
+            d.polygon(heart_points(S, 0.8), fill=SCORCH + (255,))
+            d.ellipse([S * 0.3, S * 0.3, S * 0.42, S * 0.42], fill=(236, 140, 110, 255))
+        else:
+            d.polygon(heart_points(S, 0.75), fill=(120, 90, 66, 160))
+    return fn
+
+
+def draw_paw(d, S, im):
+    c = INK + (255,)
+    d.ellipse([S * 0.28, S * 0.45, S * 0.72, S * 0.86], fill=c)
+    for cx, cy in [(0.22, 0.38), (0.4, 0.2), (0.6, 0.2), (0.78, 0.38)]:
+        d.ellipse([S * (cx - 0.09), S * (cy - 0.11), S * (cx + 0.09), S * (cy + 0.11)], fill=c)
+
+
+def draw_nail(d, S, im):
+    d.ellipse([S * 0.18, S * 0.18, S * 0.82, S * 0.82], fill=(58, 52, 48, 255))
+    d.ellipse([S * 0.26, S * 0.24, S * 0.74, S * 0.72], fill=(120, 112, 104, 255))
+    d.ellipse([S * 0.32, S * 0.3, S * 0.5, S * 0.46], fill=(196, 188, 176, 255))
+
+
+def draw_flag(d, S, im):
+    d.rectangle([S * 0.22, S * 0.1, S * 0.3, S * 0.92], fill=INK + (255,))
+    d.polygon([(S * 0.3, S * 0.12), (S * 0.84, S * 0.24), (S * 0.66, S * 0.36), (S * 0.86, S * 0.5), (S * 0.3, S * 0.52)],
+              fill=LEAF + (255,), outline=INK + (255,))
+    d.line([(S * 0.3, S * 0.12), (S * 0.84, S * 0.24), (S * 0.66, S * 0.36), (S * 0.86, S * 0.5), (S * 0.3, S * 0.52)],
+           fill=INK + (255,), width=int(S * 0.04))
+
+
+def draw_hourglass(d, S, im):
+    c = INK + (255,)
+    d.rectangle([S * 0.2, S * 0.1, S * 0.8, S * 0.18], fill=c)
+    d.rectangle([S * 0.2, S * 0.82, S * 0.8, S * 0.9], fill=c)
+    d.polygon([(S * 0.28, S * 0.18), (S * 0.72, S * 0.18), (S * 0.54, S * 0.5), (S * 0.72, S * 0.82), (S * 0.28, S * 0.82),
+               (S * 0.46, S * 0.5)], fill=(230, 214, 178, 255), outline=c, width=int(S * 0.04))
+    d.polygon([(S * 0.36, S * 0.26), (S * 0.64, S * 0.26), (S * 0.5, S * 0.46)], fill=EMBER + (255,))
+    d.polygon([(S * 0.36, S * 0.8), (S * 0.64, S * 0.8), (S * 0.5, S * 0.66)], fill=EMBER + (255,))
+
+
+def draw_key(d, S, im):
+    d.rounded_rectangle([S * 0.06, S * 0.12, S * 0.94, S * 0.96], radius=S * 0.16, fill=(120, 88, 58, 255))
+    d.rounded_rectangle([S * 0.06, S * 0.04, S * 0.94, S * 0.86], radius=S * 0.16, fill=INK + (255,))
+    d.rounded_rectangle([S * 0.11, S * 0.08, S * 0.89, S * 0.8], radius=S * 0.13, fill=CREAM + (255,))
+
+
+def draw_monkey(d, S, im):
+    d.ellipse([S * 0.04, S * 0.3, S * 0.3, S * 0.56], fill=(132, 84, 46, 255))
+    d.ellipse([S * 0.7, S * 0.3, S * 0.96, S * 0.56], fill=(132, 84, 46, 255))
+    d.ellipse([S * 0.14, S * 0.12, S * 0.86, S * 0.9], fill=(132, 84, 46, 255))
+    d.ellipse([S * 0.26, S * 0.38, S * 0.74, S * 0.86], fill=(232, 196, 150, 255))
+    d.ellipse([S * 0.33, S * 0.42, S * 0.43, S * 0.54], fill=INK + (255,))
+    d.ellipse([S * 0.57, S * 0.42, S * 0.67, S * 0.54], fill=INK + (255,))
+    d.arc([S * 0.38, S * 0.56, S * 0.62, S * 0.76], 20, 160, fill=INK + (255,), width=int(S * 0.04))
+
+
+def draw_crack(d, S, im):
+    d.rounded_rectangle([S * 0.04, S * 0.3, S * 0.96, S * 0.74], radius=S * 0.06, fill=(186, 140, 92, 255))
+    pts = [(S * 0.12, S * 0.52), (S * 0.3, S * 0.4), (S * 0.42, S * 0.6), (S * 0.58, S * 0.38), (S * 0.72, S * 0.6), (S * 0.9, S * 0.46)]
+    d.line(pts, fill=INK + (255,), width=int(S * 0.12), joint="curve")
+    d.line(pts, fill=EMBER + (255,), width=int(S * 0.04), joint="curve")
+
+
+def draw_rock(d, S, im):
+    d.polygon([(S * 0.1, S * 0.86), (S * 0.16, S * 0.48), (S * 0.34, S * 0.26), (S * 0.6, S * 0.2), (S * 0.82, S * 0.4),
+               (S * 0.92, S * 0.86)], fill=(126, 116, 108, 255), outline=INK + (255,), width=int(S * 0.05))
+    d.line([(S * 0.36, S * 0.44), (S * 0.5, S * 0.6), (S * 0.46, S * 0.8)], fill=INK + (255,), width=int(S * 0.04))
+    d.polygon([(S * 0.36, S * 0.3), (S * 0.6, S * 0.25), (S * 0.5, S * 0.38)], fill=(178, 168, 156, 255))
+
+
+def draw_fire(d, S, im):
+    outer = [(S * 0.5, S * 0.04), (S * 0.66, S * 0.3), (S * 0.8, S * 0.22), (S * 0.86, S * 0.56), (S * 0.74, S * 0.88),
+             (S * 0.26, S * 0.88), (S * 0.14, S * 0.58), (S * 0.24, S * 0.32), (S * 0.36, S * 0.42)]
+    d.polygon(outer, fill=SCORCH + (255,), outline=INK + (255,), width=int(S * 0.04))
+    inner = [(S * 0.5, S * 0.3), (S * 0.62, S * 0.52), (S * 0.66, S * 0.84), (S * 0.34, S * 0.84), (S * 0.38, S * 0.54)]
+    d.polygon(inner, fill=EMBER + (255,))
+    d.polygon([(S * 0.5, S * 0.56), (S * 0.58, S * 0.84), (S * 0.42, S * 0.84)], fill=EMBER_LIGHT + (255,))
+
+
+def draw_river(d, S, im):
+    d.rounded_rectangle([S * 0.04, S * 0.22, S * 0.96, S * 0.82], radius=S * 0.1, fill=(70, 120, 150, 255),
+                        outline=INK + (255,), width=int(S * 0.04))
+    for k, yy in enumerate([0.38, 0.52, 0.66]):
+        pts = [(S * (0.12 + i * 0.04), S * (yy + 0.04 * math.sin(i * 1.3 + k))) for i in range(20)]
+        d.line(pts, fill=(196, 222, 232, 255), width=int(S * 0.035))
+
+
+def draw_arrow(d, S, im):
+    rng = random.Random(3)
+    pts = wobbly_polygon([(S * 0.08, S * 0.42), (S * 0.56, S * 0.4), (S * 0.54, S * 0.2), (S * 0.92, S * 0.5),
+                          (S * 0.54, S * 0.8), (S * 0.56, S * 0.6), (S * 0.08, S * 0.58)], rng, S * 0.03)
+    d.polygon(pts, fill=INK + (255,))
+
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    plank("plank_light.png", (234, 192, 138), 11)
+    plank("plank_dark.png", (128, 84, 50), 12)
+    board("board_light.png", (232, 190, 136), 21)
+    board("board_dark.png", (118, 78, 46), 22)
+    paper("paper.png", 31)
+    rope("rope.png", 41)
+    chain("chain.png")
+    icon("star.png", draw_star(True))
+    icon("star_empty.png", draw_star(False))
+    icon("heart.png", draw_heart(True))
+    icon("heart_empty.png", draw_heart(False))
+    icon("paw.png", draw_paw)
+    icon("nail.png", draw_nail, 64)
+    icon("flag.png", draw_flag)
+    icon("hourglass.png", draw_hourglass)
+    icon("key.png", draw_key)
+    icon("monkey.png", draw_monkey)
+    icon("icon_crack.png", draw_crack)
+    icon("icon_rock.png", draw_rock)
+    icon("icon_fire.png", draw_fire)
+    icon("icon_river.png", draw_river)
+    icon("arrow.png", draw_arrow)
+    print("saved to", OUT_DIR)
+
+
+if __name__ == "__main__":
+    main()

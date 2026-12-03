@@ -743,6 +743,7 @@ void DrawScene()
 
     // 5) UI: 직교 투영, 깊이 검사 끔, 블렌딩.
     BeginUi(gameState.framebufferWidth, gameState.framebufferHeight);
+    SetUiTime(elapsed); // 판이 튀어나오는 이징·흔들림·별 찍기에 쓰는 시간.
     switch (gameState.mode)
     {
     case GameMode::Title:
@@ -751,8 +752,11 @@ void DrawScene()
     case GameMode::StageSelect: DrawStageSelect(gameState); break;
     case GameMode::Intro: DrawIntro(gameState); break;
     case GameMode::Playing:
-        DrawWorldGuideLabels(gameState);
-        DrawPlayingHud(gameState);
+        if (!gameState.paused) // 일시정지 중에는 HUD를 숨겨 메뉴 판과 겹치지 않게 한다.
+        {
+            DrawWorldGuideLabels(gameState);
+            DrawPlayingHud(gameState);
+        }
         if (minimapOn) { DrawMinimapFrame(gameState); }
         if (gameState.paused) { DrawPauseMenu(gameState); } // 일시정지 메뉴가 안내 패널을 덮어 글자가 겹치지 않게 패널은 숨긴다.
         else { DrawTutorialPanel(gameState); }
