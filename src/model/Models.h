@@ -55,6 +55,9 @@ struct WallShape
 constexpr float WALL_BLOCK_LENGTH = 5.0f;
 int CanyonWallBlockCount();                              // 스테이지 전체 덩어리 수(한쪽).
 WallShape CanyonWallBlockShape(int index, int sideIndex); // sideIndex 0 = -X(건너편), 1 = +X(카메라 쪽).
+// 검증(--proptest)용: 스테이지 전체의 절벽 덩어리(rocks)와 나무(trees) 상자를 그리지 않고 모델 행렬(단위 육면체 기준)로
+// 돌려준다. OpenGL을 부르지 않는다. 마지막 CanyonFireSpots 호출의 인자 기준.
+void CanyonWallBoxes(std::vector<glm::mat4> &rocks, std::vector<glm::mat4> &trees);
 
 // 구간의 강약(plan_visual.md 3.5): z 구간마다 벽 나무의 불을 남길 비율(keep, 0~1)을 정한다. 앞의 구간이 먼저 맞는다.
 // 어느 구간에도 들지 않으면 defaultKeep. Props.cpp의 BuildProps가 스테이지마다 채운다(장애물 직전 촘촘, 직후 드묾).

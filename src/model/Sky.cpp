@@ -253,9 +253,14 @@ void TitleCamera(const GameState &state, const glm::vec3 &focus, glm::vec3 &eye,
     float azimuth = glm::mix(stage.sunAzimuthStart, stage.sunAzimuthEnd, t);
     float elevation = glm::mix(stage.sunElevationStart, stage.sunElevationEnd, t);
     // 해가 화면 위쪽 오른편에 오도록 방위는 12° 덜 돌리고(길이 화면에 남게 ±40° 안), 고도는 해보다 17° 낮춰 본다.
-    // 세로 시야가 45°이므로 화면 아래쪽에 지평선과 협곡이 남는다.
+    // 세로 시야가 45°라 해가 높으면(40°) 카메라도 22°쯤 올려다봐야 해가 화면 안에 든다. 그래서 눈을 땅에서 0.4m로
+    // 낮춰 플레이어가 탄 동물 5.5m 뒤에 둔다: 올려다봐도 가까운 동물의 등과 머리, 양옆 협곡이 화면 아래 3분의 1에 남는다.
+    // 해·달은 오른쪽 위, 나무 간판과 메뉴 판은 왼쪽에 와서 서로 가리지 않는다.
     float yaw = std::clamp(azimuth - 12.0f, -40.0f, 40.0f);
-    float pitch = std::clamp(elevation - 17.0f, 3.0f, 22.0f);
-    eye = focus + glm::vec3(1.5f, 3.0f, -7.0f);
+    float pitch = std::clamp(elevation - 17.0f, 3.0f, 24.0f);
+    // 해가 지평선 가까이 낮으면(새벽 2°) 낮은 눈에서는 절벽·동물에 가리므로, 해가 낮을수록 눈을 올린다(최대 3m).
+    float eyeHeight = std::clamp(3.0f - elevation * 0.1f, 0.4f, 3.0f);
+    // 눈은 길 가운데보다 카메라 쪽(+X)으로 2.5m: 건너편 절벽 위 구조물이 해 방향(길 끝)과 덜 겹친다.
+    eye = glm::vec3(2.5f, eyeHeight, focus.z - 5.5f); // 눈높이는 땅 기준(추적점 높이와 무관).
     target = eye + SkyDirection(yaw, pitch) * 10.0f;
 }

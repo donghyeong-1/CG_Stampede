@@ -10,7 +10,7 @@ constexpr float PROP_LANE_HALF_WIDTH = 3.2f;        // 이 안쪽(길)에는 장
 constexpr float PROP_OVERHEAD_MIN_HEIGHT = 11.0f;   // 길 위를 가로지르는 구조물의 가장 낮은 높이(카메라 눈높이 약 9.3m 위).
 constexpr float PROP_CAMERA_SIDE_MAX_HEIGHT = 7.0f; // 카메라 쪽(+X) 절벽 위 구조물의 최대 높이.
 // 카메라는 추적점 x + 4m에 있고 플레이어는 |x| < 4m 안에 있으므로 카메라의 x는 8m를 넘지 않는다. 이보다 바깥(+X)은
-// 카메라와 플레이어 사이에 끼지 않아 높이 제한을 두지 않는다(바위 아치·쓰러진 나무의 +X 쪽 받침만 여기 선다).
+// 카메라와 플레이어 사이에 끼지 않아 높이 제한을 두지 않는다(지금은 여기 서는 구조물이 없다).
 constexpr float PROP_CAMERA_SIDE_FAR_X = 12.0f;
 constexpr float PROP_OBSTACLE_CLEARANCE = 2.0f; // 장애물 앞뒤 이 거리 안의 길가(|x| < CANYON_HALF_WIDTH)에는 놓지 않는다.
 
@@ -19,7 +19,7 @@ constexpr float PROP_OBSTACLE_CLEARANCE = 2.0f; // 장애물 앞뒤 이 거리 �
 void BuildProps(const GameState &state);
 
 // 불투명 월드 그리기(DrawWorld) 중에 한 번 부른다. time은 실행 후 지난 시간(초)으로 깃발·풀의 흔들림에 쓴다.
-// 추적점(플레이어) 뒤 12m ~ 앞 50m(작은 구조물), 앞 90m(아치·원경 같은 큰 구조물)만 그린다.
+// 추적점(플레이어) 뒤 12m ~ 앞 50m(작은 구조물), 앞 90m(랜드마크·원경 같은 큰 구조물)만 그린다.
 void DrawProps(const GameState &state, float time);
 
 // 불이 붙은 구조물(타는 덤불 등)의 위치를 spots에 더한다. BuildProps 뒤에 부른다.

@@ -201,17 +201,24 @@ glm::vec3 ElephantTrunkTip(const Animal &animal, glm::vec3 &direction)
 
 static void DrawElephant(const Animal &animal, float legPhase, float highlight)
 {
-    const glm::vec3 skin = Highlight({0.55f, 0.55f, 0.58f}, highlight), dark = Highlight({0.43f, 0.43f, 0.47f}, highlight);
+    // 밤의 잿빛 바닥과 갈리도록 위에서 아래로 명암을 둔다: 등·정수리는 밝게, 옆은 그대로, 배·다리·코는 한 단계 짙게.
+    // 몸통은 같은 크기를 세 띠(등 0.3 + 옆 0.6 + 배 0.2)로 나눠 그린다(겉 치수는 그대로).
+    const glm::vec3 skin = Highlight({0.55f, 0.55f, 0.58f}, highlight), dark = Highlight({0.28f, 0.27f, 0.30f}, highlight);
+    const glm::vec3 top = Highlight({0.70f, 0.69f, 0.70f}, highlight), belly = Highlight({0.40f, 0.39f, 0.42f}, highlight);
     const glm::vec3 inner = Highlight({0.62f, 0.5f, 0.52f}, highlight), ivory = Highlight({0.95f, 0.93f, 0.85f}, highlight);
     const glm::vec3 eye(0.08f, 0.07f, 0.07f);
     const glm::mat4 body = AnimalModel(animal, false);
 
-    DrawCube(body, {0, ELEPHANT_BODY_Y, 0}, {ELEPHANT_BODY_W, ELEPHANT_BODY_H, ELEPHANT_BODY_D}, skin);
+    const float backBand = 0.3f, bellyBand = 0.2f, sideBand = ELEPHANT_BODY_H - backBand - bellyBand;
+    const float bodyBottom = ELEPHANT_BODY_Y - ELEPHANT_BODY_H * 0.5f;
+    DrawCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {ELEPHANT_BODY_W, bellyBand, ELEPHANT_BODY_D}, belly);
+    DrawCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {ELEPHANT_BODY_W, sideBand, ELEPHANT_BODY_D}, skin);
+    DrawCube(body, {0, ELEPHANT_BODY_Y + ELEPHANT_BODY_H * 0.5f - backBand * 0.5f, 0}, {ELEPHANT_BODY_W, backBand, ELEPHANT_BODY_D}, top);
     DrawCube(body, {0, ELEPHANT_BODY_Y + 0.1f, -1.18f}, {1.2f, 0.85f, 0.08f}, dark); // 엉덩이(뒷면을 둥글게 보이게).
 
     const glm::mat4 head = ElephantHeadModel(animal);
     DrawCube(head, {0, 0, 0.3f}, {0.95f, 0.9f, 0.75f}, skin);
-    DrawCube(head, {0, 0.42f, 0.25f}, {0.75f, 0.12f, 0.6f}, skin); // 둥근 정수리.
+    DrawCube(head, {0, 0.42f, 0.25f}, {0.75f, 0.12f, 0.6f}, top); // 둥근 정수리(밝게).
     for (float side : {-1.0f, 1.0f})
     {
         DrawCube(head, {side * 0.48f, 0.15f, 0.52f}, {0.04f, 0.09f, 0.09f}, eye); // 눈.
@@ -222,7 +229,9 @@ static void DrawElephant(const Animal &animal, float legPhase, float highlight)
     }
     for (int k = 0; k < 3; ++k) // 코 3마디: 마디마다 부모가 바뀐다(머리 → 1마디 → 2마디).
     {
-        DrawCube(TrunkModel(animal, k), {0, -TRUNK_LENGTH[k] * 0.5f, 0}, {TRUNK_THICKNESS[k], TRUNK_LENGTH[k], TRUNK_THICKNESS[k]}, skin);
+        // 코는 끝으로 갈수록 짙게(머리 아래 그늘 → 바닥과 갈린다).
+        glm::vec3 trunkColor = glm::mix(skin, dark, 0.35f + 0.3f * static_cast<float>(k));
+        DrawCube(TrunkModel(animal, k), {0, -TRUNK_LENGTH[k] * 0.5f, 0}, {TRUNK_THICKNESS[k], TRUNK_LENGTH[k], TRUNK_THICKNESS[k]}, trunkColor);
     }
 
     // 꼬리: 엉덩이에서 아래로 늘어져 달릴 때 흔들린다.
@@ -448,7 +457,7 @@ void DrawExitMarker(float z, float halfWidth)
                                    {centerX - width * 0.5f, centerY - height * 0.5f, front},
                                    {centerX - width * 0.5f, centerY + height * 0.5f, front}};
         const glm::vec2 uvs[4]{{0, 0}, {0, 1}, {1, 1}, {1, 0}};
-        DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f);
+        DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f, false); // 조명 없이 그림 색 그대로(밤에도 읽히게).
     };
     picture(0, boardY + 0.02f, 0.85f, 0.85f, boardFront, UiTexture(UiImage::Flag));
     for (float side : {-1.0f, 1.0f})
@@ -515,6 +524,17 @@ bool WallFireKept(const glm::vec3 &base)
     return Hash(key + 7300) < keep;
 }
 
+// 카메라 쪽(+X) 나무의 키 상한. 카메라 눈은 추적점 + (4, 8, -9)라, 길 끝(x = 3.2)을 달리는 원숭이(높이 1.3)에서
+// 눈으로 가는 시선은 x가 1m 바깥일수록 2m 높아진다. 가지는 줄기의 1.4배 높이까지, 줄기에서 0.1m 안쪽까지 닿으므로
+// 그만큼 빼고 0.3m 여유를 둔다(--proptest의 시선 검사가 확인한다).
+static constexpr float SIGHT_LANE_X = 3.2f, SIGHT_RIDER_Y = 1.3f, SIGHT_SLOPE = 2.0f;
+static constexpr float MIN_TREE_HEIGHT = 0.7f; // 이보다 낮아지면 나무를 세우지 않는다.
+static float CameraSideTreeLimit(float x, float baseY)
+{
+    float sightY = SIGHT_RIDER_Y + SIGHT_SLOPE * (x - 0.1f - SIGHT_LANE_X) - 0.3f;
+    return (sightY - baseY) / 1.4f;
+}
+
 static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart, WallStyle style)
 {
     int seed = index * 2 + sideIndex;
@@ -527,13 +547,26 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
     {
         block.height = 2.2f + Hash(seed + 300) * 1.6f;
         block.upper = 1.0f + Hash(seed + 900) * 1.6f; // 뒤로 물러난 위층. 카메라(높이 약 9m)를 가리지 않게 낮게 둔다.
+        if (block.side > 0.0f) // 카메라 쪽 두 층은 윗면이 원숭이로 가는 시선 아래에 오게 깎는다(나무와 같은 상한 식).
+        {
+            float lowerSight = SIGHT_RIDER_Y + SIGHT_SLOPE * (block.inner - SIGHT_LANE_X) - 0.2f;
+            float upperSight = SIGHT_RIDER_Y + SIGHT_SLOPE * (block.inner + 1.2f - SIGHT_LANE_X) - 0.3f;
+            block.height = std::clamp(lowerSight, 1.6f, block.height);
+            block.upper = std::clamp(upperSight - block.height, 0.4f, block.upper);
+        }
         // 열 중 여덟아홉 곳에 불붙을 수 있는 나무 한 그루. 아래층 위, 위층 앞의 턱(폭 1.2m) 가운데에 선다.
         // 실제로 탈지는 구간의 강약 표(WallFireKept)가 정한다: 장애물 직전은 거의 다, 복귀 지점 주변은 드물게.
+        // 카메라 쪽(+X)은 키 상한(CameraSideTreeLimit)에 맞춰 줄이고, 너무 낮아지는 턱(높은 아래층)에는 세우지 않는다.
         if (Hash(seed + 1200) > 0.15f)
         {
             float treeZ = block.z + WALL_STEP * (0.25f + Hash(seed + 1500) * 0.5f);
-            block.trees[0] = {{block.side * (block.inner + 0.6f), block.height, treeZ}, 1.1f + Hash(seed + 1800) * 0.9f, true, seed + 2000};
-            block.treeCount = 1;
+            float x = block.inner + 0.6f, height = 1.1f + Hash(seed + 1800) * 0.9f;
+            if (block.side > 0.0f) { height = std::min(height, CameraSideTreeLimit(x, block.height)); }
+            if (height >= MIN_TREE_HEIGHT)
+            {
+                block.trees[0] = {{block.side * x, block.height, treeZ}, height, true, seed + 2000};
+                block.treeCount = 1;
+            }
         }
         return block;
     }
@@ -541,14 +574,18 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
     // (구간의 강약 표가 다시 거른다).
     block.height = 0.5f + Hash(seed + 300) * 0.5f;
     block.upper = 0.3f + Hash(seed + 900) * 0.5f;
-    block.treeCount = MAX_TREES_PER_BLOCK;
+    // 카메라 쪽(+X)은 길에 가까울수록 키를 줄인다(길에서 먼 나무만 크게 남는다). 상한이 너무 낮으면 세우지 않는다.
+    block.treeCount = 0;
     for (int t = 0; t < MAX_TREES_PER_BLOCK; ++t)
     {
         float offset = 0.3f + Hash(seed * 3 + t + 2100) * 1.8f; // 안쪽 면에서 바깥으로 떨어진 거리.
         float baseY = offset < 1.2f ? block.height : block.height + block.upper;
         float treeZ = block.z + WALL_STEP * (static_cast<float>(t) + 0.2f + Hash(seed * 3 + t + 1500) * 0.6f) / MAX_TREES_PER_BLOCK;
-        block.trees[t] = {{block.side * (block.inner + offset), baseY, treeZ}, 2.6f + Hash(seed * 3 + t + 1800) * 1.6f,
-                          Hash(seed * 3 + t + 1200) > 0.4f, seed * 3 + t + 5000};
+        float height = 2.6f + Hash(seed * 3 + t + 1800) * 1.6f;
+        if (block.side > 0.0f) { height = std::min(height, CameraSideTreeLimit(block.inner + offset, baseY)); }
+        if (height < MIN_TREE_HEIGHT) { continue; }
+        block.trees[block.treeCount++] = {{block.side * (block.inner + offset), baseY, treeZ}, height,
+                                          Hash(seed * 3 + t + 1200) > 0.4f, seed * 3 + t + 5000};
     }
     return block;
 }
@@ -566,27 +603,55 @@ static glm::mat4 BranchModel(const glm::mat4 &tree, float heightOnTrunk, float y
            glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y) * glm::rotate(glm::mat4(1.0f), glm::radians(tilt), AXIS_X);
 }
 
+// 검증(--proptest)용 기록: 둘 중 하나라도 켜져 있으면 그리지 않고 상자의 모델 행렬(단위 육면체 기준)만 모은다.
+static std::vector<glm::mat4> *rockRecord = nullptr, *treeRecord = nullptr;
+
+static void RecordOrDraw(std::vector<glm::mat4> *record, const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
+                         const glm::vec3 &color, bool glow)
+{
+    if (rockRecord || treeRecord)
+    {
+        // 오른쪽부터 적용: 크기(S) → 자리(T) → 부모. DrawCube와 같은 행렬.
+        if (record) { record->push_back(parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size)); }
+        return;
+    }
+    if (glow) { DrawGlowCube(parent, position, size, color); }
+    else { DrawCube(parent, position, size, color); }
+}
+
+static void RockCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
+{
+    RecordOrDraw(rockRecord, parent, position, size, color, false);
+}
+
+static void TreeCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color, bool glow = false)
+{
+    RecordOrDraw(treeRecord, parent, position, size, color, glow);
+}
+
 static void DrawBurntTree(const WallTree &wallTree)
 {
     const glm::vec3 charred(0.1f, 0.07f, 0.06f), ember(1.0f, 0.45f, 0.1f), ash(0.22f, 0.2f, 0.19f);
     const glm::mat4 tree = TreeModel(wallTree);
     float h = wallTree.height;
     int seed = wallTree.seed;
-    DrawCube(tree, {0, h * 0.5f, 0}, {0.2f, h, 0.2f}, charred); // 줄기.
+    TreeCube(tree, {0, h * 0.5f, 0}, {0.2f, h, 0.2f}, charred); // 줄기.
     for (int i = 0; i < 3; ++i) // 비스듬히 뻗은 가지.
     {
-        float yaw = Hash(seed + i * 7) * 360.0f, tilt = 35.0f + Hash(seed + i * 11) * 30.0f;
+        // 카메라 쪽(+X) 나무의 가지는 바깥(+X, yaw 20~160°)으로만 뻗어 길 쪽 시선을 가로지르지 않는다.
+        float yaw = wallTree.base.x > 0.0f ? 20.0f + Hash(seed + i * 7) * 140.0f : Hash(seed + i * 7) * 360.0f;
+        float tilt = 35.0f + Hash(seed + i * 11) * 30.0f;
         float length = h * (0.35f + Hash(seed + i * 13) * 0.3f);
         glm::mat4 branch = BranchModel(tree, h * (0.45f + 0.2f * static_cast<float>(i)), yaw, tilt);
-        DrawCube(branch, {0, length * 0.5f, 0}, {0.1f, length, 0.1f}, charred);
+        TreeCube(branch, {0, length * 0.5f, 0}, {0.1f, length, 0.1f}, charred);
     }
     if (wallTree.burning)
     {
-        DrawGlowCube(tree, {0, 0.12f, 0}, {0.5f, 0.24f, 0.5f}, ember); // 밑동의 달아오른 숯불.
+        TreeCube(tree, {0, 0.12f, 0}, {0.5f, 0.24f, 0.5f}, ember, true); // 밑동의 달아오른 숯불.
     }
     else
     {
-        DrawCube(tree, {0, 0.08f, 0}, {0.45f, 0.16f, 0.45f}, ash); // 다 타 버린 잿더미.
+        TreeCube(tree, {0, 0.08f, 0}, {0.45f, 0.16f, 0.45f}, ash); // 다 타 버린 잿더미.
     }
 }
 
@@ -612,18 +677,18 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
             {
                 // 아래쪽은 균열 깊이까지 내려가 구덩이의 옆면이 된다.
                 float bodyTop = block.height - bandHeight;
-                DrawCube(world, {lowerX, (bodyTop - 5.0f) * 0.5f, centerZ}, {depth, bodyTop + 5.0f, WALL_STEP}, color);
-                DrawCube(world, {lowerX, block.height - bandHeight * 0.5f, centerZ}, {depth, bandHeight, WALL_STEP},
+                RockCube(world, {lowerX, (bodyTop - 5.0f) * 0.5f, centerZ}, {depth, bodyTop + 5.0f, WALL_STEP}, color);
+                RockCube(world, {lowerX, block.height - bandHeight * 0.5f, centerZ}, {depth, bandHeight, WALL_STEP},
                          glm::mix(color, glm::vec3(0.85f, 0.75f, 0.6f), 0.22f));
                 float stripeY = 0.55f + Hash(index * 2 + sideIndex + 2400) * (bodyTop - 1.0f); // 층마다 높이가 다른 줄.
-                DrawCube(world, {block.side * (block.inner - 0.06f + depth * 0.5f), stripeY, centerZ}, {depth, 0.24f, WALL_STEP},
+                RockCube(world, {block.side * (block.inner - 0.06f + depth * 0.5f), stripeY, centerZ}, {depth, 0.24f, WALL_STEP},
                          color * 0.72f);
             }
             else
             {
-                DrawCube(world, {lowerX, (block.height - 5.0f) * 0.5f, centerZ}, {depth, block.height + 5.0f, WALL_STEP}, color);
+                RockCube(world, {lowerX, (block.height - 5.0f) * 0.5f, centerZ}, {depth, block.height + 5.0f, WALL_STEP}, color);
             }
-            DrawCube(world, {block.side * (block.inner + 1.2f + depth * 0.5f), block.height + block.upper * 0.5f, centerZ},
+            RockCube(world, {block.side * (block.inner + 1.2f + depth * 0.5f), block.height + block.upper * 0.5f, centerZ},
                      {depth, block.upper, WALL_STEP}, color * 0.9f);
             for (int t = 0; t < block.treeCount; ++t)
             {
@@ -668,6 +733,15 @@ std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd,
 int CanyonWallBlockCount()
 {
     return static_cast<int>(std::ceil((wallZEnd - wallZStart) / WALL_STEP));
+}
+
+void CanyonWallBoxes(std::vector<glm::mat4> &rocks, std::vector<glm::mat4> &trees)
+{
+    rockRecord = &rocks;
+    treeRecord = &trees;
+    DrawCanyonWalls(wallHalfWidth, wallZStart, wallZEnd, glm::vec3(1.0f), wallStyle, wallZStart, wallZEnd);
+    rockRecord = nullptr;
+    treeRecord = nullptr;
 }
 
 WallShape CanyonWallBlockShape(int index, int sideIndex)
