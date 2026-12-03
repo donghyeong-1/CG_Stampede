@@ -62,7 +62,7 @@ void SpawnHerd(GameState &state, int checkpoint)
     {
         const Obstacle &passed = state.obstacles[static_cast<size_t>(checkpoint) - 1];
         mountType = passed.type == ObstacleType::Crack ? AnimalType::Gazelle : AnimalType::Bison;
-        mountZ = passed.position.z + passed.halfSize.z + cfg::CHECKPOINT_MARGIN;
+        mountZ = passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
     }
     int nextId = 0;
     state.animals.push_back(MakeAnimal(nextId++, mountType, 0.0f, mountZ, 3.0f, 0));
@@ -102,7 +102,7 @@ void BuildStage(GameState &state)
         obstacle.type = crack ? ObstacleType::Crack : ObstacleType::Rock;
         obstacle.position = {0.0f, 0.0f, z};
         // 균열은 폭 2m의 틈, 바위는 협곡 폭 전체를 막는 장벽.
-        obstacle.halfSize = crack ? glm::vec3(cfg::CANYON_HALF_WIDTH, 0.1f, 1.0f) : glm::vec3(cfg::CANYON_HALF_WIDTH, 1.2f, 0.8f);
+        obstacle.halfSize = crack ? glm::vec3(CANYON_HALF_WIDTH, 0.1f, 1.0f) : glm::vec3(CANYON_HALF_WIDTH, 1.2f, 0.8f);
         state.obstacles.push_back(obstacle);
     }
 

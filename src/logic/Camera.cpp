@@ -8,7 +8,7 @@ void Camera::Reset(const glm::vec3 &t)
 
 void Camera::Follow(const glm::vec3 &t, float dt)
 {
-    float blend = 1.0f - std::exp(-cfg::CAMERA_FOLLOW_SPEED * dt); // 프레임 속도와 무관한 보간.
+    float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * dt); // 프레임 속도와 무관한 보간.
     target += (t - target) * blend;
 }
 
@@ -20,7 +20,7 @@ glm::mat4 Camera::View() const
 glm::mat4 Camera::Projection(int framebufferWidth, int framebufferHeight) const
 {
     float aspect = static_cast<float>(std::max(framebufferWidth, 1)) / std::max(framebufferHeight, 1);
-    return glm::perspective(glm::radians(cfg::CAMERA_FOV_DEG), aspect, 0.1f, 200.0f);
+    return glm::perspective(glm::radians(CAMERA_FOV_DEG), aspect, 0.1f, 200.0f);
 }
 
 Ray Camera::ScreenRay(float mouseX, float mouseY, int framebufferWidth, int framebufferHeight) const

@@ -8,3 +8,5 @@
 - Copyright notices and redistribution terms: licenses/ and notices inside each header.
 - OpenGL32, User32, Gdi32 and Shell32 come from the standard Windows SDK (not redistributed).
 - Visual C++ /MD runtime must be installed. Visual Studio C++ workload installs it; an EXE-only recipient may need the Microsoft Visual C++ 2015-2022 x64 Redistributable.
+- stb_image.h: single-header image loader (public domain / MIT), copied from the course practice bundle (실습3-9/third_party/include).
+  https://github.com/nothings/stb

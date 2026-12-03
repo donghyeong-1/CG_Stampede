@@ -66,7 +66,7 @@
 | A3 | `class Mesh` 3개(VAO 3개), `glm::vec3` 정점 | 평평한 `Vertex`, `InitBuffer()` 하나에서 큐브·사각형을 한 VBO에 넣고 범위로 그림. 바닥은 스테이지를 만들 때 월드 좌표 기준 UV로 정점을 만들어 올림(UV 반복은 좌표값 > 1 + `GL_REPEAT`) | `render/Mesh.*` |
 | A4 | 방향광 `uLightDir`, `uAmbient/uSpecular` | 점광원 `lightPos`(플레이어 기준 높고 먼 곳에 둬 방향광처럼 보이게). 진행도에 따라 `lightColor` 색·세기 보간 | `render/Light.h`, 셰이더 |
 | A5 | `uHighlight`, `uUnlit`, `uUvScale`, `uUvOffset` | 강조는 C++에서 `objectColor`를 섞어 전달, 발광은 `useLighting = false`, UV는 정점에 굽기 → uniform 4개 삭제 | 셰이더, `render/*`, `model/*` |
-| A6 | 자체 BMP 로더 + mipmap | `stb_image` + `InitTexture()` + `GL_LINEAR`. `third_party/include/stb_image.h`는 실습 폴더에서 복사 | `render/Texture.*`, `assets/` |
+| A6 | 자체 BMP 로더 + mipmap | `stb_image` + `InitTexture()`. mipmap은 유지(2.4). `third_party/include/stb_image.h`는 실습 폴더에서 복사(완료) | `render/Texture.*`, `assets/` |
 | A7 | 글자 텍스처 R8(빨강 = 불투명도), 전용 셰이더 분기 | RGBA(흰색 + 알파)로 올려 `texel.a * alpha` 식 하나로 처리(실습30·31 FS와 같은 식) | `render/Text.*` |
 | A8 | `class Renderer / Camera / Game / ParticleSystem / TextCache` | 구조체 + 전역 + 함수. `DrawCube(parent, position, size, color)`, `BeginScene()`, `cameraPos / cameraTarget / cameraUp` | `render/*`, `logic/Camera.*`, `core/Game.*`, `fx/*` |
 | A9 | `namespace cfg`, 익명 네임스페이스 | 전역 `constexpr` UPPER_SNAKE. 파일 안에서만 쓰는 함수는 `static` | 전 파일 |
@@ -126,7 +126,7 @@ void main()
 | 저장 파일(기록·해제 스테이지) | 다시 실행해도 진행 유지 | 없음 |
 | 고정 무늬용 `Hash()` | 매 프레임 같은 절벽·바위 모양 | 실습의 `Random()`을 시드 고정으로 바꾼 것 |
 
-**결정이 필요한 예외 1건 — mipmap**: 수업은 `GL_LINEAR`만 쓴다. A6에서 mipmap을 빼고 스크린샷으로 먼 바닥이 지글거리는지 본다. 거슬리면 `glGenerateMipmap`을 되살리고 예외 목록에 올린다.
+**mipmap (2026-12-04 사용자 확정)**: 수업은 `GL_LINEAR`만 쓰지만 꼭 그것만 쓸 필요는 없다. 바닥처럼 멀리까지 이어지는 텍스처에는 `glGenerateMipmap` + `GL_LINEAR_MIPMAP_LINEAR`를 유지하고 **[범위 밖]** 항목으로 `IMPLEMENTATION_NOTES.md`에 설명을 남긴다.
 
 ## 3. 제안서 3장 기능별 대조표
 
@@ -281,10 +281,10 @@ struct SaveData { bool tutorialDone; int unlockedStages; float bestTime[3]; int 
 
 | 단계 | 내용 | 작업자 · 파일 | 통과 조건 |
 |---|---|---|---|
-| **P0** 준비 | 현재 화면 기준 스크린샷 4장(`--autoplay --shot`), `refactor/course-style` 브랜치, `stb_image.h` 복사, 문서 2개 뼈대 | 오케스트레이터 | 기준 스크린샷 저장 |
-| **A-R** 화면 쪽 정렬 | A1~A8, A11, A14, A15 | 작업자 1: `shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/` | 빌드 경고 0, 화면이 기준과 같은 구도·색감 |
-| **A-L** 규칙 쪽 정렬 | A8(카메라), A12, A13 | 작업자 2: `src/logic/` | selftest 27개 통과 |
-| **A-C** 진행부 정렬 | A9, A10. 두 작업 통합 | 오케스트레이터: `src/core/`, `src/main.cpp` | Debug·Release 경고 0, selftest 통과, 스크린샷 비교, 예외 문서 초판 |
+| **P0** 준비 (완료) | 기준 스크린샷 6장(`docs/baseline/*.png`), `refactor/course-style` 브랜치, `stb_image.h` 복사, `cfg::` 제거, 문서 2개 뼈대 | 오케스트레이터 | 기준 스크린샷 저장, selftest 통과 |
+| **A-R** 화면·진행 쪽 정렬 | A1~A8, A10, A11, A14, A15 | 작업자 1(작업 트리 `course-render`): `shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/core/Game.*`, `src/main.cpp` | 빌드 경고 0, selftest 통과, 화면이 `docs/baseline/`과 같은 구도·색감 |
+| **A-L** 규칙 쪽 정렬 | A8(카메라), A12, A13 + 스테이지 데이터화의 규칙 부분(`StageDef`, `stageIndex`, `stageLength`) | 작업자 2(작업 트리 `course-logic`): `src/logic/`, `src/core/GameState.h`(추가만) | selftest 27개 통과 |
+| **A-C** 통합 | A9(완료: P0에서 `cfg::` 제거). 두 작업 트리 병합, 카메라 호출부 맞춤 | 오케스트레이터 | Debug·Release 경고 0, selftest 통과, 스크린샷 비교, 예외 문서 초판 |
 | **B0** 스테이지 데이터화 | 7장 공용 상태, `StageDef`, `stageLength`, 스테이지별 조명·하늘·바닥 | 오케스트레이터 | 스테이지 1이 전과 똑같이 클리어됨 |
 | **B-1** 규칙 | 4.1 규칙표, 코끼리·하마, 봇 일반화, selftest 추가 | 작업자 1: `src/logic/` | 새 검증 항목 통과 |
 | **B-2** 모델·연출 | 4.2, 4.3, 텍스처 자산(바닥 3종·물), 스테이지별 벽 | 작업자 2: `src/model/`, `src/render/`, `src/fx/`, `assets/`, `tools/` | 시험 장면 스크린샷 |
@@ -400,4 +400,4 @@ selftest에 더할 항목:
 | 3 | 보고서·발표자료 | 양식·분량은 사용자가 **나중에 따로 지시**한다. 그 전에는 초안도 만들지 않고 재료만 준비한다 |
 | 4 | 장수현 담당 폴더 | `render/`, `model/`, `ui/`도 **함께 고친다**. 바꾼 내용은 `docs/PROGRESS.md`와 `COURSE_MAP.md`에 남겨 담당자가 설명할 수 있게 한다 |
 
-남은 미정 사항은 2.4의 mipmap 예외 하나이며, A6 작업 뒤 스크린샷을 보고 오케스트레이터가 정한다.
+| 5 | mipmap | `GL_LINEAR`만 쓰지 않아도 된다. **mipmap 유지**, 범위 밖 항목으로 설명을 남긴다 |

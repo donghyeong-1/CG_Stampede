@@ -38,7 +38,7 @@ int PickAnimal(const GameState &state, const Ray &ray)
     for (const Animal &animal : state.animals)
     {
         if (animal.id == state.player.mountedAnimalId) { continue; }
-        if (glm::distance(animal.position, state.player.position) > cfg::JUMP_RANGE) { continue; }
+        if (glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
         glm::vec3 boxMin, boxMax;
         AnimalAabb(animal, boxMin, boxMax);
         float t = 0.0f;

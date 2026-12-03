@@ -41,14 +41,14 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
         animal.waiting = true;
         return;
     }
-    const float endZ = cfg::STAGE_LENGTH + 6.0f;
+    const float endZ = STAGE_LENGTH + 6.0f;
     float nextZ = std::min(animal.position.z + animal.speed * dt, endZ);
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (CanPass(animal, obstacle)) { continue; }
         float front = obstacle.position.z - obstacle.halfSize.z;
         if (animal.position.z > front) { continue; } // 이미 지나갔다.
-        float stopZ = front - animal.halfSize.z - cfg::NPC_WAIT_GAP;
+        float stopZ = front - animal.halfSize.z - NPC_WAIT_GAP;
         if (nextZ > stopZ) { nextZ = std::max(animal.position.z, stopZ); }
     }
     float moved = nextZ - animal.position.z;
@@ -57,11 +57,11 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
     AdvanceLegs(animal, moved);
 
     // 앞에 통나무가 있으면 옆으로 비켜 달린다.
-    float dodge = DodgeDirection(state, animal, cfg::NPC_DODGE_LOOKAHEAD);
+    float dodge = DodgeDirection(state, animal, NPC_DODGE_LOOKAHEAD);
     if (dodge != 0.0f && !animal.waiting)
     {
-        float limit = cfg::CANYON_HALF_WIDTH - animal.halfSize.x;
-        animal.position.x = std::clamp(animal.position.x + dodge * cfg::NPC_DODGE_SPEED * dt, -limit, limit);
+        float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
+        animal.position.x = std::clamp(animal.position.x + dodge * NPC_DODGE_SPEED * dt, -limit, limit);
     }
 
     // 가젤은 균열 위를 포물선으로 뛰어넘는다(플레이어에게 가젤의 능력을 보여 주는 역할도 한다).
@@ -71,9 +71,9 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
         for (const Obstacle &obstacle : state.obstacles)
         {
             if (obstacle.type != ObstacleType::Crack) { continue; }
-            float span = obstacle.halfSize.z + cfg::NPC_HOP_MARGIN;
+            float span = obstacle.halfSize.z + NPC_HOP_MARGIN;
             float d = std::abs(animal.position.z - obstacle.position.z) / span;
-            if (d < 1.0f) { animal.yOffset = cfg::LEAP_HEIGHT * (1.0f - d * d); }
+            if (d < 1.0f) { animal.yOffset = LEAP_HEIGHT * (1.0f - d * d); }
         }
     }
 }
@@ -81,22 +81,22 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
 void UpdateMounted(GameState &state, Animal &mount, float dt)
 {
     PlayerState &player = state.player;
-    float speed = mount.speed * (player.abilityActive ? cfg::ABILITY_SPEED_SCALE : 1.0f);
+    float speed = mount.speed * (player.abilityActive ? ABILITY_SPEED_SCALE : 1.0f);
     float moved = speed * dt;
     mount.position.z += moved;
     mount.waiting = false;
     AdvanceLegs(mount, moved);
 
-    float limit = cfg::CANYON_HALF_WIDTH - mount.halfSize.x;
-    mount.position.x += player.steerInput * cfg::STEER_RIGHT_SIGN * cfg::STEER_SPEED * dt;
+    float limit = CANYON_HALF_WIDTH - mount.halfSize.x;
+    mount.position.x += player.steerInput * STEER_RIGHT_SIGN * STEER_SPEED * dt;
     mount.position.x = std::clamp(mount.position.x, -limit, limit);
 
     // 가젤 도약: 능력 지속 시간 동안 사인 곡선으로 떠오른다.
     mount.yOffset = 0.0f;
     if (player.abilityActive && mount.type == AnimalType::Gazelle)
     {
-        float u = 1.0f - player.abilityTimeLeft / cfg::ABILITY_DURATION;
-        mount.yOffset = cfg::LEAP_HEIGHT * std::sin(PI * std::clamp(u, 0.0f, 1.0f));
+        float u = 1.0f - player.abilityTimeLeft / ABILITY_DURATION;
+        mount.yOffset = LEAP_HEIGHT * std::sin(PI * std::clamp(u, 0.0f, 1.0f));
     }
     player.position = RiderPosition(mount);
 }
@@ -108,18 +108,18 @@ void UpdateJump(GameState &state, float dt)
     Animal *target = FindAnimal(state, player.jumpTargetId);
     if (target) { player.jumpEnd = RiderPosition(*target); } // 움직이는 대상의 현재 위치를 따라간다.
 
-    float s = std::clamp(player.jumpTime / cfg::JUMP_TIME, 0.0f, 1.0f);
+    float s = std::clamp(player.jumpTime / JUMP_TIME, 0.0f, 1.0f);
     player.position = glm::mix(player.jumpStart, player.jumpEnd, s);
-    player.position.y += cfg::JUMP_HEIGHT * 4.0f * s * (1.0f - s); // 포물선.
+    player.position.y += JUMP_HEIGHT * 4.0f * s * (1.0f - s); // 포물선.
     if (s < 1.0f) { return; }
 
     // 착지 판정: 착지 순간 대상의 실제 위치로 판단한다. 대상이 사라졌거나, 추락 중이거나,
     // 닿을 수 있는 거리 밖이면 실패. 원숭이는 타고 있던 동물의 속도만큼 앞으로 실려 가므로,
     // 그만큼 옮긴 지점에서 거리를 잰다(앞서 달리는 동물은 닿기 쉽고, 뒤에 멈춘 동물은 멀어진다).
     player.isJumping = false;
-    glm::vec3 carried = player.jumpStart + glm::vec3(0.0f, 0.0f, player.jumpCarry * cfg::JUMP_TIME);
+    glm::vec3 carried = player.jumpStart + glm::vec3(0.0f, 0.0f, player.jumpCarry * JUMP_TIME);
     bool landed = target && target->yOffset > -0.5f &&
-                  HorizontalDistance(carried, target->position) <= cfg::JUMP_RANGE * cfg::JUMP_LAND_SLACK;
+                  HorizontalDistance(carried, target->position) <= JUMP_RANGE * JUMP_LAND_SLACK;
     if (!landed)
     {
         ApplyHurt(state, HurtCause::MissedJump);
@@ -178,7 +178,7 @@ void CheckHazards(GameState &state, Animal &mount)
         {
             continue;
         }
-        if (mount.yOffset > cfg::LOG_CLEAR_HEIGHT) { continue; } // 가젤 도약으로 뛰어넘는 중.
+        if (mount.yOffset > LOG_CLEAR_HEIGHT) { continue; } // 가젤 도약으로 뛰어넘는 중.
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
             hazard.broken = true; // 들소 돌진은 통나무도 부순다.
@@ -226,7 +226,7 @@ void UpdateHurt(GameState &state, float dt)
         return;
     }
     SpawnHerd(state, player.checkpoint); // 가까운 안전 구간에서 탑승 상태로 복귀.
-    player.invincibleLeft = cfg::INVINCIBLE_TIME;
+    player.invincibleLeft = INVINCIBLE_TIME;
 }
 } // namespace
 
@@ -242,7 +242,7 @@ float DodgeDirection(const GameState &state, const Animal &animal, float lookAhe
         if (std::abs(offset) >= need) { continue; }
         // 가까운 쪽으로 비키되, 그쪽이 절벽에 막혀 있으면 반대쪽으로 간다.
         float direction = offset >= 0.0f ? 1.0f : -1.0f;
-        float limit = cfg::CANYON_HALF_WIDTH - animal.halfSize.x;
+        float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
         if (std::abs(hazard.position.x + direction * need) > limit) { direction = -direction; }
         return direction;
     }
@@ -254,7 +254,7 @@ void ApplyHurt(GameState &state, HurtCause cause)
     PlayerState &player = state.player;
     if (player.respawnTimer > 0.0f || player.invincibleLeft > 0.0f) { return; }
     player.hp = std::max(0, player.hp - 1);
-    player.respawnTimer = cfg::RESPAWN_DELAY;
+    player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
     player.isJumping = false;
     player.abilityActive = false;
@@ -276,13 +276,13 @@ bool StartJump(GameState &state, int targetAnimalId)
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     const Animal *target = FindAnimal(state, targetAnimalId);
     if (!mount || !target || target->id == mount->id) { return false; }
-    if (glm::distance(target->position, player.position) > cfg::JUMP_RANGE) { return false; }
+    if (glm::distance(target->position, player.position) > JUMP_RANGE) { return false; }
 
     player.isJumping = true;
     player.jumpTargetId = target->id;
     player.jumpTime = 0.0f;
     player.jumpStart = player.position;
-    player.jumpCarry = mount->speed * (player.abilityActive ? cfg::ABILITY_SPEED_SCALE : 1.0f);
+    player.jumpCarry = mount->speed * (player.abilityActive ? ABILITY_SPEED_SCALE : 1.0f);
     player.jumpEnd = RiderPosition(*target);
     player.mountedAnimalId = -1;
     player.abilityActive = false; // 뛰어내리면 능력은 끊긴다.
@@ -302,8 +302,8 @@ bool UseAbility(GameState &state)
         return false;
     }
     player.abilityActive = true;
-    player.abilityTimeLeft = cfg::ABILITY_DURATION;
-    player.abilityCooldownLeft = cfg::ABILITY_COOLDOWN;
+    player.abilityTimeLeft = ABILITY_DURATION;
+    player.abilityCooldownLeft = ABILITY_COOLDOWN;
     Notify(state, mount->type == AnimalType::Gazelle ? "도약!" : "돌진!", 0.8f);
     return true;
 }
@@ -356,8 +356,8 @@ void StepSimulation(GameState &state, float dt)
         }
     }
 
-    player.progress = std::clamp(player.position.z / cfg::STAGE_LENGTH, 0.0f, 1.0f);
-    if (player.respawnTimer <= 0.0f && !player.isJumping && player.position.z >= cfg::STAGE_LENGTH)
+    player.progress = std::clamp(player.position.z / STAGE_LENGTH, 0.0f, 1.0f);
+    if (player.respawnTimer <= 0.0f && !player.isJumping && player.position.z >= STAGE_LENGTH)
     {
         state.resultSuccess = true;
         state.mode = GameMode::Result;

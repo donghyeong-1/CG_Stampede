@@ -41,7 +41,7 @@ struct Hazard
 
 struct PlayerState
 {
-    int hp = cfg::START_HP;
+    int hp = START_HP;
     int mountedAnimalId = -1;       // -1 = 공중(점프 중).
     bool isJumping = false;
     int jumpTargetId = -1;
@@ -71,8 +71,8 @@ struct GameState
     std::vector<Hazard> hazards;
     int hoveredAnimalId = -1;       // 마우스로 조준한 동물(점프 대상 후보).
     float mouseX = 0.0f, mouseY = 0.0f; // 프레임버퍼 픽셀, 좌상단 원점.
-    int framebufferWidth = cfg::WINDOW_WIDTH;
-    int framebufferHeight = cfg::WINDOW_HEIGHT;
+    int framebufferWidth = WINDOW_WIDTH;
+    int framebufferHeight = WINDOW_HEIGHT;
     float time = 0.0f;              // 진행 시간(초).
     std::string notice;             // HUD 중앙에 잠깐 띄우는 안내 문구(UTF-8).
     float noticeLeft = 0.0f;

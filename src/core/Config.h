@@ -1,9 +1,7 @@
-// [공통] 튜닝 상수 모음. 수치는 제안서 5장 "정할 값"에 해당하며 플레이 테스트로 조정한다.
+// [공통] 튜닝 상수 모음(실습의 전역 constexpr UPPER_SNAKE 방식). 수치는 제안서 5장 "정할 값"에 해당하며 플레이 테스트로 조정한다.
 // 수치를 바꾸면 `Stampede.exe --selftest`로 스테이지가 여전히 클리어 가능한지 확인한다.
 #pragma once
 
-namespace cfg
-{
 constexpr int WINDOW_WIDTH = 1280;
 constexpr int WINDOW_HEIGHT = 720;
 
@@ -48,4 +46,3 @@ constexpr float CAMERA_FOLLOW_SPEED = 6.0f;
 
 // 바닥 텍스처 한 장이 덮는 길이(m).
 constexpr float FLOOR_TILE_METERS = 4.0f;
-} // namespace cfg

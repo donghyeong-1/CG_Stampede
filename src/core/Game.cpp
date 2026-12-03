@@ -10,7 +10,7 @@ namespace
 {
 // 바닥·절벽을 그리는 z 범위. 불 위치 계산도 같은 범위를 쓴다.
 const float WORLD_Z_START = -30.0f;
-const float WORLD_Z_END = cfg::STAGE_LENGTH + 40.0f;
+const float WORLD_Z_END = STAGE_LENGTH + 40.0f;
 const float SHAKE_TIME = 0.4f;
 const char *BEST_RECORD_FILE = "best_record.txt"; // 실행 파일 옆에 저장한다.
 
@@ -34,7 +34,7 @@ bool Game::Init(GLFWwindow *w)
     window = w;
     if (!renderer.Init()) { return false; }
     glfwGetFramebufferSize(window, &state.framebufferWidth, &state.framebufferHeight);
-    fireSpots = CanyonFireSpots(cfg::CANYON_HALF_WIDTH, WORLD_Z_START, WORLD_Z_END);
+    fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WORLD_Z_END);
     BuildStage(state); // 타이틀 뒤에 보일 장면을 미리 구성.
     camera.Reset(CameraTarget());
     state.mode = GameMode::Title;
@@ -290,19 +290,19 @@ void Game::Draw()
                         state.framebufferWidth, state.framebufferHeight);
 
     // 바닥: 균열 자리를 비우고 조각으로 나눠 그린다. 절벽 안쪽 면이 들쭉날쭉하므로 조금 넓게 깐다.
-    const float floorHalfWidth = cfg::CANYON_HALF_WIDTH + 0.7f;
+    const float floorHalfWidth = CANYON_HALF_WIDTH + 0.7f;
     float z = WORLD_Z_START;
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (obstacle.type != ObstacleType::Crack) { continue; }
-        renderer.DrawFloor(floorHalfWidth, z, obstacle.position.z - obstacle.halfSize.z, cfg::FLOOR_TILE_METERS);
+        renderer.DrawFloor(floorHalfWidth, z, obstacle.position.z - obstacle.halfSize.z, FLOOR_TILE_METERS);
         DrawCrackPit(renderer, obstacle, floorHalfWidth);
         z = obstacle.position.z + obstacle.halfSize.z;
     }
-    renderer.DrawFloor(floorHalfWidth, z, WORLD_Z_END, cfg::FLOOR_TILE_METERS);
+    renderer.DrawFloor(floorHalfWidth, z, WORLD_Z_END, FLOOR_TILE_METERS);
 
-    DrawCanyonWalls(renderer, cfg::CANYON_HALF_WIDTH, WORLD_Z_START, WORLD_Z_END);
-    DrawExitMarker(renderer, cfg::STAGE_LENGTH, cfg::CANYON_HALF_WIDTH);
+    DrawCanyonWalls(renderer, CANYON_HALF_WIDTH, WORLD_Z_START, WORLD_Z_END);
+    DrawExitMarker(renderer, STAGE_LENGTH, CANYON_HALF_WIDTH);
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (obstacle.type == ObstacleType::Rock) { DrawRockWall(renderer, obstacle, state.time); }

@@ -101,13 +101,13 @@ void DrawPlayingHud(Renderer &renderer, const GameState &state)
     // 피해를 받은 순간 화면 전체가 붉게 번쩍였다가 복귀할 때까지 옅어진다.
     if (player.respawnTimer > 0.0f)
     {
-        float strength = std::clamp(player.respawnTimer / cfg::RESPAWN_DELAY, 0.0f, 1.0f);
+        float strength = std::clamp(player.respawnTimer / RESPAWN_DELAY, 0.0f, 1.0f);
         renderer.DrawRect(0, 0, w, h, {0.9f, 0.05f, 0.05f, 0.45f * strength});
     }
 
     // 왼쪽 위: 체력(남은 칸은 빨강, 잃은 칸은 회색), 탑승 동물, 능력 게이지.
     float labelWidth = Label(renderer, "체력", x0, y0 + (size - text * 1.3f) * 0.5f, text, WHITE) + gap;
-    for (int i = 0; i < cfg::START_HP; ++i)
+    for (int i = 0; i < START_HP; ++i)
     {
         glm::vec4 color = i < player.hp ? glm::vec4(0.9f, 0.15f, 0.2f, 0.95f) : glm::vec4(0.3f, 0.3f, 0.3f, 0.6f);
         renderer.DrawRect(x0 + labelWidth + static_cast<float>(i) * (size + gap), y0, size, size, color);
@@ -120,7 +120,7 @@ void DrawPlayingHud(Renderer &renderer, const GameState &state)
     y += text * 1.5f;
 
     // 능력: 게이지가 차면 준비 완료(초록). 재사용 대기시간 비율로 채운다.
-    float ready = 1.0f - std::clamp(player.abilityCooldownLeft / cfg::ABILITY_COOLDOWN, 0.0f, 1.0f);
+    float ready = 1.0f - std::clamp(player.abilityCooldownLeft / ABILITY_COOLDOWN, 0.0f, 1.0f);
     float barW = h * 0.3f, barH = h * 0.018f;
     renderer.DrawRect(x0, y, barW, barH, {0.1f, 0.1f, 0.1f, 0.6f});
     renderer.DrawRect(x0, y, barW * ready, barH,
@@ -139,7 +139,7 @@ void DrawPlayingHud(Renderer &renderer, const GameState &state)
         bool passed = obstacle.type == ObstacleType::Rock ? obstacle.consumed
                                                            : player.position.z > obstacle.position.z + obstacle.halfSize.z;
         glm::vec4 color = passed ? glm::vec4(0.5f, 0.5f, 0.5f, 0.8f) : glm::vec4(1.0f, 0.5f, 0.15f, 1.0f);
-        float markX = trackX + trackW * (obstacle.position.z / cfg::STAGE_LENGTH);
+        float markX = trackX + trackW * (obstacle.position.z / STAGE_LENGTH);
         renderer.DrawRect(markX - h * 0.004f, trackY - h * 0.008f, h * 0.008f, trackH + h * 0.016f, color);
     }
     Label(renderer, "출구", trackX + trackW + gap, trackY - text * 0.55f, text * 0.9f, GREEN);
