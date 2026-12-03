@@ -41,6 +41,19 @@ struct StageDef
     int floorTexture;                     // 바닥 텍스처 번호(0 = 흙, 1 = 재 덮인 땅, 2 = 젖은 풀밭).
     glm::vec3 wallColor;                  // 절벽 바위 색.
     float starTime;                       // 이 시간(초) 안에 클리어하면 별 하나.
+
+    // ── 화면 전용(규칙은 읽지 않는다. src/model/Sky.cpp가 하늘·해·안개·불빛을 정할 때 읽는다) ──
+    glm::vec3 skyTopStart, skyTopEnd;         // 하늘 위쪽 색(진행도 0 → 1). 아래쪽(지평선)은 skyColor → horizonEnd.
+    glm::vec3 horizonEnd;                     // 진행도 1의 지평선·안개 색(진행도 0은 skyColor).
+    glm::vec3 cloudColor;                     // 하늘의 연기·구름 띠 색.
+    float cloudAlpha;                         // 띠의 불투명도.
+    float sunAzimuthStart, sunAzimuthEnd;     // 해(달)의 방위각(도). 0 = 출구 쪽(+Z), 90 = -X, 180 = 출발 쪽(-Z).
+    float sunElevationStart, sunElevationEnd; // 해(달)의 고도(도). 진행도에 따라 호를 그리며 옮겨 간다.
+    bool moon;                                // true면 밤: 하늘에 달을 그리고 lightColor는 약한 달빛.
+    float ambientStart, ambientEnd;           // 주변광 세기(ambientStrength). 밤은 높여 길·동물이 항상 보이게 한다.
+    float fogStart, fogRange, fogMax;         // 안개: 시작 거리(m), 짙어지는 거리(m), 최대 비율.
+    float fireLightScale;                     // 불빛(보조 광원) 세기 배율. 밤은 크게.
+    glm::vec3 exitGlowColor;                  // 출구의 빛기둥 색. 출구에 가까워지면 안개색도 이 색 쪽으로 밝아진다.
 };
 
 // STAGES[0~2] = 본 스테이지 1~3, STAGES[TUTORIAL_STAGE] = 훈련장(튜토리얼).

@@ -9,6 +9,7 @@
 #include "logic/Tutorial.h"
 #include "model/Models.h"
 #include "model/Scene.h"
+#include "model/Sky.h"
 #include "render/Renderer.h"
 #include "ui/Hud.h"
 #include "ui/Menu.h"
@@ -742,8 +743,6 @@ void Update(float dt)
 // ── 그리기 ──
 void DrawScene()
 {
-    const PlayerState &player = gameState.player;
-    const StageDef &stage = CurrentStage(gameState);
     glm::mat4 view = ViewMatrix();
     glm::vec3 eye = CameraEye();
     if (showcaseView >= 0) // 전시 장면은 고정 카메라.
@@ -752,8 +751,17 @@ void DrawScene()
         ShowcaseCamera(showcaseView, eye, target);
         view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
     }
-    Light light = LightForProgress(player.progress, CameraTarget(), stage.lightStart, stage.lightEnd);
-    BeginScene(view, ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight), eye, light, WorldSkyColor(gameState));
+    else if (gameState.mode == GameMode::Title) // 타이틀은 출발점에서 해(달)가 있는 하늘을 올려다본다.
+    {
+        glm::vec3 target;
+        TitleCamera(gameState, CameraTarget(), eye, target);
+        view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+    // 조명: 해(달)의 위치·색, 주변광, 안개, 가까운 불의 불빛(Sky.cpp). 지평선 색으로 화면을 지운 뒤 하늘 배경을 먼저 깐다.
+    glm::mat4 projection = ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight);
+    Light light = StageLight(gameState, CameraTarget(), elapsed);
+    BeginScene(view, projection, eye, light, WorldSkyColor(gameState));
+    DrawSky(gameState, view, projection, eye, elapsed);
 
     // 1) 불투명 물체: 바닥 → 협곡 → 장애물 → 동물 → 원숭이 → 효과 조각. 반투명 물체는 목록에 모아 둔다.
     DrawWorld(gameState, elapsed);

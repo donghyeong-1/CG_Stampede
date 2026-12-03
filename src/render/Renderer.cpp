@@ -10,8 +10,8 @@ static GLuint dynamicVAO = 0, dynamicVBO = 0;
 
 static std::vector<Vertex> meshVertices; // VBO에 올린 정점 전체(육면체 → 사각형 → 바닥 순).
 static glm::vec3 sceneViewPos(0.0f);     // 이번 장면의 카메라 위치(반투명 정렬 기준).
-
-static constexpr float FOG_MAX_AMOUNT = 0.6f; // 가장 먼 곳도 하늘색이 60%까지만 섞인다.
+static glm::mat4 sceneView(1.0f), sceneProjection(1.0f); // 하늘 배경을 그린 뒤 되돌릴 월드 행렬.
+static float sceneFogAmount = 0.6f;      // 이번 장면의 안개 최대 비율(안개 없이 그린 항목 뒤에 되돌린다).
 
 // 반투명 물체 목록(육면체 또는 텍스처 사각형). 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
 struct TransparentItem
@@ -23,6 +23,7 @@ struct TransparentItem
     glm::vec3 color;
     float alpha;
     bool lit;         // false면 조명 없이 스스로 빛난다.
+    bool fogged;      // false면 안개를 섞지 않는다(멀리서도 보여야 하는 출구의 빛).
     float distance;   // 카메라까지 거리(정렬 기준).
 };
 static constexpr int MAX_TRANSPARENT_ITEMS = 512;
@@ -142,6 +143,7 @@ void DeleteShaderBuffer()
     glDeleteTextures(FLOOR_TEXTURE_COUNT, floorTextures);
     glDeleteTextures(1, &waterTexture);
     glDeleteTextures(UI_IMAGE_COUNT, uiTextures);
+    glDeleteTextures(SKY_IMAGE_COUNT, skyTextures);
     glDeleteBuffers(1, &dynamicVBO);
     glDeleteVertexArrays(1, &dynamicVAO);
     glDeleteBuffers(1, &VBO);
@@ -173,13 +175,26 @@ void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::v
     glUniform3fv(uniforms.viewPos, 1, glm::value_ptr(viewPos));
     glUniform3fv(uniforms.lightPos, 1, glm::value_ptr(light.position));
     glUniform3fv(uniforms.lightColor, 1, glm::value_ptr(light.color));
-    glUniform1f(uniforms.ambientStrength, AMBIENT_STRENGTH);
+    glUniform1f(uniforms.ambientStrength, light.ambient);
     glUniform1f(uniforms.shininess, SHININESS);
-    glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(background));
-    glUniform1f(uniforms.fogAmount, FOG_MAX_AMOUNT);
+    glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(light.fogColor));
+    glUniform1f(uniforms.fogAmount, light.fogMax);
+    glUniform1f(uniforms.fogStart, light.fogStart);
+    glUniform1f(uniforms.fogRange, std::max(light.fogRange, 0.01f));
+    // 불빛 배열: 위치·색 배열을 첫 원소 위치에 개수만큼 한 번에 넘긴다.
+    int fireCount = std::clamp(light.fireCount, 0, MAX_FIRE_LIGHTS);
+    glUniform1i(uniforms.fireCount, fireCount);
+    if (fireCount > 0)
+    {
+        glUniform3fv(uniforms.firePos, fireCount, glm::value_ptr(light.firePos[0]));
+        glUniform3fv(uniforms.fireColor, fireCount, glm::value_ptr(light.fireColor[0]));
+    }
     glUniform1f(uniforms.alpha, 1.0f);
     glUniform1i(uniforms.useTexture, 0);
     sceneViewPos = viewPos;
+    sceneView = view;
+    sceneProjection = projection;
+    sceneFogAmount = light.fogMax;
     transparentCount = 0;
 }
 
@@ -239,12 +254,13 @@ void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, con
     item.color = color;
     item.alpha = alpha;
     item.lit = lit;
+    item.fogged = true;
     item.distance = glm::length(glm::vec3(item.model[3]) - sceneViewPos); // model[3] = 육면체 중심의 월드 위치.
     AddTransparent(item);
 }
 
 void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLuint texture, const glm::vec3 &color,
-                         float alpha)
+                         float alpha, bool lit, bool fogged)
 {
     TransparentItem item{};
     item.isQuad = true;
@@ -260,7 +276,8 @@ void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLu
     item.texture = texture;
     item.color = color;
     item.alpha = alpha;
-    item.lit = true;
+    item.lit = lit;
+    item.fogged = fogged;
     glm::vec3 center = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
     item.distance = glm::length(center - sceneViewPos);
     AddTransparent(item);
@@ -275,9 +292,53 @@ static void DrawQuadItem(const TransparentItem &item)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, item.texture);
     glUniform1i(uniforms.useTexture, 1);
+    if (!item.fogged) { glUniform1f(uniforms.fogAmount, 0.0f); }
     DrawShape({0, 6}, item.model, item.color, item.lit);
+    if (!item.fogged) { glUniform1f(uniforms.fogAmount, sceneFogAmount); }
     glUniform1i(uniforms.useTexture, 0);
     glBindVertexArray(VAO);
+}
+
+void DrawBackgroundQuad(const glm::vec2 &ndcMin, const glm::vec2 &ndcMax, const glm::vec2 uvs[4], GLuint texture,
+                        const glm::vec4 &rgba)
+{
+    // 실습31의 배경 평면: 깊이 검사·쓰기를 끄고 맨 먼저 그리므로 뒤에 그리는 월드 물체가 항상 위에 덮인다.
+    // view·projection을 단위행렬로 두면 정점 좌표가 곧 화면 좌표(NDC, -1 ~ 1)다.
+    const glm::mat4 identity(1.0f);
+    glUniformMatrix4fv(uniforms.view, 1, GL_FALSE, glm::value_ptr(identity));
+    glUniformMatrix4fv(uniforms.projection, 1, GL_FALSE, glm::value_ptr(identity));
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUniform1f(uniforms.fogAmount, 0.0f);
+    glUniform1f(uniforms.alpha, rgba.a);
+
+    const glm::vec3 corners[4]{{ndcMin.x, ndcMin.y, 0.0f}, {ndcMax.x, ndcMin.y, 0.0f}, {ndcMax.x, ndcMax.y, 0.0f}, {ndcMin.x, ndcMax.y, 0.0f}};
+    TransparentItem item{};
+    item.model = identity;
+    const int order[6]{0, 1, 2, 0, 2, 3};
+    for (int i = 0; i < 6; ++i)
+    {
+        const glm::vec3 &p = corners[order[i]];
+        item.quad[i] = {p.x, p.y, p.z, 0.0f, 0.0f, 1.0f, uvs[order[i]].x, uvs[order[i]].y};
+    }
+    item.texture = texture;
+    item.color = glm::vec3(rgba);
+    item.lit = false;
+    item.fogged = true; // 안개는 위에서 이미 껐다.
+    DrawQuadItem(item);
+
+    // 월드 그리기 상태로 되돌린다.
+    glUniform1f(uniforms.alpha, 1.0f);
+    glUniform1f(uniforms.fogAmount, sceneFogAmount);
+    glUniformMatrix4fv(uniforms.view, 1, GL_FALSE, glm::value_ptr(sceneView));
+    glUniformMatrix4fv(uniforms.projection, 1, GL_FALSE, glm::value_ptr(sceneProjection));
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void DrawTransparentObjects()

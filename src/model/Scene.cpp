@@ -4,6 +4,8 @@
 #include "model/Models.h"
 #include "model/Props.h"
 #include "model/Rabbit.h"
+#include "model/Shadows.h"
+#include "model/Sky.h"
 #include "render/Renderer.h"
 
 // 바닥·절벽을 그리는 z 범위. 불 위치 계산도 같은 범위를 쓴다.
@@ -36,7 +38,12 @@ static WallStyle StageWallStyle(const GameState &state)
 
 glm::vec3 WorldSkyColor(const GameState &state)
 {
-    return CurrentStage(state).skyColor;
+    return StageHorizonColor(state);
+}
+
+const std::vector<FireSpot> &WorldFireSpots()
+{
+    return fireSpots;
 }
 
 void BuildStageWorld(const GameState &state)
@@ -167,6 +174,12 @@ void DrawWorld(const GameState &state, float time, bool decorations)
     if (state.stageIndex == TUTORIAL_STAGE)
     {
         DrawRabbitBuddy(glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
+    }
+    // 바닥 그림자와 출구의 빛(반투명 목록에 넣는다). 미니맵(decorations = false)에서는 그리지 않는다.
+    if (decorations)
+    {
+        DrawShadows(state, time);
+        DrawExitLight(state, time);
     }
 }
 

@@ -98,6 +98,11 @@ GLuint make_shaderProgram()
     uniforms.shininess = UniformLocation(program, "shininess");
     uniforms.fogColor = UniformLocation(program, "fogColor");
     uniforms.fogAmount = UniformLocation(program, "fogAmount");
+    uniforms.fogStart = UniformLocation(program, "fogStart");
+    uniforms.fogRange = UniformLocation(program, "fogRange");
+    uniforms.fireCount = UniformLocation(program, "fireCount");
+    uniforms.firePos = UniformLocation(program, "firePos");
+    uniforms.fireColor = UniformLocation(program, "fireColor");
 
     glUseProgram(program);
     glUniform1i(uniforms.outTexture, 0); // sampler2D가 읽을 텍스처 유닛은 GL_TEXTURE0.

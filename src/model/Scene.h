@@ -2,6 +2,7 @@
 // core/Game.cpp의 DrawScene()이 BeginScene() 뒤에 DrawWorld()를 한 번 부른다(실습의 DrawBox() 역할).
 #pragma once
 #include "core/GameState.h"
+#include "model/Models.h"
 
 // 스테이지를 새로 만든 직후 한 번 부른다: 균열·강 자리를 비운 바닥 정점을 다시 올리고, 불타는 나무 위치를 다시 계산한다.
 void BuildStageWorld(const GameState &state);
@@ -16,8 +17,11 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
 // decorations가 false면 장식(구조물)을 그리지 않는다(미니맵은 위에서 내려다보므로 길 위 구조물이 길을 가린다).
 void DrawWorld(const GameState &state, float time, bool decorations = true);
 
-// 지금 스테이지의 하늘·안개 색(StageDef::skyColor).
+// 지금 지평선(하늘 아래쪽·안개·화면 지우는) 색. 진행도에 따라 바뀌고 출구 근처에서 밝아진다(Sky.cpp StageHorizonColor).
 glm::vec3 WorldSkyColor(const GameState &state);
+
+// 불 위치 목록: 절벽의 불타는 나무 + 구조물(AppendPropFireSpots)의 불. 불꽃 조각을 내는 자리이며 불빛 광원 후보이기도 하다.
+const std::vector<FireSpot> &WorldFireSpots();
 
 // ── 전시 장면(--showcase) ──
 // 동물 4종(코끼리는 코를 든 것·내린 것, 하마는 물속 하나·땅 위 하나)과 장애물 4종 + 통나무를 한 화면에 늘어놓는다.

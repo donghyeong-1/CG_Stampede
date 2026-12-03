@@ -22,5 +22,13 @@ constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
 extern GLuint uiTextures[UI_IMAGE_COUNT];
 inline GLuint UiTexture(UiImage image) { return uiTextures[static_cast<int>(image)]; }
 
+// 하늘·빛 그림(tools/make_sky_textures.py가 만든 assets/textures/sky/*.png, 알파 포함). 순서는 SKY_IMAGE_FILES와 같다.
+// Gradient: 하늘 그라데이션(흰색, 알파만), Clouds: 연기·구름 띠(가로 반복), Sun / Moon: 해·달 원반,
+// Shadow: 둥근 그림자, Beam: 출구의 빛기둥.
+enum class SkyImage { Gradient, Clouds, Sun, Moon, Shadow, Beam, Count };
+constexpr int SKY_IMAGE_COUNT = static_cast<int>(SkyImage::Count);
+extern GLuint skyTextures[SKY_IMAGE_COUNT];
+inline GLuint SkyTexture(SkyImage image) { return skyTextures[static_cast<int>(image)]; }
+
 // 바닥·물 텍스처를 만든다(GL_REPEAT, mipmap). 그림을 읽지 못해도 체크 무늬로 대신하므로 항상 텍스처가 생긴다.
 void InitTexture();
