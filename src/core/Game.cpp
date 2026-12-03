@@ -342,12 +342,39 @@ static void ShowTestScreen(const std::string &screen, int stageIndex)
         gameState.tutorial.step = stepValues[i];
         CloseTutorialPanel(gameState);
     }
-    if (screen == "result" || screen == "fail")
+    // 토끼 안내 종이 확인용: 훈련장 그 단계의 종이를 연 채로(tutorial-panel-steer … -done), 첫 만남 종이(hint-fire, hint-river).
+    const char *panels[]{"tutorial-panel-steer", "tutorial-panel-dodge", "tutorial-panel-mount", "tutorial-panel-leap", "tutorial-panel-charge",
+                         "tutorial-panel-done"};
+    for (int i = 0; i < 6; ++i)
     {
-        // 예시 값: 성공은 기준 시간 안·체력 1(별 2개), 실패는 체력 0.
+        if (screen != panels[i]) { continue; }
+        gameState.tutorial.step = static_cast<TutorialStep>(i + 1); // Steer = 1 … Done = 6
+        gameState.tutorial.panelOpen = true;
+    }
+    if (screen == "hint-fire" || screen == "hint-river")
+    {
+        gameState.tutorial.hint = static_cast<int>(screen == "hint-fire" ? ObstacleType::FireWall : ObstacleType::River);
+        gameState.tutorial.panelOpen = true;
+    }
+    // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water. 그냥 fail은 착지 실패.
+    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water"};
+    const HurtCause causeValues[]{HurtCause::MissedJump, HurtCause::Crack, HurtCause::Rock, HurtCause::Log, HurtCause::Fire, HurtCause::Water};
+    bool fail = screen == "fail";
+    for (int i = 0; i < 6; ++i)
+    {
+        if (screen == causes[i])
+        {
+            fail = true;
+            gameState.player.hurtCause = causeValues[i];
+        }
+    }
+    if (screen == "fail") { gameState.player.hurtCause = HurtCause::MissedJump; }
+    if (screen == "result" || screen == "result-full" || fail)
+    {
+        // 예시 값: result는 기준 시간 안·체력 1(별 2개), result-full은 체력 3(별 3개), 실패는 체력 0.
         gameState.mode = GameMode::Result;
-        gameState.resultSuccess = screen == "result";
-        gameState.player.hp = gameState.resultSuccess ? 1 : 0;
+        gameState.resultSuccess = !fail;
+        gameState.player.hp = fail ? 0 : (screen == "result-full" ? START_HP : 1);
         gameState.time = CurrentStage(gameState).starTime * 0.8f;
         FinishResult();
     }
@@ -671,10 +698,10 @@ static void UpdateEffects(float dt)
 
 static void UpdateWindowTitle()
 {
+    // 창 제목은 게임 이름과, 스테이지 안에서는 스테이지 이름만(상태 표시는 화면 안에서 한다).
     std::string title = "STAMPEDE";
-    if (gameState.mode == GameMode::Playing) { title += " | " + StageLabel(gameState.stageIndex) + " | HP " + std::to_string(gameState.player.hp); }
-    if (gameState.mode == GameMode::Playing && gameState.paused) { title += " | PAUSED"; }
-    if (gameState.mode == GameMode::Result) { title += gameState.resultSuccess ? " | CLEAR" : " | FAILED"; }
+    bool inStage = gameState.mode == GameMode::Intro || gameState.mode == GameMode::Playing || gameState.mode == GameMode::Result;
+    if (inStage && showcaseView < 0) { title += " - " + StageName(gameState.stageIndex); }
     if (title != lastTitle)
     {
         glfwSetWindowTitle(gameWindow, title.c_str());

@@ -169,7 +169,7 @@ void DrawWorldGuideLabels(const GameState &state)
     {
         if (animal->id != player.mountedAnimalId) { WorldLabel(state, AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), "클릭!", light); }
     }
-    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "피하자!", orange); }
+    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "비켜!", orange); }
     if (const Obstacle *obstacle = FocusObstacle(state, focus))
     {
         WorldLabel(state, SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서", light, "Space");

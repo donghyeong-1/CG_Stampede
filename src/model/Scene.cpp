@@ -2,6 +2,7 @@
 #include "fx/Particles.h"
 #include "logic/Stage.h"
 #include "model/Models.h"
+#include "model/Rabbit.h"
 #include "render/Renderer.h"
 
 // 바닥·절벽을 그리는 z 범위. 불 위치 계산도 같은 범위를 쓴다.
@@ -149,6 +150,11 @@ void DrawWorld(const GameState &state, float time)
     if (!blinkHidden && player.position.y > -6.0f)
     {
         DrawMonkey(player.position, time, player.isJumping);
+    }
+    // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
+    if (state.stageIndex == TUTORIAL_STAGE)
+    {
+        DrawRabbitBuddy(glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
     }
 }
 

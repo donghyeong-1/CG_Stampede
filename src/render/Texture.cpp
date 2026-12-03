@@ -13,6 +13,7 @@ static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
     "star.png", "star_empty.png", "heart.png", "heart_empty.png", "paw.png", "nail.png", "flag.png", "hourglass.png",
     "key.png", "monkey.png", "icon_crack.png", "icon_rock.png", "icon_fire.png", "icon_river.png", "arrow.png",
     "animal_gazelle.png", "animal_bison.png", "animal_elephant.png", "animal_hippo.png", "shade_v.png", "shade_h.png",
+    "rabbit.png", "rabbit_oops.png", "speech_tail.png", "check.png", "mouse.png", "dot.png", "ring.png",
 };
 
 static const char *FLOOR_TEXTURE_FILES[FLOOR_TEXTURE_COUNT]{

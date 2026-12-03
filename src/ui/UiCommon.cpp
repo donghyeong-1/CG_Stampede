@@ -22,7 +22,7 @@ static const AnimalInfo ANIMAL_INFOS[ANIMAL_TYPE_COUNT]{
     {"가젤", "도약", {0.86f, 0.63f, 0.36f}},
     {"들소", "돌진", {0.45f, 0.28f, 0.16f}},
     {"코끼리", "물 뿌리기", {0.62f, 0.63f, 0.66f}},
-    {"하마", "헤엄", {0.58f, 0.46f, 0.64f}},
+    {"하마", "가속", {0.58f, 0.46f, 0.64f}}, // Space 능력은 가속(강을 건너는 것은 타고 있기만 하면 된다).
 };
 // 순서는 enum class ObstacleType과 같다.
 static const UiImage OBSTACLE_IMAGES[OBSTACLE_TYPE_COUNT]{UiImage::IconCrack, UiImage::IconRock, UiImage::IconFire,
@@ -165,6 +165,25 @@ float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, 
     DrawUiRect(frame, x, y, width, height, tint, UiTexture(UiImage::Key));
     Ink(frame, key, x + width * 0.5f, y + height * 0.2f, size, lit ? UI_INK : glm::vec4(glm::vec3(UI_INK), 0.5f), TextAlign::Center);
     return width;
+}
+
+glm::mat4 DrawRabbitBubble(float faceX, float faceY, float face, float bubbleW, float bubbleH, bool oops, float tilt)
+{
+    float tail = face * 0.32f;
+    float paperX = faceX + face * 0.42f + tail + bubbleW * 0.5f;
+    glm::mat4 bubble = UiPivot(paperX, faceY, tilt);
+    DrawPaper(bubble, bubbleW, bubbleH);
+    // 꼬리: 종이 왼쪽 끝에 붙여 토끼 쪽을 가리킨다(종이와 같은 색이라 종이에서 이어져 나온 것처럼 보인다).
+    DrawUiRect(bubble, -bubbleW * 0.5f - tail + 1.0f, -tail * 0.45f, tail, tail * 0.9f, glm::vec4(1.0f), UiTexture(UiImage::SpeechTail));
+    DrawIcon(glm::mat4(1.0f), static_cast<int>(oops ? UiImage::RabbitOops : UiImage::Rabbit), faceX, faceY, face, glm::vec4(1.0f),
+             oops ? -6.0f : 4.0f * std::sin(UiTime() * 2.0f));
+    return bubble;
+}
+
+float DrawMouseIcon(const glm::mat4 &frame, float x, float y, float height)
+{
+    DrawUiRect(frame, x - height * 0.18f, y, height, height, glm::vec4(1.0f), UiTexture(UiImage::Mouse));
+    return height * 0.64f; // 그림 칸 안에서 마우스가 차지하는 폭.
 }
 
 void DrawWarmShade(float w, float h, bool left, bool topBottom, float strength)

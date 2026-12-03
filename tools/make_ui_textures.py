@@ -14,6 +14,10 @@
  - icon_crack.png, icon_rock.png, icon_fire.png, icon_river.png   장애물 그림
  - arrow.png                         손으로 칠한 오른쪽 화살표
  - animal_gazelle/bison/elephant/hippo.png   동물 옆모습(짙은 갈색 외곽선). HUD 초상·꼬리표·스테이지 판·인트로가 함께 쓴다
+ - rabbit.png, rabbit_oops.png       안내하는 토끼 얼굴(보통 / 실패 화면의 "아이고")
+ - speech_tail.png                   말풍선 꼬리(종이 색, 토끼 쪽을 가리킨다)
+ - check.png, mouse.png              맞는 동물 확인 표시, 마우스(왼쪽 버튼을 칠함)
+ - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
  - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
 
 모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
@@ -429,6 +433,76 @@ def paint_hippo(d, S):
     d.ellipse([S * 0.850, S * 0.184, S * 0.886, S * 0.220], fill=dark)
 
 
+def paint_rabbit(oops):
+    """토끼 얼굴(앞모습). 보통: 웃는 눈. oops(아이고): 질끈 감은 눈(> <), 벌린 입, 한쪽 귀가 꺾이고 땀방울."""
+    def paint(d, S):
+        fur, inner, pink = (238, 230, 216, 255), (226, 168, 168, 255), (222, 120, 128, 255)
+        ink = INK + (255,)
+        # 귀: 보통은 둘 다 서고, 아이고는 오른쪽 귀가 바깥으로 꺾인다.
+        d.ellipse([S * 0.26, S * 0.02, S * 0.42, S * 0.5], fill=fur)
+        d.ellipse([S * 0.3, S * 0.08, S * 0.38, S * 0.44], fill=inner)
+        if oops:
+            d.polygon([(S * 0.58, S * 0.4), (S * 0.62, S * 0.2), (S * 0.9, S * 0.08), (S * 0.96, S * 0.16), (S * 0.72, S * 0.3), (S * 0.72, S * 0.42)],
+                      fill=fur)
+            d.polygon([(S * 0.64, S * 0.3), (S * 0.66, S * 0.22), (S * 0.88, S * 0.13), (S * 0.7, S * 0.27)], fill=inner)
+        else:
+            d.ellipse([S * 0.58, S * 0.02, S * 0.74, S * 0.5], fill=fur)
+            d.ellipse([S * 0.62, S * 0.08, S * 0.7, S * 0.44], fill=inner)
+        d.ellipse([S * 0.16, S * 0.34, S * 0.84, S * 0.96], fill=fur)
+        d.ellipse([S * 0.22, S * 0.66, S * 0.36, S * 0.76], fill=(240, 176, 168, 255))   # 볼
+        d.ellipse([S * 0.64, S * 0.66, S * 0.78, S * 0.76], fill=(240, 176, 168, 255))
+        w = int(S * 0.035)
+        if oops:
+            for cx, sign in ((0.37, 1), (0.63, -1)):   # > <
+                d.line([(S * (cx - 0.05 * sign), S * 0.52), (S * (cx + 0.04 * sign), S * 0.57), (S * (cx - 0.05 * sign), S * 0.62)], fill=ink, width=w,
+                       joint="curve")
+            d.ellipse([S * 0.44, S * 0.7, S * 0.56, S * 0.84], fill=(120, 44, 40, 255))     # 벌린 입
+            d.polygon([(S * 0.84, S * 0.4), (S * 0.8, S * 0.5), (S * 0.84, S * 0.54), (S * 0.88, S * 0.5)], fill=(120, 170, 210, 255))  # 땀
+        else:
+            d.ellipse([S * 0.33, S * 0.52, S * 0.42, S * 0.62], fill=ink)
+            d.ellipse([S * 0.58, S * 0.52, S * 0.67, S * 0.62], fill=ink)
+            d.ellipse([S * 0.355, S * 0.535, S * 0.385, S * 0.565], fill=(250, 250, 240, 255))
+            d.ellipse([S * 0.605, S * 0.535, S * 0.635, S * 0.565], fill=(250, 250, 240, 255))
+            d.arc([S * 0.42, S * 0.7, S * 0.5, S * 0.78], 0, 180, fill=ink, width=w)
+            d.arc([S * 0.5, S * 0.7, S * 0.58, S * 0.78], 0, 180, fill=ink, width=w)
+        d.polygon([(S * 0.46, S * 0.66), (S * 0.54, S * 0.66), (S * 0.5, S * 0.71)], fill=pink)  # 코
+    return paint
+
+
+def speech_tail(name):
+    """말풍선 꼬리: 오른쪽 변이 종이에 붙고 왼쪽 끝이 말하는 토끼를 가리킨다. 종이와 같은 색, 비스듬한 두 변에만 먹선."""
+    S = 256
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pts = [(S * 1.0, S * 0.18), (S * 0.02, S * 0.62), (S * 1.0, S * 0.82)]
+    d.polygon(pts, fill=(214, 200, 171, 255))
+    d.line([pts[0], pts[1], pts[2]], fill=INK + (255,), width=int(S * 0.05), joint="curve")
+    im.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
+def paint_check(d, S):
+    d.line([(S * 0.16, S * 0.52), (S * 0.4, S * 0.76), (S * 0.86, S * 0.22)], fill=(132, 206, 86, 255), width=int(S * 0.16), joint="curve")
+
+
+def paint_mouse(d, S):
+    d.rounded_rectangle([S * 0.24, S * 0.08, S * 0.76, S * 0.92], radius=S * 0.26, fill=CREAM + (255,))
+    d.pieslice([S * 0.24, S * 0.08, S * 0.76, S * 0.6], 180, 270, fill=EMBER + (255,))
+    d.rectangle([S * 0.24, S * 0.34, S * 0.5, S * 0.42], fill=EMBER + (255,))
+    d.line([(S * 0.5, S * 0.08), (S * 0.5, S * 0.42)], fill=INK + (255,), width=int(S * 0.03))
+    d.line([(S * 0.24, S * 0.42), (S * 0.76, S * 0.42)], fill=INK + (255,), width=int(S * 0.03))
+
+
+def paint_dot(d, S):
+    d.ellipse([S * 0.18, S * 0.18, S * 0.82, S * 0.82], fill=EMBER + (255,))
+
+
+def ring(name):
+    S = 512
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([S * 0.2, S * 0.2, S * 0.8, S * 0.8], outline=INK + (255,), width=int(S * 0.09))
+    im.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
 def gradient(name, horizontal):
     """한쪽 끝이 진하고 반대쪽으로 부드럽게 옅어지는 띠(알파 = (1 − t)²). 256단계라 계단이 보이지 않는다."""
     n = 256
@@ -471,6 +545,13 @@ def main():
     outlined("animal_bison.png", paint_bison)
     outlined("animal_elephant.png", paint_elephant)
     outlined("animal_hippo.png", paint_hippo)
+    outlined("rabbit.png", paint_rabbit(False))
+    outlined("rabbit_oops.png", paint_rabbit(True))
+    speech_tail("speech_tail.png")
+    outlined("check.png", paint_check, 64)
+    outlined("mouse.png", paint_mouse, 64)
+    outlined("dot.png", paint_dot, 64)
+    ring("ring.png")
     gradient("shade_v.png", False)
     gradient("shade_h.png", True)
     print("saved to", OUT_DIR)

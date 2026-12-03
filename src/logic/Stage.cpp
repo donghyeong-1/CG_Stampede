@@ -102,7 +102,7 @@ const StageDef STAGES[]{
         50.0f,
     },
     {
-        "강기슭 탈출",
+        "새벽 강기슭",
         160.0f,
         AnimalType::Bison,
         2.0f,

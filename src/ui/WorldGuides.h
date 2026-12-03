@@ -11,7 +11,7 @@
 // DrawScene()에서 DrawWorld 뒤, DrawTransparentObjects 앞에 부른다(반투명 고리는 목록에 넣기만 한다).
 void DrawWorldGuides(const GameState &state, float time);
 
-// 튜토리얼 강조의 글자("클릭해서 가젤로!", "통나무를 피하자!", "여기서 Space"). 월드 좌표를 화면 픽셀로 바꿔 UI로 그린다.
+// 튜토리얼 강조의 글자("클릭!", "비켜!", "여기서" + Space 키 그림). 월드 좌표를 화면 픽셀로 바꿔 UI로 그린다.
 // BeginUi 뒤, HUD보다 먼저 부른다. 안내 패널이 떠 있으면 그리지 않는다.
 void DrawWorldGuideLabels(const GameState &state);
 
