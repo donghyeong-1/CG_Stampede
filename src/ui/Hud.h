@@ -1,14 +1,9 @@
-// 타이틀·HUD·결과 화면과 버튼 배치. 글자는 DrawLabel(한글 가능)로 그린다.
-// 배치와 글자 크기는 프레임버퍼 높이 비율 기준이며, 버튼은 그리기와 클릭 판정이 같은 함수(ButtonRect)를 쓴다.
+// 플레이 중 HUD(체력·탑승 동물·능력·진행 막대·다음 장애물·알림·조작 안내·조준)와 튜토리얼 안내 패널.
+// 배치와 글자 크기는 UiUnit(창 높이 기준) 비율이며, 동물·장애물 이름은 UiCommon의 표 하나에서 가져온다.
 #pragma once
-#include "core/GameState.h"
-#include "render/Renderer.h"
+#include "ui/UiCommon.h"
 
-enum class UiButton { None, Start, Restart, Quit };
-
-// 현재 모드에서 마우스(프레임버퍼 픽셀)가 가리키는 버튼. 없으면 None.
-UiButton HitButton(GameMode mode, float mouseX, float mouseY, int framebufferWidth, int framebufferHeight);
-
-void DrawTitle(const GameState &state);
 void DrawPlayingHud(const GameState &state);
-void DrawResult(const GameState &state);
+
+// state.tutorial.panelOpen일 때 화면 가운데에 안내 패널(제목, 안내 2~3줄, "Enter / 클릭: 계속")을 그린다.
+void DrawTutorialPanel(const GameState &state);

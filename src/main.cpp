@@ -14,23 +14,50 @@ struct Shot
     bool done;
 };
 
+// --stage 값: 1~3은 본 스테이지(STAGES 인덱스 0~2), t는 훈련장. 잘못된 값은 -1.
+static int ParseStage(const std::string &value)
+{
+    if (value == "t" || value == "T") { return TUTORIAL_STAGE; }
+    int number = std::atoi(value.c_str());
+    return number >= 1 && number <= PLAY_STAGE_COUNT ? number - 1 : -1;
+}
+
 // 실행 옵션(검증용. 옵션 없이 실행하면 일반 게임):
 //   --selftest             창 없이 규칙을 검증하고 종료한다(실패 수가 종료 코드).
-//   --autoplay             자동으로 시작해 플레이한다.
+//   --savetest <파일>       저장 파일 쓰기·읽기를 그 파일로 왕복 확인하고 종료한다(실패 수가 종료 코드).
+//   --autoplay             타이틀 → 스테이지 선택 → 인트로를 스스로 넘기고 플레이한다(소리 끔, 저장 안 함).
+//   --stage <1|2|3|t>      그 스테이지로 바로 인트로를 시작한다(--autoplay·--screen과 함께 쓰면 그 스테이지).
+//   --screen <이름>         그 화면을 바로 띄운다: title, select, intro, countdown, play, pause, result(성공), fail(실패), tutorial.
+//                          화면을 지정하면 저장 파일을 쓰지 않는다.
+//   --window <폭> <높이>    창 크기(기본 1280 × 720).
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
 //   --exit-after <초>      해당 시각에 종료한다.
 //   --showcase [카메라] [바닥]  동물·장애물 전시 장면(카메라 0~4, 바닥 텍스처 0~2. 생략하면 0).
 int main(int argc, char **argv)
 {
     std::vector<Shot> shots;
-    bool autoPlay = false;
+    LaunchOptions options;
+    int windowWidth = WINDOW_WIDTH, windowHeight = WINDOW_HEIGHT;
     double exitAfter = -1.0;
     int showcaseView = -1, showcaseFloor = 0; // --showcase [카메라 번호] [바닥 텍스처 번호]
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
         if (arg == "--selftest") { return RunSelfTest(); }
-        if (arg == "--autoplay") { autoPlay = true; }
+        if (arg == "--savetest" && i + 1 < argc) { return RunSaveTest(argv[i + 1]); }
+        if (arg == "--autoplay") { options.autoPlay = true; }
+        if (arg == "--stage" && i + 1 < argc)
+        {
+            options.stage = ParseStage(argv[++i]);
+            if (options.stage < 0) { std::cerr << "--stage: 1, 2, 3, t 중 하나\n"; }
+        }
+        if (arg == "--screen" && i + 1 < argc) { options.screen = argv[++i]; }
+        if (arg == "--window" && i + 2 < argc)
+        {
+            windowWidth = std::max(320, std::atoi(argv[i + 1]));
+            windowHeight = std::max(240, std::atoi(argv[i + 2]));
+            i += 2;
+        }
         if (arg == "--shot" && i + 2 < argc)
         {
             shots.push_back({std::atof(argv[i + 1]), argv[i + 2], false});
@@ -53,7 +80,7 @@ int main(int argc, char **argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "STAMPEDE", nullptr, nullptr);
+    GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "STAMPEDE", nullptr, nullptr);
     if (!window)
     {
         glfwTerminate();
@@ -89,7 +116,7 @@ int main(int argc, char **argv)
     }
     InitBuffer();
     InitTexture();
-    InitGame(window, autoPlay);
+    InitGame(window, options);
     if (showcaseView >= 0) { StartShowcase(showcaseView, showcaseFloor); }
 
     double lastTime = glfwGetTime();

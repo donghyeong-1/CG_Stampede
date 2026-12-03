@@ -312,6 +312,21 @@ void DrawTransparentObjects()
     transparentCount = 0;
 }
 
+// ── 뷰포트 분할(실습22) ──
+void BeginViewport(int x, int y, int width, int height)
+{
+    // glClear는 glViewport의 영향을 받지 않는다. 영역만 지우려면 시저를 함께 설정한다(실습22 DrawBox).
+    glViewport(x, y, width, height);
+    glScissor(x, y, width, height);
+    glEnable(GL_SCISSOR_TEST);
+}
+
+void EndViewport(int framebufferWidth, int framebufferHeight)
+{
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, framebufferWidth, framebufferHeight);
+}
+
 // ── UI(2D) ──
 void BeginUi(int framebufferWidth, int framebufferHeight)
 {
