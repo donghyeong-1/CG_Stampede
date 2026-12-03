@@ -56,6 +56,12 @@ void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, con
 void DrawTransparentObjects();
 
 // ── UI(2D) ──  좌표는 프레임버퍼 픽셀, 좌상단 원점.
+// ── 뷰포트 분할(미니맵, 실습22) ──  좌표는 프레임버퍼 픽셀, 좌하단 원점(OpenGL 뷰포트 기준).
+// glViewport와 glScissor를 같은 영역으로 잡고 시저 검사를 켠다. 이후 BeginScene의 glClear도 이 영역만 지운다.
+void BeginViewport(int x, int y, int width, int height);
+// 시저 검사를 끄고 뷰포트를 화면 전체로 되돌린다.
+void EndViewport(int framebufferWidth, int framebufferHeight);
+
 // 같은 셰이더로 useLighting = false, view = 단위행렬, projection = glm::ortho(0, w, h, 0, -1, 1)을 넘긴다.
 void BeginUi(int framebufferWidth, int framebufferHeight);
 void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba);

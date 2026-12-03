@@ -57,20 +57,55 @@
   - Q 자동 플레이로 찍은 화면이 매번 같은가? / A 규칙은 같지만 프레임 시간(dt)이 실행마다 조금 달라 위치가 약간씩 다르다. 구도·모델·UI가 같은지 눈으로 비교하는 용도다.
 - 직접 확인하는 방법: `bin\Release`에서 `Stampede.exe --autoplay --shot 5 play5.bmp --exit-after 6`을 실행하면 `play5.bmp`가 생긴다. `Stampede.exe --selftest`는 `SELFTEST OK (0 failed)`를 출력한다.
 
-### 최고 기록 파일
-- 무엇을 하는가: 탈출에 성공한 가장 빠른 기록(초)을 실행 파일 옆 `best_record.txt`에 저장해, 다시 실행해도 결과 화면에 "최고 기록"이 나온다.
+### 저장 파일(`save.txt`)과 별 계산
+- 무엇을 하는가: 튜토리얼 완료 여부, 열린 스테이지 수, 스테이지별 최고 기록·최고 별 수를 실행 파일 옆 `save.txt`에 남긴다. 다시 실행하면 스테이지 선택 카드에 잠김·별·최고 기록이 그대로 나온다. 예전 `best_record.txt`(기록 하나)는 이것으로 바꿨다.
 - 왜 수업 방식으로 안 되는가: 수업은 파일 저장을 다루지 않는다(셰이더·이미지 읽기만 한다).
-- 동작 순서: 1) `InitGame`에서 `ExecutableFolder() / "best_record.txt"`를 `std::ifstream`으로 열어 실수 하나를 읽는다. 0보다 크면 `bestTime`으로 쓴다. 2) 결과가 성공이면 `FinishRecord`가 `bestTime`이 없거나 이번 기록이 더 짧은지 비교해 `newRecord`를 정한다. 3) 새 기록이면 `bestTime`을 바꾸고, 자동 플레이가 아니면 `std::ofstream`으로 파일을 덮어쓴다(`기록\n` 한 줄). 4) 결과 화면이 `newRecord`면 "신기록!"을 노란색으로 표시한다.
-- 코드 위치: `src/core/Game.cpp:InitGame`, `FinishRecord`, `src/core/Platform.cpp:ExecutableFolder`, `src/ui/Hud.cpp:DrawResult`
-- 수업 내용과 닿는 부분: 없음(C++ 표준 파일 입출력). 실행 파일 폴더를 구하는 방법은 실습의 `AssetPath`와 같다(`GetModuleFileNameW`).
+- 동작 순서: 1) `InitGame`이 `ReadSaveFile(ExecutableFolder() / "save.txt", state.save)`로 읽는다. 없거나 깨졌으면 처음 상태(스테이지 1만 열림)로 시작한다. 2) 규칙이 `Result`로 바꾼 프레임에 `FinishResult`가 성공이면 `ComputeStars` → `ApplyClearToSave` → `WriteSaveFile` 순서로 부른다. 3) 별 = 클리어 1 + 남은 체력 ≥ `STAR_HP_REQUIRED`(2) 1 + 기준 시간 이내 1(지금 임시 기준: 스테이지 길이 × 0.4초, 스테이지 1 = 40초). 4) `ApplyClearToSave`는 다음 스테이지를 열고(`unlockedStages = max(지금, 번호 + 2)`), 기록은 더 짧을 때만, 별은 더 많을 때만 바꾼다. 훈련장이면 `tutorialDone = 1`만 켠다. 5) 신기록 여부는 반영 전 기록과 비교해 `newRecord`에 둔다.
+- 파일 형식(글자 파일, 줄마다 이름과 값, `#`으로 시작하면 주석):
+  ```
+  # STAMPEDE save
+  tutorialDone 1
+  unlockedStages 2
+  stage 1 24.6000004 3     ← 스테이지 번호, 최고 기록(초, 0이면 없음), 최고 별 수
+  stage 2 0 0
+  stage 3 0 0
+  ```
+- 코드 위치: `src/core/Game.cpp:ReadSaveFile`, `WriteSaveFile`, `FinishResult`, `RunSaveTest`, (임시) `ComputeStars`, `ApplyClearToSave`, `src/ui/Menu.cpp:DrawStageCard`, `DrawResult`
+- 수업 내용과 닿는 부분: 없음(C++ 표준 파일 입출력 `std::ifstream`·`std::ofstream`). 실행 파일 폴더를 구하는 방법은 실습의 `AssetPath`와 같다(`GetModuleFileNameW`).
 - 받을 만한 질문과 답:
-  - Q 왜 작업 폴더가 아니라 실행 파일 옆에 저장하나? / A Visual Studio에서 실행하면 작업 폴더가 프로젝트 폴더이고, 탐색기에서 실행하면 `bin\Release`라 위치가 달라진다. 실행 파일 폴더는 어떻게 실행해도 같다.
-  - Q 자동 플레이 기록은 왜 저장하지 않나? / A 검증용 봇의 기록이 사람의 최고 기록을 덮어쓰지 않게 하기 위해서다. 화면에는 표시한다.
-  - Q 파일이 깨졌거나 없으면? / A 읽기가 실패하거나 0 이하면 기록이 없는 것으로 보고 시작한다. 프로그램이 멈추지 않는다.
-  - Q git에 올라가나? / A `bin/`은 `.gitignore`에 있어 PC마다 따로 남는다.
-- 직접 확인하는 방법: 한 판을 성공한 뒤 `bin\Release\best_record.txt`를 열어 본다. 파일을 지우고 다시 실행하면 결과 화면에 최고 기록이 처음 값으로 나온다.
+  - Q 왜 이진 파일이 아니라 글자 파일인가? / A 메모장으로 열어 값이 맞는지 바로 볼 수 있고, 줄마다 이름이 있어 항목이 늘어도 예전 파일을 읽을 수 있다(모르는 이름의 줄은 건너뛴다).
+  - Q 기록을 소수점 9자리로 쓰는 이유는? / A `float`는 10진 9자리면 다시 읽었을 때 정확히 같은 값이 된다. 6자리(기본값)로 쓰면 읽은 값이 아주 조금 달라져 "같은 기록인데 신기록"이 될 수 있다.
+  - Q 파일이 깨졌으면? / A 숫자 자리에 글자가 있으면 읽기가 실패(`fail()`)하고, 이때는 저장 상태를 바꾸지 않고 `false`를 돌려준다. 게임은 처음 상태로 시작한다.
+  - Q 자동 플레이와 `--screen`은 왜 저장하지 않나? / A 검증용 봇·예시 화면의 기록이 사람의 기록을 덮어쓰지 않게 하기 위해서다. 메모리 안에서는 반영(별·잠금 해제)해서 화면은 같게 보인다.
+  - Q 별 기준 시간은 어디서 정하나? / A 지금은 `Game.cpp`의 임시 `StarTimeLimit`(길이 × 0.4초)다. 병합 때 규칙 쪽 `ComputeStars`(스테이지별 기준 시간)로 바뀐다.
+- 직접 확인하는 방법: `Stampede.exe --savetest test.txt`는 예시 값을 쓰고 다시 읽어 같은지, 기본값, 깨진 파일, 없는 파일을 확인하고 `SAVETEST OK (0 failed)`를 출력한다(실패 수가 종료 코드). 한 판을 성공한 뒤 `bin\Release\save.txt`를 열어 본다. 파일을 지우면 스테이지 1만 열린 상태로 돌아간다.
+
+### 검증용 실행 옵션(`--stage`, `--screen`, `--window`, `--savetest`)
+- 무엇을 하는가: 사람이 메뉴를 눌러 들어가지 않아도 원하는 화면을 바로 띄워 `--shot`으로 찍는다. 창 크기를 바꿔 배치가 잘리지 않는지 본다.
+- 왜 수업 방식으로 안 되는가: 수업 실습은 실행 옵션을 받지 않는다. 화면이 타이틀 → 선택 → 인트로 → 플레이 → 결과로 늘어나 손으로 매번 들어가 확인하기 어렵다.
+- 동작 순서: 1) `main`이 명령줄을 읽어 `LaunchOptions { autoPlay, stage, screen }`과 창 크기를 정한다. 2) `--stage 1|2|3|t`는 `STAGES` 번호(0~2, 훈련장 = 3)로 바꾼다. 정의가 없는 번호는 `BuildStage`가 `STAGE_COUNT` 안으로 막는다. 3) `InitGame`이 `--screen`이 있으면 `ShowTestScreen`으로 그 화면(title, select, intro, countdown, play, pause, result, fail, tutorial)을 바로 띄운다. result·fail은 예시 값(기록 = 기준 시간 × 0.8, 체력 1 또는 0)으로 결과 처리를 한 번 한다. 4) `--autoplay`는 타이틀(1초) → "스테이지 선택" → 0.6초 뒤 그 스테이지 인트로 → 0.6초 뒤 플레이 순으로 스스로 넘긴다. 5) `--window <폭> <높이>`는 `glfwCreateWindow` 크기만 바꾼다.
+- 코드 위치: `src/main.cpp:main`, `ParseStage`, `src/core/Game.cpp:InitGame`, `ShowTestScreen`, `UpdateAutoPlay`, `RunSaveTest`
+- 수업 내용과 닿는 부분: 화면 전환은 실습24의 `enum class` 상태 값을 바꾸는 것과 같다. 옵션은 그 상태를 처음부터 다른 값으로 두는 것뿐이다.
+- 받을 만한 질문과 답:
+  - Q `--screen`으로 띄운 화면은 진짜 게임 화면과 같은가? / A 같은 `Enter…` 함수와 같은 그리기 함수를 거친다. 다른 점은 결과 화면의 기록·체력이 예시 값이라는 것뿐이다.
+  - Q 자동 플레이가 메뉴를 넘기는 것과 사람이 누르는 것이 같은 길인가? / A 타이틀은 커서를 "스테이지 선택"에 두고 `ActivateMenuItem`(사람의 Enter·클릭과 같은 함수)을 부른다. 스테이지 선택은 잠김을 무시하고 `EnterIntro`를 바로 부른다(검증용).
+  - Q 저장 파일은? / A `--autoplay`나 `--screen`이 있으면 쓰지 않는다. `--screen`은 읽기는 해서 저장된 별·잠김을 보여 준다.
+- 직접 확인하는 방법: `Stampede.exe --screen pause --shot 1 pause.bmp --exit-after 1.2`, `Stampede.exe --window 800 600 --screen play --shot 1.5 play.bmp --exit-after 1.7`, `Stampede.exe --autoplay --shot 44 result.bmp --exit-after 44.3`. 이렇게 찍은 화면이 `docs/ui/`에 있다.
 
 ## 2. 화면 (`shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/audio/`)
+
+### 메뉴 입력 통일(커서 하나)과 글자 폭 미리 재기
+- 무엇을 하는가: 모든 메뉴(타이틀·스테이지 선택·일시정지·결과)를 키보드(방향키·W/S, Enter·Space)와 마우스(가리키기·클릭) 둘 다로 쓴다. 강조는 `state.menuCursor` 하나뿐이다. 타이틀의 "동물 → 장애물" 줄처럼 길이가 다른 글자를 한 줄에 가운데 정렬할 때는 그리기 전에 글자 폭을 잰다.
+- 왜 수업 방식으로 안 되는가: 수업은 키·마우스 콜백까지만 다루고 메뉴 화면이나 글자 배치를 다루지 않는다.
+- 동작 순서: 1) `CurrentMenu(state)`가 지금 화면의 항목 배열(동작, 글자, 색, 잠김, 카드 여부)을 만든다. 2) `KeyCallback`은 먼저 `HandleMenuKey`를 불러 방향키면 `menuCursor = (cursor ± 1 + n) % n`, Enter·Space면 `ActivateMenuItem(items[cursor])`. 3) `CursorPosCallback`은 `HitMenuItem`으로 가리킨 항목이 있으면 `menuCursor`를 그 번호로 바꾼다. 4) `MouseButtonCallback`은 클릭한 항목을 커서로 두고 같은 `ActivateMenuItem`을 부른다. 5) 그리기는 `i == menuCursor`인 항목만 밝게 + 노란 테두리 + ▶. 6) 글자 폭은 `TextWidth(글자, 크기)`가 글자 텍스처(`GetTextTexture`)를 미리 만들어 폭을 돌려준다(같은 글자·크기는 저장돼 있어 그릴 때 다시 만들지 않는다).
+- 코드 위치: `src/ui/Menu.cpp:CurrentMenu`, `MenuItemRect`, `HitMenuItem`, `DrawMenuButton`, `DrawStageCard`, `src/core/Game.cpp:HandleMenuKey`, `ActivateMenuItem`, `CursorPosCallback`, `MouseButtonCallback`, `src/ui/UiCommon.cpp:TextWidth`
+- 수업 내용과 닿는 부분: 콜백 입력(지엘1 26·36~42쪽, 실습14), 직교 투영 사각형·블렌딩(실습26·30·31). 메뉴 사각형은 버튼 하나를 그리던 `ButtonRect` 방식을 배열로 늘린 것이다.
+- 받을 만한 질문과 답:
+  - Q 키보드와 마우스가 서로 다른 항목을 강조하는 일은 없나? / A 강조 값이 `menuCursor` 하나라서 마지막에 움직인 쪽이 강조된다. 마우스가 항목 위에 있다가 키보드로 옮기면 강조가 키보드를 따라가고, 마우스를 다시 움직이면 마우스 쪽으로 온다.
+  - Q 그리기와 클릭 판정이 어긋나지 않나? / A 둘 다 `MenuItemRect(state, menu, i)`를 쓴다. 창 크기가 바뀌어도 같은 식으로 계산된다.
+  - Q 잠긴 카드를 누르면? / A `ActivateMenuItem`이 `locked`를 보고 둔탁한 소리만 내고 돌아간다. 키보드로 커서를 둘 수는 있어 "왜 잠겼는지" 문구를 볼 수 있다.
+  - Q 일시정지 중 A/D는? / A 메뉴가 떠 있으면 A/D도 커서 이동으로 쓰고, 조향은 `UpdatePlaying`이 멈춰 있어 적용되지 않는다.
+- 직접 확인하는 방법: 타이틀에서 ↓·Enter만으로 스테이지 선택 → →(잠긴 카드)·Enter(안 들어감) → ←·Enter → Enter(인트로 건너뛰기) → Esc(일시정지) → ↓↓·Enter(스테이지 선택) → Esc(타이틀) → ↓↓·Enter(종료). 마우스만으로도 같은 순서가 된다(일시정지를 여는 것만 P/Esc 키).
 
 ### 단일 셰이더로 UI까지 그리기
 - 무엇을 하는가: 월드(원근 투영 + 조명)와 화면 위 UI(사각형·글자)를 셰이더 프로그램 하나(`shaders/vertex.glsl`, `fragment.glsl`)로 모두 그린다. UI를 그릴 때는 uniform 값만 바꾼다.
