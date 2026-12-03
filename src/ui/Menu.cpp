@@ -106,11 +106,23 @@ Menu CurrentMenu(const GameState &state)
 static const float POST_WIDTHS[MAX_MENU_ITEMS]{0.3f, 0.27f, 0.25f, 0.28f, 0.24f, 0.26f};
 static const float POST_STAGGER[MAX_MENU_ITEMS]{0.0f, 0.022f, -0.01f, 0.016f, 0.004f, 0.012f};
 
-static UiRect PostItemRect(float postX, float topY, float u, int index, int count)
+// 메뉴 판 하나의 높이와 글자 크기. 모든 화면의 메뉴 판(말뚝 메뉴, 스테이지 선택의 뒤로·훈련장)이 같은 값을 쓴다.
+static constexpr float MENU_PLANK_HEIGHT = 0.08f; // × UiUnit
+static constexpr float MENU_TEXT_RATIO = 0.5f;    // 글자 크기 = 판 높이 × 이 값
+
+// 낱말이 글자 크기를 줄이지 않고 들어가는 판 폭: 글자 폭 + 왼쪽 발자국 자리·양 끝 못 자리. minWidth보다 좁아지지 않는다.
+static float MenuPlankWidth(const std::string &text, float u, float minWidth)
 {
-    float step = u * (count > 4 ? 0.088f : 0.1f);
+    float height = u * MENU_PLANK_HEIGHT;
+    return std::max(minWidth, TextWidth(text, height * MENU_TEXT_RATIO) + height * 2.3f);
+}
+
+static UiRect PostItemRect(const Menu &menu, float postX, float topY, float u, int index)
+{
+    float step = u * (menu.count > 4 ? 0.088f : 0.1f);
     float x = postX - u * 0.06f + POST_STAGGER[index] * u;
-    return {x, topY + step * static_cast<float>(index), POST_WIDTHS[index] * u, u * 0.08f};
+    return {x, topY + step * static_cast<float>(index), MenuPlankWidth(menu.items[index].text, u, POST_WIDTHS[index] * u),
+            u * MENU_PLANK_HEIGHT};
 }
 
 // 결과 화면의 큰 판(왼쪽).
@@ -131,20 +143,26 @@ UiRect MenuItemRect(const GameState &state, const Menu &menu, int index)
     float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
     switch (state.mode)
     {
-    case GameMode::Title: return PostItemRect(u * 0.17f, h * 0.53f, u, index, menu.count);
+    case GameMode::Title: return PostItemRect(menu, u * 0.17f, h * 0.53f, u, index);
     case GameMode::StageSelect:
         if (index < PLAY_STAGE_COUNT)
         {
             // 밧줄에 매단 판 세 장: 가운데를 기준으로 0.45u 간격(800×600에서도 양 끝이 잘리지 않는 폭).
-            float cardW = u * 0.39f, cardH = u * 0.49f;
-            float spacing = std::min(u * 0.45f, (w - cardW - u * 0.1f) * 0.5f); // 좁은 창에서는 간격을 줄여 양 끝 여백을 남긴다.
+            // 판 사이는 언제나 0.06u 이상 띄운다. 좁은 창에서는 판을 줄여(가로:세로 비는 그대로) 양 끝 여백 0.05u를 남긴다.
+            float gap = u * 0.06f;
+            float cardW = std::min(u * 0.39f, (w - u * 0.1f - gap * 2.0f) / 3.0f), cardH = cardW * (0.49f / 0.39f);
+            float spacing = cardW + gap;
             float cx = w * 0.5f + (static_cast<float>(index) - 1.0f) * spacing;
             return {cx - cardW * 0.5f, h * 0.24f, cardW, cardH};
         }
-        if (menu.items[index].action == MenuAction::Back) { return {u * 0.05f, h - u * 0.13f, u * 0.2f, u * 0.08f}; }
-        return {w - u * 0.05f - u * 0.27f, h - u * 0.13f, u * 0.27f, u * 0.08f}; // 훈련장: 오른쪽 아래
-    case GameMode::Playing: return PostItemRect(u * 0.17f, h * 0.28f, u, index, menu.count);
-    case GameMode::Result: return PostItemRect(ResultPostX(w, h, u), h * 0.5f, u, index, menu.count);
+        {
+            // 뒤로(왼쪽 아래)·훈련장(오른쪽 아래): 말뚝 메뉴 판과 같은 높이·글자 크기.
+            float pw = MenuPlankWidth(menu.items[index].text, u, u * 0.22f), ph = u * MENU_PLANK_HEIGHT;
+            if (menu.items[index].action == MenuAction::Back) { return {u * 0.05f, h - u * 0.13f, pw, ph}; }
+            return {w - u * 0.05f - pw, h - u * 0.13f, pw, ph};
+        }
+    case GameMode::Playing: return PostItemRect(menu, u * 0.17f, h * 0.28f, u, index);
+    case GameMode::Result: return PostItemRect(menu, ResultPostX(w, h, u), h * 0.5f, u, index);
     default: return {0, 0, 0, 0};
     }
 }
@@ -218,8 +236,7 @@ static void DrawPostItem(const GameState &state, const Menu &menu, int index, fl
     DrawPlank(frame, r.w, r.h, item.tone, seed);
     glm::vec4 ink = item.tone == WoodTone::Light ? UI_INK : UI_CREAM;
     if (item.locked) { ink.a = 0.45f; }
-    float size = r.h * 0.52f;
-    size = std::min(size, size * (r.w - r.h * 2.1f) / std::max(TextWidth(item.text, size), 1.0f)); // 긴 낱말은 발자국 자리를 남기고 판 폭에 맞춘다.
+    float size = r.h * MENU_TEXT_RATIO; // 모든 메뉴 판이 같은 글자 크기(판 폭이 낱말에 맞춰 넓어진다).
     float textWidth = Ink(frame, item.text, 0.0f, -size * 0.66f, size, ink, TextAlign::Center);
     if (selectEase[index] > 0.05f)
     {
@@ -278,9 +295,11 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index, f
     int stage = item.stage;
     float pop = Pop(selectEase[index]);
     int seed = 70 + index;
-    float angle = PlankTilt(seed, 3.5f) * (1.0f - 0.7f * selectEase[index]);
-    float lift = -pop * u * 0.02f;
-    glm::mat4 card = UiPivot(r.CenterX(), r.CenterY() + lift, angle, 1.0f + 0.05f * pop);
+    // 선택된 판은 밧줄에 매달린 채 앞으로 당겨진다: 바로 서고(기울기 0), 조금 커지고, 무게로 아래로 살짝 처진다.
+    // 옆으로는 나오지 않고, 맨 나중에 그려 이웃 판 위에 놓인다(DrawStageSelect).
+    float angle = PlankTilt(seed, 2.5f) * (1.0f - selectEase[index]);
+    float sag = pop * u * 0.018f;
+    glm::mat4 card = UiPivot(r.CenterX(), r.CenterY() + sag, angle, 1.0f + 0.035f * pop);
     // 판을 매단 밧줄 두 가닥(판의 위 모서리 → 가로 밧줄).
     for (float side : {-0.32f, 0.32f})
     {
@@ -355,10 +374,15 @@ void DrawStageSelect(const GameState &state)
     DrawPlank(header, u * 0.32f, u * 0.085f, WoodTone::Dark, 90);
     Ink(header, "어디로 달릴까", 0.0f, -u * 0.028f, u * 0.042f, UI_CREAM, TextAlign::Center);
 
-    for (int i = 0; i < menu.count; ++i)
+    // 선택되지 않은 판을 먼저, 선택된 판을 맨 나중에 그려 앞으로 당겨진 판이 이웃 판 위에 놓이게 한다.
+    for (int pass = 0; pass < 2; ++pass)
     {
-        if (menu.items[i].card) { DrawStageCard(state, menu, i, w, h, u); }
-        else { DrawPostItem(state, menu, i, u); }
+        for (int i = 0; i < menu.count; ++i)
+        {
+            if ((i == state.menuCursor) != (pass == 1)) { continue; }
+            if (menu.items[i].card) { DrawStageCard(state, menu, i, w, h, u); }
+            else { DrawPostItem(state, menu, i, u); }
+        }
     }
 }
 
