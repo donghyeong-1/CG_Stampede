@@ -42,17 +42,20 @@ static void DrawStatus(const GameState &state, float u)
     if (mount) { DrawAnimalIcon(portrait, mount->type, -icon * 0.5f, -icon * 0.42f, icon); }
     else { DrawIcon(portrait, static_cast<int>(UiImage::Monkey), 0.0f, 0.0f, icon); }
 
-    // 능력 게이지: 짙은 널빤지 홈에 재사용 비율만큼 채운다. 다 차면 잎 초록, 차는 중이면 불씨 주황.
+    // 능력: 초상 오른쪽에 짙은 선반 하나를 대고, 그 위에 게이지(재사용 비율)와 Space 키를 나란히 놓아 한 덩어리로 보이게 한다.
     float ready = 1.0f - std::clamp(player.abilityCooldownLeft / ABILITY_COOLDOWN, 0.0f, 1.0f);
-    float gx = x0 + frameSize + u * 0.02f, gy = fy - u * 0.035f, gw = u * 0.17f, gh = u * 0.03f;
-    glm::mat4 gauge = UiPivot(gx + gw * 0.5f, gy + gh * 0.5f, 0.0f);
-    DrawPlank(gauge, gw, gh, WoodTone::Dark, 4, false, 0);
+    float keyH = u * 0.056f, keyW = std::max(keyH, TextWidth("Space", keyH * 0.44f) + keyH * 0.55f);
+    float gx = x0 + frameSize + u * 0.026f, gw = u * 0.13f, gh = u * 0.03f, pad = u * 0.014f;
+    float shelfW = gw + keyW + pad * 3.0f, shelfH = keyH + pad * 1.2f;
+    DrawPlank(UiPivot(gx - pad + shelfW * 0.5f, fy, 1.0f), shelfW, shelfH, WoodTone::Dark, 4, false, 0);
+    float gy = fy - gh * 0.5f;
+    DrawRect(gx, gy, gw, gh, {0.12f, 0.07f, 0.04f, 0.9f}); // 게이지 홈.
     glm::vec4 fill = ready >= 1.0f ? UI_LEAF : UI_EMBER;
     if (player.abilityActive) { fill = glm::vec4(0.98f, 0.78f, 0.36f, 1.0f); }
-    DrawRect(gx + gh * 0.22f, gy + gh * 0.24f, (gw - gh * 0.44f) * ready, gh * 0.52f, fill);
+    DrawRect(gx + gh * 0.15f, gy + gh * 0.18f, (gw - gh * 0.3f) * ready, gh * 0.64f, fill);
     // Space 키: 능력을 쓸 수 있을 때만 밝다.
     bool lit = mount && ready >= 1.0f && !player.abilityActive;
-    DrawKey(screen, "Space", gx, gy + gh + u * 0.012f, u * 0.045f, lit);
+    DrawKey(screen, "Space", gx + gw + pad, fy - keyH * 0.5f, keyH, lit);
 }
 
 // 위쪽 가운데: 출구까지 밧줄 길. 장애물 그림을 줄 위에 달고, 원숭이가 진행만큼 줄을 타고 간다.
@@ -61,12 +64,14 @@ static void DrawProgressRope(const GameState &state, float w, float u)
     glm::mat4 screen(1.0f);
     float trackW = std::min(u * 0.55f, w - u * 0.84f), trackX = w * 0.5f - trackW * 0.5f, y = u * 0.05f;
     float progress = std::clamp(state.player.position.z / std::max(state.stageLength, 1.0f), 0.0f, 1.0f);
+    // 밧줄 뒤에 짙은 널빤지 띠를 받쳐 밝은 불길·하늘 앞에서도 길이 보이게 한다.
+    DrawPlank(UiPivot(trackX + trackW * 0.5f, y, 0.0f), trackW + u * 0.07f, u * 0.046f, WoodTone::Dark, 9, false, 2);
     DrawRope(trackX, y, trackX + trackW, y, u * 0.016f);
     for (const Obstacle &obstacle : state.obstacles)
     {
         float t = std::clamp(obstacle.position.z / state.stageLength, 0.0f, 1.0f);
         glm::vec4 tint = ObstaclePassed(state, obstacle) ? glm::vec4(1.0f, 1.0f, 1.0f, 0.35f) : glm::vec4(1.0f);
-        DrawIcon(screen, ObstacleImage(obstacle.type), trackX + trackW * t, y, u * 0.036f, tint);
+        DrawIcon(screen, ObstacleImage(obstacle.type), trackX + trackW * t, y, u * 0.042f, tint);
     }
     DrawIcon(screen, static_cast<int>(UiImage::Flag), trackX + trackW + u * 0.022f, y - u * 0.012f, u * 0.045f);
     DrawIcon(screen, static_cast<int>(UiImage::Monkey), trackX + trackW * progress, y + u * 0.004f, u * 0.046f, glm::vec4(1.0f),
@@ -94,7 +99,7 @@ static bool AbilityMoment(const Animal &mount, const Obstacle &next)
 // 아니고 가까우면 거리 숫자가 그을린 빨강이 되고 꼬리표가 떨린다(색 + 움직임 두 가지로 알린다).
 static void DrawNextTag(const GameState &state, float w, float u)
 {
-    float tagW = u * 0.31f, tagH = u * 0.1f;
+    float tagW = u * 0.37f, tagH = u * 0.12f;
     float cx = w - u * 0.03f - tagW * 0.5f, cy = u * 0.03f + tagH * 0.5f;
     const Obstacle *next = NextObstacle(state);
     const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
@@ -115,12 +120,12 @@ static void DrawNextTag(const GameState &state, float w, float u)
     float shake = warn ? std::sin(UiTime() * 22.0f) * 2.5f : 0.0f;
     glm::mat4 tag = UiPivot(cx, cy, 2.0f + shake);
     DrawPlank(tag, tagW, tagH, WoodTone::Light, 8);
-    float icon = tagH * 0.72f;
+    float icon = tagH * 0.86f;
     glm::vec4 fade = next->consumed ? glm::vec4(1.0f, 1.0f, 1.0f, 0.4f) : glm::vec4(1.0f);
     DrawIcon(tag, ObstacleImage(next->type), -tagW * 0.33f, 0.0f, icon, fade);
-    DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.17f, 0.0f, icon * 0.5f, {1.0f, 1.0f, 1.0f, 0.85f});
-    DrawAnimalIcon(tag, counter, -tagW * 0.1f, -icon * 0.48f, icon);
-    if (matched) { DrawIcon(tag, static_cast<int>(UiImage::Paw), -tagW * 0.1f + icon * 0.9f, icon * 0.32f, icon * 0.42f, UI_LEAF_INK, -20.0f); }
+    DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.165f, 0.0f, icon * 0.42f, {1.0f, 1.0f, 1.0f, 0.85f});
+    DrawAnimalIcon(tag, counter, -tagW * 0.11f, -icon * 0.5f, icon);
+    if (matched) { DrawIcon(tag, static_cast<int>(UiImage::Paw), -tagW * 0.11f + icon * 0.92f, icon * 0.3f, icon * 0.4f, UI_LEAF_INK, -20.0f); }
     std::snprintf(text, sizeof(text), "%dm", static_cast<int>(std::lround(distance)));
     Ink(tag, text, tagW * 0.42f, -u * 0.032f, u * 0.048f, warn ? UI_SCORCH_INK : UI_INK, TextAlign::Right);
 
@@ -232,7 +237,18 @@ void DrawTutorialPanel(const GameState &state)
     glm::mat4 paper = UiPivot(cx, cy, 1.5f);
     DrawPaper(paper, pw, ph);
     float left = -pw * 0.42f, maxW = pw * 0.84f, y = -ph * 0.5f + u * 0.045f;
-    Ink(paper, PanelTitle(state), left, y, u * 0.034f, UI_SCORCH_INK);
+    float titleWidth = Ink(paper, PanelTitle(state), left, y, u * 0.034f, UI_SCORCH_INK);
+    if (state.tutorial.active && state.tutorial.hint < 0)
+    {
+        // 훈련 단계: 숫자 대신 못 머리 6개 중 지금 단계까지 불씨색으로 채운다.
+        int step = static_cast<int>(state.tutorial.step); // Steer = 1 … Done = 6
+        for (int i = 0; i < 6; ++i)
+        {
+            glm::vec4 tint = i < step ? UI_EMBER : glm::vec4(1.0f, 1.0f, 1.0f, 0.35f);
+            DrawIcon(paper, static_cast<int>(UiImage::Nail), left + titleWidth + u * 0.03f + static_cast<float>(i) * u * 0.028f, y + u * 0.024f,
+                     u * 0.022f, tint);
+        }
+    }
     y += u * 0.055f;
     for (int i = 0; i < content.count; ++i)
     {

@@ -169,69 +169,25 @@ float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, 
 
 void DrawWarmShade(float w, float h, bool left, bool topBottom, float strength)
 {
-    const glm::vec3 shade(0.16f, 0.08f, 0.04f);
-    const int steps = 14;
-    for (int i = 0; i < steps; ++i)
+    // 부드러운 띠 그림(알파 = (1 − t)², 256단계)을 늘여 그린다. 얇은 사각형을 쌓던 때와 달리 계단 줄이 생기지 않는다.
+    glm::mat4 screen(1.0f);
+    glm::vec4 tint(1.0f, 1.0f, 1.0f, std::clamp(strength * 0.5f, 0.0f, 1.0f));
+    if (left) { DrawUiRect(screen, 0.0f, 0.0f, w * 0.6f, h, tint, UiTexture(UiImage::ShadeH)); }
+    if (topBottom)
     {
-        float t = static_cast<float>(i) / steps;
-        float a = strength * (1.0f - t) * (1.0f - t) / 2.2f;
-        if (left) { DrawRect(w * 0.6f * t, 0.0f, w * 0.6f / steps + 1.0f, h, {shade, a}); }
-        if (topBottom)
-        {
-            DrawRect(0.0f, h * 0.2f * t, w, h * 0.2f / steps + 1.0f, {shade, a});
-            DrawRect(0.0f, h - h * 0.2f * (t + 1.0f / steps), w, h * 0.2f / steps + 1.0f, {shade, a});
-        }
+        DrawUiRect(screen, 0.0f, 0.0f, w, h * 0.22f, tint, UiTexture(UiImage::ShadeV));
+        DrawUiRect(screen, 0.0f, h, w, -h * 0.22f, tint, UiTexture(UiImage::ShadeV)); // 높이를 음수로 주면 위아래가 뒤집혀 아래가 진하다.
     }
 }
 
-// 그림 안의 사각형 하나: (x, y, w, h)는 그림 한 변에 대한 비율(0~1).
-static void IconPart(const glm::mat4 &frame, float ox, float oy, float s, float x, float y, float w, float h, const glm::vec3 &color,
-                     float alpha)
-{
-    DrawUiRect(frame, ox + x * s, oy + y * s, w * s, h * s, {color, alpha});
-}
+// 동물 4종의 옆모습 그림(텍스처). 순서는 enum class AnimalType과 같다.
+static const UiImage ANIMAL_IMAGES[ANIMAL_TYPE_COUNT]{UiImage::AnimalGazelle, UiImage::AnimalBison, UiImage::AnimalElephant,
+                                                      UiImage::AnimalHippo};
 
 void DrawAnimalIcon(const glm::mat4 &frame, AnimalType type, float x, float y, float s, float alpha)
 {
-    const glm::vec3 body = GetAnimalInfo(type).color;
-    const glm::vec3 dark = body * 0.62f;
-    const glm::vec3 light(0.95f, 0.92f, 0.82f);
-    switch (type)
-    {
-    case AnimalType::Gazelle: // 가는 몸, 긴 다리, 긴 목과 뿔 두 개.
-        for (float legX : {0.2f, 0.3f, 0.56f, 0.66f}) { IconPart(frame, x, y, s, legX, 0.58f, 0.05f, 0.34f, dark, alpha); }
-        IconPart(frame, x, y, s, 0.16f, 0.38f, 0.58f, 0.22f, body, alpha);
-        IconPart(frame, x, y, s, 0.64f, 0.2f, 0.1f, 0.22f, body, alpha);
-        IconPart(frame, x, y, s, 0.64f, 0.16f, 0.24f, 0.11f, body, alpha);
-        IconPart(frame, x, y, s, 0.66f, 0.04f, 0.04f, 0.13f, dark, alpha);
-        IconPart(frame, x, y, s, 0.73f, 0.04f, 0.04f, 0.13f, dark, alpha);
-        IconPart(frame, x, y, s, 0.16f, 0.52f, 0.58f, 0.08f, light, alpha); // 흰 배.
-        break;
-    case AnimalType::Bison: // 큰 몸통과 어깨 혹, 낮은 머리, 짧은 뿔.
-        for (float legX : {0.16f, 0.28f, 0.54f, 0.64f}) { IconPart(frame, x, y, s, legX, 0.68f, 0.08f, 0.24f, dark, alpha); }
-        IconPart(frame, x, y, s, 0.1f, 0.34f, 0.64f, 0.36f, body, alpha);
-        IconPart(frame, x, y, s, 0.44f, 0.2f, 0.3f, 0.2f, dark, alpha);
-        IconPart(frame, x, y, s, 0.7f, 0.38f, 0.22f, 0.26f, dark, alpha);
-        IconPart(frame, x, y, s, 0.74f, 0.3f, 0.05f, 0.09f, light, alpha);
-        IconPart(frame, x, y, s, 0.84f, 0.3f, 0.05f, 0.09f, light, alpha);
-        break;
-    case AnimalType::Elephant: // 가장 큰 몸, 굵은 다리, 큰 귀, 늘어진 코와 상아.
-        for (float legX : {0.12f, 0.26f, 0.48f, 0.6f}) { IconPart(frame, x, y, s, legX, 0.66f, 0.11f, 0.28f, dark, alpha); }
-        IconPart(frame, x, y, s, 0.06f, 0.24f, 0.62f, 0.46f, body, alpha);
-        IconPart(frame, x, y, s, 0.62f, 0.18f, 0.24f, 0.32f, body, alpha);
-        IconPart(frame, x, y, s, 0.56f, 0.22f, 0.13f, 0.32f, dark, alpha);
-        IconPart(frame, x, y, s, 0.8f, 0.42f, 0.09f, 0.46f, body, alpha);
-        IconPart(frame, x, y, s, 0.7f, 0.5f, 0.12f, 0.05f, light, alpha);
-        break;
-    case AnimalType::Hippo: // 낮고 넓은 통 모양, 아주 짧은 다리, 넓은 주둥이.
-        for (float legX : {0.12f, 0.24f, 0.5f, 0.6f}) { IconPart(frame, x, y, s, legX, 0.74f, 0.1f, 0.14f, dark, alpha); }
-        IconPart(frame, x, y, s, 0.04f, 0.42f, 0.7f, 0.34f, body, alpha);
-        IconPart(frame, x, y, s, 0.64f, 0.36f, 0.32f, 0.34f, body, alpha);
-        IconPart(frame, x, y, s, 0.66f, 0.3f, 0.06f, 0.07f, dark, alpha);
-        IconPart(frame, x, y, s, 0.66f, 0.58f, 0.3f, 0.05f, dark, alpha); // 입 선.
-        IconPart(frame, x, y, s, 0.86f, 0.42f, 0.05f, 0.05f, dark, alpha); // 콧구멍.
-        break;
-    }
+    UiImage image = ANIMAL_IMAGES[std::clamp(static_cast<int>(type), 0, ANIMAL_TYPE_COUNT - 1)];
+    DrawUiRect(frame, x, y, s, s, {1.0f, 1.0f, 1.0f, alpha}, UiTexture(image));
 }
 
 std::string StageNumber(int stageIndex)
