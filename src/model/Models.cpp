@@ -398,18 +398,68 @@ void DrawCrackPit(const Obstacle &obstacle, float halfWidth)
     DrawGlowCube(world, {0, -depth + 0.55f, obstacle.position.z}, {width, 0.1f, obstacle.halfSize.z * 0.7f}, {1.0f, 0.75f, 0.25f});
 }
 
+// 통나무 하나: 껍질 상자 + 테(어두운 띠) 두 줄. 부모 좌표계의 position이 통나무 가운데, length는 세로 길이.
+static void DrawLogPost(const glm::mat4 &parent, const glm::vec3 &position, float length, float thickness)
+{
+    const glm::vec3 bark(0.42f, 0.30f, 0.20f), barkDark(0.30f, 0.21f, 0.14f), cut(0.70f, 0.56f, 0.38f);
+    DrawCube(parent, position, {thickness, length, thickness}, bark);
+    for (float t : {-0.3f, 0.22f})
+    {
+        DrawCube(parent, position + glm::vec3(0, length * t, 0), {thickness + 0.06f, 0.16f, thickness + 0.06f}, barkDark);
+    }
+    DrawCube(parent, position + glm::vec3(0, length * 0.5f + 0.04f, 0), {thickness - 0.1f, 0.08f, thickness - 0.1f}, cut); // 자른 면.
+}
+
 void DrawExitMarker(float z, float halfWidth)
 {
     const glm::mat4 world(1.0f);
-    const glm::vec3 color(0.3f, 0.9f, 0.4f);
-    DrawCube(world, {-halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
-    DrawCube(world, {halfWidth, 2.5f, z}, {0.7f, 5.0f, 0.7f}, color);
-    DrawCube(world, {0, 5.0f, z}, {halfWidth * 2 + 0.7f, 0.7f, 0.7f}, color);
+    const glm::vec3 bark(0.42f, 0.30f, 0.20f), cut(0.70f, 0.56f, 0.38f), stone(0.46f, 0.44f, 0.42f);
+    const glm::vec3 board(0.74f, 0.58f, 0.40f), rope(0.62f, 0.54f, 0.40f);
+    const float postX = halfWidth + 0.3f, postHeight = 6.4f, beamY = 6.0f;
+    for (float side : {-1.0f, 1.0f})
+    {
+        DrawCube(world, {side * postX, 0.25f, z}, {1.1f, 0.5f, 1.1f}, stone); // 기둥 밑 받침돌.
+        DrawLogPost(world, {side * postX, postHeight * 0.5f, z}, postHeight, 0.7f);
+        // 가로대를 받치는 버팀목: 오른쪽부터 적용 — Z축으로 45도 기울이고(R) → 기둥과 가로대 사이로 옮긴다(T).
+        glm::mat4 brace = glm::translate(glm::mat4(1.0f), glm::vec3(side * (postX - 0.85f), beamY - 0.75f, z)) *
+                          glm::rotate(glm::mat4(1.0f), glm::radians(side * -45.0f), glm::vec3(0, 0, 1));
+        DrawCube(brace, {0, 0, 0}, {1.7f, 0.26f, 0.3f}, bark * 0.9f);
+    }
+    // 가로대: 기둥보다 조금 더 길게 걸치고 양 끝에 자른 면.
+    const float beamLength = postX * 2.0f + 1.6f;
+    DrawCube(world, {0, beamY, z}, {beamLength, 0.6f, 0.6f}, bark);
+    for (float side : {-1.0f, 1.0f})
+    {
+        DrawCube(world, {side * (beamLength * 0.5f + 0.03f), beamY, z}, {0.06f, 0.5f, 0.5f}, cut);
+    }
+
+    // 매달린 표지판: 밧줄 두 가닥 + 널빤지 판. 앞면(-Z, 다가오는 쪽)에 깃발·발자국 그림(UI 그림)을 서로 겹치지 않게 붙인다.
+    const float boardY = 4.6f, boardWidth = 3.0f, boardHeight = 1.0f, boardFront = z - 0.09f;
+    for (float side : {-1.0f, 1.0f})
+    {
+        DrawCube(world, {side * 1.1f, (beamY + boardY) * 0.5f, z}, {0.07f, beamY - boardY - 0.2f, 0.07f}, rope);
+    }
+    DrawCube(world, {0, boardY + boardHeight * 0.25f, z}, {boardWidth, boardHeight * 0.5f - 0.02f, 0.16f}, board); // 널빤지 두 장.
+    DrawCube(world, {0, boardY - boardHeight * 0.25f, z}, {boardWidth, boardHeight * 0.5f - 0.02f, 0.16f}, board * 0.92f);
+    // 텍스처 사각형: 다가오는 쪽(-Z)에서 볼 때 화면 왼쪽이 +X다. 꼭짓점은 보이는 쪽에서 반시계(왼위 → 왼아래 → 오른아래 → 오른위).
+    auto picture = [&](float centerX, float centerY, float width, float height, float front, GLuint texture) {
+        const glm::vec3 corners[4]{{centerX + width * 0.5f, centerY + height * 0.5f, front},
+                                   {centerX + width * 0.5f, centerY - height * 0.5f, front},
+                                   {centerX - width * 0.5f, centerY - height * 0.5f, front},
+                                   {centerX - width * 0.5f, centerY + height * 0.5f, front}};
+        const glm::vec2 uvs[4]{{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+        DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f);
+    };
+    picture(0, boardY + 0.02f, 0.85f, 0.85f, boardFront, UiTexture(UiImage::Flag));
+    for (float side : {-1.0f, 1.0f})
+    {
+        picture(side * 1.0f, boardY, 0.5f, 0.5f, boardFront, UiTexture(UiImage::Paw));
+    }
     DrawGlowCube(world, {0, 0.02f, z}, {halfWidth * 2, 0.04f, 0.4f}, {0.85f, 1.0f, 0.85f}); // 결승선.
 }
 
 // ── 협곡 ──
-static constexpr float WALL_STEP = 5.0f;
+static constexpr float WALL_STEP = WALL_BLOCK_LENGTH;
 static constexpr int MAX_TREES_PER_BLOCK = 3;
 
 // 그을린 나무 한 그루(밑동 위치·높이·불붙음·가지 모양 번호).
@@ -429,6 +479,42 @@ struct WallBlock
     WallTree trees[MAX_TREES_PER_BLOCK];
 };
 
+// 마지막 CanyonFireSpots 호출의 인자. 구조물(Props.cpp)이 같은 덩어리 모양을 물어볼 때 쓴다.
+static float wallHalfWidth = CANYON_HALF_WIDTH, wallZStart = -30.0f, wallZEnd = 100.0f;
+static WallStyle wallStyle = WallStyle::Canyon;
+
+// 구간의 강약 표(SetWallFireZones). 비어 있으면 모든 나무가 탄다.
+static constexpr int MAX_WALL_FIRE_ZONES = 32;
+static WallFireZone wallFireZones[MAX_WALL_FIRE_ZONES];
+static int wallFireZoneCount = 0;
+static float wallFireDefaultKeep = 1.0f;
+
+void SetWallFireZones(const WallFireZone *zones, int count, float defaultKeep)
+{
+    wallFireZoneCount = std::clamp(count, 0, MAX_WALL_FIRE_ZONES);
+    for (int i = 0; i < wallFireZoneCount; ++i)
+    {
+        wallFireZones[i] = zones[i];
+    }
+    wallFireDefaultKeep = defaultKeep;
+}
+
+bool WallFireKept(const glm::vec3 &base)
+{
+    float keep = wallFireDefaultKeep;
+    for (int i = 0; i < wallFireZoneCount; ++i)
+    {
+        if (base.z >= wallFireZones[i].zStart && base.z < wallFireZones[i].zEnd)
+        {
+            keep = wallFireZones[i].keep;
+            break;
+        }
+    }
+    // 나무마다 고정된 난수: 밑동 z(10cm 단위)와 쪽(x 부호)으로 정한다. 그리기와 불 위치 거르기가 같은 값을 쓴다.
+    int key = static_cast<int>(std::floor(base.z * 10.0f)) * 2 + (base.x < 0.0f ? 0 : 1);
+    return Hash(key + 7300) < keep;
+}
+
 static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart, WallStyle style)
 {
     int seed = index * 2 + sideIndex;
@@ -441,8 +527,9 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
     {
         block.height = 2.2f + Hash(seed + 300) * 1.6f;
         block.upper = 1.0f + Hash(seed + 900) * 1.6f; // 뒤로 물러난 위층. 카메라(높이 약 9m)를 가리지 않게 낮게 둔다.
-        // 열 중 일곱 곳쯤에 불타는 나무 한 그루. 아래층 위, 위층 앞의 턱(폭 1.2m) 가운데에 선다.
-        if (Hash(seed + 1200) > 0.3f)
+        // 열 중 여덟아홉 곳에 불붙을 수 있는 나무 한 그루. 아래층 위, 위층 앞의 턱(폭 1.2m) 가운데에 선다.
+        // 실제로 탈지는 구간의 강약 표(WallFireKept)가 정한다: 장애물 직전은 거의 다, 복귀 지점 주변은 드물게.
+        if (Hash(seed + 1200) > 0.15f)
         {
             float treeZ = block.z + WALL_STEP * (0.25f + Hash(seed + 1500) * 0.5f);
             block.trees[0] = {{block.side * (block.inner + 0.6f), block.height, treeZ}, 1.1f + Hash(seed + 1800) * 0.9f, true, seed + 2000};
@@ -450,7 +537,8 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
         }
         return block;
     }
-    // 숲: 낮은 둔덕 두 층 위에 키 큰 불탄 나무가 세 그루씩 촘촘히 선다. 불붙은 나무는 열 중 넷쯤.
+    // 숲: 낮은 둔덕 두 층 위에 키 큰 불탄 나무가 세 그루씩 촘촘히 선다. 불붙을 수 있는 나무는 열 중 여섯쯤
+    // (구간의 강약 표가 다시 거른다).
     block.height = 0.5f + Hash(seed + 300) * 0.5f;
     block.upper = 0.3f + Hash(seed + 900) * 0.5f;
     block.treeCount = MAX_TREES_PER_BLOCK;
@@ -460,7 +548,7 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
         float baseY = offset < 1.2f ? block.height : block.height + block.upper;
         float treeZ = block.z + WALL_STEP * (static_cast<float>(t) + 0.2f + Hash(seed * 3 + t + 1500) * 0.6f) / MAX_TREES_PER_BLOCK;
         block.trees[t] = {{block.side * (block.inner + offset), baseY, treeZ}, 2.6f + Hash(seed * 3 + t + 1800) * 1.6f,
-                          Hash(seed * 3 + t + 1200) > 0.6f, seed * 3 + t + 5000};
+                          Hash(seed * 3 + t + 1200) > 0.4f, seed * 3 + t + 5000};
     }
     return block;
 }
@@ -506,8 +594,9 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
                      float visibleEnd)
 {
     // 크기·색이 조금씩 다른 암석 덩어리를 두 층으로 쌓아 절벽을 만든다. 안쪽 면은 바닥 가장자리 밖에 둔다.
+    // 협곡은 아래층을 지층처럼 띠로 나눈다: 아래 몸통 + 햇볕에 바랜 윗띠 + 안쪽 면에서 조금 튀어나온 어두운 줄.
     const glm::mat4 world(1.0f);
-    const float depth = 4.0f;
+    const float depth = 4.0f, bandHeight = 0.7f;
     int count = static_cast<int>(std::ceil((zEnd - zStart) / WALL_STEP));
     for (int index = 0; index < count; ++index)
     {
@@ -518,14 +607,29 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
             if (block.z + WALL_STEP < visibleStart || block.z > visibleEnd) { continue; }
             glm::vec3 color = wallColor * block.tone;
             float centerZ = block.z + WALL_STEP * 0.5f;
-            // 아래쪽은 균열 깊이까지 내려가 구덩이의 옆면이 된다.
-            DrawCube(world, {block.side * (block.inner + depth * 0.5f), (block.height - 5.0f) * 0.5f, centerZ},
-                     {depth, block.height + 5.0f, WALL_STEP}, color);
+            float lowerX = block.side * (block.inner + depth * 0.5f);
+            if (style == WallStyle::Canyon)
+            {
+                // 아래쪽은 균열 깊이까지 내려가 구덩이의 옆면이 된다.
+                float bodyTop = block.height - bandHeight;
+                DrawCube(world, {lowerX, (bodyTop - 5.0f) * 0.5f, centerZ}, {depth, bodyTop + 5.0f, WALL_STEP}, color);
+                DrawCube(world, {lowerX, block.height - bandHeight * 0.5f, centerZ}, {depth, bandHeight, WALL_STEP},
+                         glm::mix(color, glm::vec3(0.85f, 0.75f, 0.6f), 0.22f));
+                float stripeY = 0.55f + Hash(index * 2 + sideIndex + 2400) * (bodyTop - 1.0f); // 층마다 높이가 다른 줄.
+                DrawCube(world, {block.side * (block.inner - 0.06f + depth * 0.5f), stripeY, centerZ}, {depth, 0.24f, WALL_STEP},
+                         color * 0.72f);
+            }
+            else
+            {
+                DrawCube(world, {lowerX, (block.height - 5.0f) * 0.5f, centerZ}, {depth, block.height + 5.0f, WALL_STEP}, color);
+            }
             DrawCube(world, {block.side * (block.inner + 1.2f + depth * 0.5f), block.height + block.upper * 0.5f, centerZ},
                      {depth, block.upper, WALL_STEP}, color * 0.9f);
             for (int t = 0; t < block.treeCount; ++t)
             {
-                DrawBurntTree(block.trees[t]);
+                WallTree tree = block.trees[t];
+                tree.burning = tree.burning && WallFireKept(tree.base); // 구간의 강약.
+                DrawBurntTree(tree);
             }
         }
     }
@@ -533,6 +637,10 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
 
 std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd, WallStyle style)
 {
+    wallHalfWidth = halfWidth;
+    wallZStart = zStart;
+    wallZEnd = zEnd;
+    wallStyle = style;
     std::vector<FireSpot> spots;
     int count = static_cast<int>(std::ceil((zEnd - zStart) / WALL_STEP));
     for (int index = 0; index < count; ++index)
@@ -555,6 +663,19 @@ std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd,
         }
     }
     return spots;
+}
+
+int CanyonWallBlockCount()
+{
+    return static_cast<int>(std::ceil((wallZEnd - wallZStart) / WALL_STEP));
+}
+
+WallShape CanyonWallBlockShape(int index, int sideIndex)
+{
+    WallBlock block = MakeWallBlock(index, sideIndex, wallHalfWidth, wallZStart, wallStyle);
+    WallShape shape{block.inner, block.height, block.upper, block.z, -1000.0f};
+    if (wallStyle == WallStyle::Canyon && block.treeCount > 0) { shape.treeZ = block.trees[0].base.z; }
+    return shape;
 }
 
 void DrawBurningLog(const Hazard &hazard, float time)

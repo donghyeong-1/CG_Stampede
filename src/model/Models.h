@@ -23,6 +23,8 @@ void DrawBurningLog(const Hazard &hazard, float time);
 void DrawFireWall(const Obstacle &obstacle, float time, float stateTime);
 // 강: 바닥보다 RIVER_BED_DEPTH 낮은 강바닥, 양쪽 기슭 턱, 흐르는 반투명 물 평면(DrawTransparentQuad). z 반길이는 RIVER_HALF_LENGTH.
 void DrawRiver(const Obstacle &obstacle, float halfWidth, float time);
+// 출구 문: 길을 가로질러 선 통나무 기둥 두 개 + 가로대 + 매달린 나무 표지판(깃발 그림) + 결승선.
+// 기둥은 x = ±(halfWidth + 0.3), 가로대 윗면 6.3m, 표지판은 4.1~5.1m. 펄럭이는 깃발·삼각기는 Props.cpp(DrawProps)가 그린다.
 void DrawExitMarker(float z, float halfWidth);
 
 // 협곡 양옆의 모양. Canyon: 바위 절벽 + 턱 위의 그을린 나무(스테이지 1). Forest: 낮은 둔덕 위에 불탄 나무가 촘촘히 줄지어 선 숲.
@@ -37,7 +39,32 @@ struct FireSpot
     glm::vec3 position{0}; // 불꽃이 시작되는 높이(나무 중간).
     float scale = 1.0f;
 };
+// 돌려주는 자리는 덩어리 모양으로 정해진 "불붙을 수 있는" 나무 전부다. 구간의 강약(WallFireKept)은 Props.cpp의
+// AppendPropFireSpots가 이어서 걸러 낸다. 이 함수는 받은 인자를 기억해 두고 CanyonWallBlockShape가 같은 모양을 돌려준다.
 std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd, WallStyle style);
+
+// 절벽 덩어리 한 개의 모양(구조물을 절벽 앞·턱 위에 얹을 때 쓴다). 마지막 CanyonFireSpots 호출의 인자 기준.
+struct WallShape
+{
+    float inner;  // 안쪽 면의 |x|.
+    float height; // 아래층(턱) 높이.
+    float upper;  // 위층 높이(턱 위로 더 솟은 부분. 위층 안쪽 면은 |x| = inner + 1.2).
+    float z;      // 덩어리가 시작하는 z(길이 WALL_BLOCK_LENGTH).
+    float treeZ;  // 협곡 턱 위 나무의 z(없으면 -1000).
+};
+constexpr float WALL_BLOCK_LENGTH = 5.0f;
+int CanyonWallBlockCount();                              // 스테이지 전체 덩어리 수(한쪽).
+WallShape CanyonWallBlockShape(int index, int sideIndex); // sideIndex 0 = -X(건너편), 1 = +X(카메라 쪽).
+
+// 구간의 강약(plan_visual.md 3.5): z 구간마다 벽 나무의 불을 남길 비율(keep, 0~1)을 정한다. 앞의 구간이 먼저 맞는다.
+// 어느 구간에도 들지 않으면 defaultKeep. Props.cpp의 BuildProps가 스테이지마다 채운다(장애물 직전 촘촘, 직후 드묾).
+struct WallFireZone
+{
+    float zStart, zEnd, keep;
+};
+void SetWallFireZones(const WallFireZone *zones, int count, float defaultKeep);
+// 밑동 위치(base)의 나무가 구간의 강약 표에 따라 불을 유지하는가. 나무마다 고정된 난수(x 쪽, z)로 정하므로 매번 같다.
+bool WallFireKept(const glm::vec3 &base);
 
 constexpr float FIRE_FADE_TIME = 0.6f;  // 불길이 꺼질 때 다 사라지기까지(초).
 constexpr float RIVER_BED_DEPTH = 0.8f; // 강바닥이 바닥보다 낮은 정도(m).
