@@ -140,6 +140,7 @@ void DeleteShaderBuffer()
     DeleteTextTextures();
     glDeleteTextures(FLOOR_TEXTURE_COUNT, floorTextures);
     glDeleteTextures(1, &waterTexture);
+    glDeleteTextures(UI_IMAGE_COUNT, uiTextures);
     glDeleteBuffers(1, &dynamicVBO);
     glDeleteVertexArrays(1, &dynamicVAO);
     glDeleteBuffers(1, &VBO);
@@ -347,11 +348,11 @@ void BeginUi(int framebufferWidth, int framebufferHeight)
     glUniform1f(uniforms.fogAmount, 0.0f);
 }
 
-// 단위 사각형을 (x, y)에 width × height 크기로 그린다.
-static void DrawUiQuad(float x, float y, float width, float height, const glm::vec4 &rgba)
+// 단위 사각형을 parent 좌표계의 (x, y)에 width × height 크기로 그린다.
+static void DrawUiQuad(const glm::mat4 &parent, float x, float y, float width, float height, const glm::vec4 &rgba)
 {
-    // 오른쪽부터 적용: 단위 사각형을 픽셀 크기로 늘리고(S) → 화면 위치로 옮긴다(T).
-    glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f)) *
+    // 오른쪽부터 적용: 단위 사각형을 픽셀 크기로 늘리고(S) → 부모 안의 위치로 옮기고(T) → 부모(T·R)에 붙인다.
+    glm::mat4 model = parent * glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f)) *
                       glm::scale(glm::mat4(1.0f), glm::vec3(width, height, 1.0f));
     glUniformMatrix4fv(uniforms.model, 1, GL_FALSE, glm::value_ptr(model));
     glUniform3fv(uniforms.objectColor, 1, glm::value_ptr(glm::vec3(rgba)));
@@ -361,7 +362,40 @@ static void DrawUiQuad(float x, float y, float width, float height, const glm::v
 
 void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba)
 {
-    DrawUiQuad(x, y, width, height, rgba);
+    DrawUiQuad(glm::mat4(1.0f), x, y, width, height, rgba);
+}
+
+glm::mat4 UiPivot(float x, float y, float angleDegrees, float scale)
+{
+    // 피벗 (x, y)로 옮긴 뒤(T) 화면 평면(Z축)에서 돌리고(R) 키운다(S). 자식은 피벗 기준 좌표로 그린다.
+    return glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(angleDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) *
+           glm::scale(glm::mat4(1.0f), glm::vec3(scale, scale, 1.0f));
+}
+
+void DrawUiRect(const glm::mat4 &parent, float x, float y, float width, float height, const glm::vec4 &rgba, GLuint texture)
+{
+    if (texture)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glUniform1i(uniforms.useTexture, 1);
+    }
+    DrawUiQuad(parent, x, y, width, height, rgba);
+    if (texture) { glUniform1i(uniforms.useTexture, 0); }
+}
+
+float DrawUiLabel(const glm::mat4 &parent, const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
+                  TextAlign align)
+{
+    if (text.empty()) { return 0.0f; }
+    const TextTexture &label = GetTextTexture(text, static_cast<int>(std::lround(pixelHeight)));
+    if (!label.texture) { return 0.0f; }
+    float width = static_cast<float>(label.width), height = static_cast<float>(label.height);
+    if (align == TextAlign::Center) { x -= width * 0.5f; }
+    if (align == TextAlign::Right) { x -= width; }
+    DrawUiRect(parent, x, y, width, height, rgba, label.texture);
+    return width;
 }
 
 float DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba, TextAlign align)
@@ -387,7 +421,7 @@ float DrawLabel(const std::string &text, float x, float y, float pixelHeight, co
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, label.texture);
     glUniform1i(uniforms.useTexture, 1);
-    DrawUiQuad(std::floor(x), std::floor(y), width, height, rgba); // 픽셀에 맞춰 글자를 또렷하게.
+    DrawUiQuad(glm::mat4(1.0f), std::floor(x), std::floor(y), width, height, rgba); // 픽셀에 맞춰 글자를 또렷하게.
     glUniform1i(uniforms.useTexture, 0);
     return width;
 }

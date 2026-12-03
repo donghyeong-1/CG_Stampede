@@ -3,6 +3,7 @@
 #include "logic/Simulation.h"
 #include "logic/Tutorial.h"
 #include "model/Scene.h"
+#include "render/Texture.h"
 
 static constexpr int RING_SEGMENTS = 48;         // 사거리 원을 이루는 상자 수.
 static constexpr float TWO_PI = 6.28318531f;
@@ -11,9 +12,10 @@ static constexpr float MINIMAP_AHEAD = 40.0f;    // 미니맵에 보이는 플�
 static constexpr float MINIMAP_HEIGHT = 30.0f;   // 미니맵 카메라 높이(m).
 static constexpr float MINIMAP_ASPECT = 0.3f;    // 미니맵 폭 / 높이.
 static constexpr float SPACE_BAND_LENGTH = 2.5f; // "여기서 Space" 띠의 길이(m): 장애물 앞 이만큼 안에서 Space.
-static const glm::vec3 GUIDE_GREEN(0.3f, 1.0f, 0.35f);
-static const glm::vec3 GUIDE_YELLOW(1.0f, 0.85f, 0.15f);
-static const glm::vec3 GUIDE_ORANGE(1.0f, 0.5f, 0.1f);
+// 월드 안내 색도 UI와 같은 바랜 잎 초록·불씨 주황 계열(스스로 빛나므로 조금 밝게).
+static const glm::vec3 GUIDE_GREEN(0.62f, 0.86f, 0.38f);
+static const glm::vec3 GUIDE_YELLOW(1.0f, 0.74f, 0.3f);
+static const glm::vec3 GUIDE_ORANGE(0.95f, 0.46f, 0.16f);
 
 // ── 사거리 원·맞는 동물 화살표 ──
 // 사거리 원: 플레이어 발밑 바닥에 반지름 r의 고리. 원 위의 점마다 접선 방향으로 길쭉한 반투명 상자를 놓는다.
@@ -143,12 +145,18 @@ static bool WorldToScreen(const GameState &state, const glm::vec3 &world, float 
     return ndc.z < 1.0f;
 }
 
-static void WorldLabel(const GameState &state, const glm::vec3 &world, const std::string &text, const glm::vec4 &color)
+// 월드 점 위에 외곽선 글자(바탕 없이 떠 있는 글자는 짙은 갈색 외곽선으로 읽히게 한다). key가 있으면 글자 오른쪽에 키 그림.
+static void WorldLabel(const GameState &state, const glm::vec3 &world, const std::string &text, const glm::vec4 &color,
+                       const char *key = nullptr)
 {
     float x = 0.0f, y = 0.0f;
     if (!WorldToScreen(state, world, x, y)) { return; }
-    float u = UiUnit(state.framebufferWidth, state.framebufferHeight), size = u * 0.038f;
-    Label(text, x, y - size * 1.4f, size, color, TextAlign::Center);
+    float u = UiUnit(state.framebufferWidth, state.framebufferHeight), size = u * 0.045f;
+    float keyH = u * 0.05f, keyW = key ? std::max(keyH, TextWidth(key, keyH * 0.44f) + keyH * 0.55f) : 0.0f;
+    float textW = TextWidth(text, size), total = textW + (key ? keyW + u * 0.012f : 0.0f);
+    glm::mat4 frame = UiPivot(x - total * 0.5f, y - size * 1.4f, -3.0f);
+    OutlinedLabel(frame, text, 0.0f, 0.0f, size, color, TextAlign::Left);
+    if (key) { DrawKey(frame, key, textW + u * 0.012f, size * 0.12f, keyH); }
 }
 
 void DrawWorldGuideLabels(const GameState &state)
@@ -156,16 +164,16 @@ void DrawWorldGuideLabels(const GameState &state)
     const PlayerState &player = state.player;
     if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f) { return; }
     TutorialFocus focus = TutorialHighlight(state);
-    const glm::vec4 yellow(1.0f, 0.9f, 0.25f, 1.0f), orange(1.0f, 0.6f, 0.2f, 1.0f);
+    const glm::vec4 light(1.0f, 0.84f, 0.5f, 1.0f), orange(0.98f, 0.62f, 0.3f, 1.0f);
     if (const Animal *animal = focus.animalId >= 0 ? FindAnimal(state, focus.animalId) : nullptr)
     {
-        if (animal->id != player.mountedAnimalId)
-        {
-            WorldLabel(state, AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), std::string("클릭해서 ") + GetAnimalInfo(animal->type).name + "로!", yellow);
-        }
+        if (animal->id != player.mountedAnimalId) { WorldLabel(state, AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), "클릭!", light); }
     }
-    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "통나무를 피하자!", orange); }
-    if (const Obstacle *obstacle = FocusObstacle(state, focus)) { WorldLabel(state, SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서 Space", yellow); }
+    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "피하자!", orange); }
+    if (const Obstacle *obstacle = FocusObstacle(state, focus))
+    {
+        WorldLabel(state, SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서", light, "Space");
+    }
 }
 
 // ── 미니맵 ──
@@ -209,8 +217,18 @@ void DrawMinimapFrame(const GameState &state)
 {
     float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
     UiRect r = MinimapRect(state.framebufferWidth, state.framebufferHeight);
-    DrawFrame({r.x - 2.0f, r.y - 2.0f, r.w + 4.0f, r.h + 4.0f}, 2.0f, {0.95f, 0.9f, 0.8f, 0.85f});
-    Label("미니맵 · M", r.x + r.w * 0.5f, r.y - u * 0.035f, u * 0.022f, {1.0f, 1.0f, 1.0f, 0.85f}, TextAlign::Center);
+    // 나무 틀: 짙은 널빤지 네 장(위·아래는 가로, 양옆은 90° 돌려 세운다), 귀퉁이에 못.
+    float t = u * 0.024f;
+    DrawPlank(UiPivot(r.CenterX(), r.y - t * 0.4f, -0.8f), r.w + t * 2.2f, t, WoodTone::Dark, 201, false, 0);
+    DrawPlank(UiPivot(r.CenterX(), r.y + r.h + t * 0.4f, 0.6f), r.w + t * 2.2f, t, WoodTone::Dark, 202, false, 0);
+    DrawPlank(UiPivot(r.x - t * 0.4f, r.CenterY(), 90.4f), r.h + t * 1.6f, t, WoodTone::Dark, 203, false, 0);
+    DrawPlank(UiPivot(r.x + r.w + t * 0.4f, r.CenterY(), 89.6f), r.h + t * 1.6f, t, WoodTone::Dark, 204, false, 0);
+    glm::mat4 screen(1.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        float nx = i % 2 == 0 ? r.x - t * 0.4f : r.x + r.w + t * 0.4f, ny = i < 2 ? r.y - t * 0.4f : r.y + r.h + t * 0.4f;
+        DrawIcon(screen, static_cast<int>(UiImage::Nail), nx, ny, t * 0.8f);
+    }
 
     // 플레이어 위치: 월드 좌표를 미니맵의 투영·뷰 행렬로 바꿔 영역 안의 픽셀로 옮긴다(직교 투영이라 w = 1).
     glm::mat4 view, projection;
@@ -219,8 +237,5 @@ void DrawMinimapFrame(const GameState &state)
     glm::vec4 clip = projection * view * glm::vec4(state.player.position, 1.0f);
     float px = r.x + (clip.x * 0.5f + 0.5f) * r.w;
     float py = r.y + (0.5f - clip.y * 0.5f) * r.h;
-    float s = std::max(6.0f, u * 0.018f);
-    DrawRect(px - s * 0.5f - 1.0f, py - s * 0.5f - 1.0f, s + 2.0f, s + 2.0f, {0.0f, 0.0f, 0.0f, 0.9f});
-    DrawRect(px - s * 0.5f, py - s * 0.5f, s, s, UI_YELLOW);
-    DrawRect(px - s * 0.15f, py - s * 1.3f, s * 0.3f, s * 0.7f, UI_YELLOW); // 진행 방향 표시.
+    DrawIcon(screen, static_cast<int>(UiImage::Monkey), px, py, std::max(14.0f, u * 0.04f));
 }

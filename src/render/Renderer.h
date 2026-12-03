@@ -76,4 +76,12 @@ void DrawRect(float x, float y, float width, float height, const glm::vec4 &rgba
 // 글자(UTF-8, 한글 가능). (x, y)는 정렬 기준점의 윗변, pixelHeight는 글자 높이. 그린 폭을 반환한다.
 float DrawLabel(const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
                 TextAlign align = TextAlign::Left);
+// 계층 변환 UI(실습19의 부모 행렬 방식을 2D에 그대로): 판·글자를 기울이고 그 위의 못·글자를 판 기준 좌표로 붙인다.
+// UiPivot = T(x, y) · R(angle, Z) · S(scale). 기울인 판의 가운데를 피벗으로 주면 판이 제자리에서 돈다.
+glm::mat4 UiPivot(float x, float y, float angleDegrees, float scale = 1.0f);
+// parent · T(x, y) · S(w, h)로 단위 사각형을 그린다. texture가 0이 아니면 그 그림을 입히고 rgba를 곱한다(알파 블렌딩).
+void DrawUiRect(const glm::mat4 &parent, float x, float y, float width, float height, const glm::vec4 &rgba, GLuint texture = 0);
+// parent 좌표계의 (x, y)에 글자를 그린다(정렬 기준점의 윗변). 그린 폭을 반환한다.
+float DrawUiLabel(const glm::mat4 &parent, const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
+                  TextAlign align = TextAlign::Left);
 void EndUi();

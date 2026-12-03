@@ -6,6 +6,13 @@
 
 GLuint floorTextures[FLOOR_TEXTURE_COUNT]{};
 GLuint waterTexture = 0;
+GLuint uiTextures[UI_IMAGE_COUNT]{};
+
+static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
+    "plank_light.png", "plank_dark.png", "board_light.png", "board_dark.png", "paper.png", "rope.png", "chain.png",
+    "star.png", "star_empty.png", "heart.png", "heart_empty.png", "paw.png", "nail.png", "flag.png", "hourglass.png",
+    "key.png", "monkey.png", "icon_crack.png", "icon_rock.png", "icon_fire.png", "icon_river.png", "arrow.png",
+};
 
 static const char *FLOOR_TEXTURE_FILES[FLOOR_TEXTURE_COUNT]{
     "assets/textures/ground.bmp",       // 0: 갈라진 마른 흙.
@@ -65,6 +72,30 @@ static void MakeCheckerTexture(GLuint texture, int size, int cells, const glm::v
     SetRepeatMipmap();
 }
 
+// UI 그림 하나를 읽는다. 화면 좌표는 위가 v = 0이라 뒤집지 않고 올리고, 가장자리는 늘이지 않는다(CLAMP_TO_EDGE).
+// 그림이 화면에서 작게 줄어 그려지므로 mipmap으로 가장자리가 지글거리지 않게 한다. 실패하면 흰 1×1(색만 보임).
+static void LoadUiTexture(GLuint texture, const char *fileName)
+{
+    std::string relative = std::string("assets/textures/ui/") + fileName;
+    int width = 0, height = 0;
+    unsigned char *pixels = stbi_load(AssetPath(relative.c_str()).u8string().c_str(), &width, &height, nullptr, STBI_rgb_alpha);
+    const unsigned char white[4]{255, 255, 255, 255};
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (pixels) { glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels); }
+    else
+    {
+        std::cerr << relative << ": " << stbi_failure_reason() << '\n';
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    }
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (pixels) { stbi_image_free(pixels); }
+}
+
 void InitTexture()
 {
     stbi_set_flip_vertically_on_load(1); // 이미지 첫 행은 위쪽, UV의 v=0은 아래쪽.
@@ -82,4 +113,8 @@ void InitTexture()
     {
         MakeCheckerTexture(waterTexture, 256, 8, {0.2f, 0.45f, 0.6f}, {0.15f, 0.35f, 0.5f});
     }
+    stbi_set_flip_vertically_on_load(0); // UI 그림은 첫 행이 화면 위쪽(v = 0)과 맞으므로 뒤집지 않는다.
+    glGenTextures(UI_IMAGE_COUNT, uiTextures);
+    for (int i = 0; i < UI_IMAGE_COUNT; ++i) { LoadUiTexture(uiTextures[i], UI_IMAGE_FILES[i]); }
+    stbi_set_flip_vertically_on_load(1);
 }

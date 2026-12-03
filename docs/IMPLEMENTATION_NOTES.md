@@ -42,7 +42,7 @@
   - Q 흔들림이 게임 규칙(조준·충돌)에 영향을 주나? / A 피킹이 쓰는 `ViewMatrix()`에도 더해지므로 흔들리는 동안 조준 레이도 같이 흔들린다. 화면에 보이는 그대로 조준되므로 어긋나지 않는다. 충돌 판정은 월드 좌표만 쓰므로 영향이 없다.
   - Q 일시정지 중에는? / A `Update`가 `paused`일 때 `UpdateShake`를 부르지 않아 흔들림도 그 자리에서 멈춘다.
   - Q 프레임 속도가 달라도 같은가? / A 남은 시간을 `dt`로 줄이고 사인파 입력이 실제 시간이라 프레임 수와 무관하다.
-- 직접 확인하는 방법: 게임 중 K 키(디버그 피해)를 누르면 붉게 번쩍이며 0.4초 흔들린다. 들소로 바위를 돌진(Space)해도 흔들린다.
+- 직접 확인하는 방법: 게임 중 K 키(디버그 피해)를 누르면 화면 가장자리가 그을린 빨강으로 번지며 0.4초 흔들린다. 들소로 바위를 돌진(Space)해도 흔들린다.
 
 ### 화면 저장(`glReadPixels`)과 검증 옵션
 - 무엇을 하는가: `--shot <초> <파일.bmp>`를 주면 그 시각에 그려진 화면을 24비트 BMP로 저장한다. `--autoplay`(자동 플레이), `--exit-after <초>`(자동 종료), `--selftest`(창 없이 규칙 검사)와 함께 써서 사람이 플레이하지 않아도 화면을 확인한다.
@@ -95,21 +95,22 @@
 ## 2. 화면 (`shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/audio/`)
 
 ### 메뉴 입력 통일(커서 하나)과 글자 폭 미리 재기
-- 무엇을 하는가: 모든 메뉴(타이틀·스테이지 선택·일시정지·결과)를 키보드(방향키·W/S, Enter·Space)와 마우스(가리키기·클릭) 둘 다로 쓴다. 강조는 `state.menuCursor` 하나뿐이다. 타이틀의 "동물 → 장애물" 줄처럼 길이가 다른 글자를 한 줄에 가운데 정렬할 때는 그리기 전에 글자 폭을 잰다.
+- 무엇을 하는가: 모든 메뉴(타이틀·스테이지 선택·일시정지·결과)를 키보드(방향키·W/S, Enter·Space)와 마우스(가리키기·클릭) 둘 다로 쓴다. 강조는 `state.menuCursor` 하나뿐이다. 긴 낱말을 판 폭에 맞출 때는 그리기 전에 글자 폭을 잰다.
 - 왜 수업 방식으로 안 되는가: 수업은 키·마우스 콜백까지만 다루고 메뉴 화면이나 글자 배치를 다루지 않는다.
-- 동작 순서: 1) `CurrentMenu(state)`가 지금 화면의 항목 배열(동작, 글자, 색, 잠김, 카드 여부)을 만든다. 2) `KeyCallback`은 먼저 `HandleMenuKey`를 불러 방향키면 `menuCursor = (cursor ± 1 + n) % n`, Enter·Space면 `ActivateMenuItem(items[cursor])`. 3) `CursorPosCallback`은 `HitMenuItem`으로 가리킨 항목이 있으면 `menuCursor`를 그 번호로 바꾼다. 4) `MouseButtonCallback`은 클릭한 항목을 커서로 두고 같은 `ActivateMenuItem`을 부른다. 5) 그리기는 `i == menuCursor`인 항목만 밝게 + 노란 테두리 + ▶. 글자가 버튼 폭 − ▶ 자리보다 길면 `TextWidth`로 재서 글자 크기를 줄이고, ▶는 글자 왼쪽 끝 바로 앞에 둔다(긴 "스테이지 1 시작"에서 ▶가 글자와 겹치지 않게). 6) 글자 폭은 `TextWidth(글자, 크기)`가 글자 텍스처(`GetTextTexture`)를 미리 만들어 폭을 돌려준다(같은 글자·크기는 저장돼 있어 그릴 때 다시 만들지 않는다).
-- 코드 위치: `src/ui/Menu.cpp:CurrentMenu`, `MenuItemRect`, `HitMenuItem`, `DrawMenuButton`, `DrawStageCard`, `src/core/Game.cpp:HandleMenuKey`, `ActivateMenuItem`, `CursorPosCallback`, `MouseButtonCallback`, `src/ui/UiCommon.cpp:TextWidth`
+- 동작 순서: 1) `CurrentMenu(state)`가 지금 화면의 항목 배열(동작, 글자, 색, 잠김, 카드 여부)을 만든다. 2) `KeyCallback`은 먼저 `HandleMenuKey`를 불러 방향키면 `menuCursor = (cursor ± 1 + n) % n`, Enter·Space면 `ActivateMenuItem(items[cursor])`. 3) `CursorPosCallback`은 `HitMenuItem`으로 가리킨 항목이 있으면 `menuCursor`를 그 번호로 바꾼다. 4) `MouseButtonCallback`은 클릭한 항목을 커서로 두고 같은 `ActivateMenuItem`을 부른다. 5) 그리기는 `i == menuCursor`인 판만 옆으로 나오고 커지며 발자국 그림이 붙는다(이징 값으로 부드럽게, 테두리 상자 없음). 낱말이 판 폭의 80%보다 길면 `TextWidth`로 재서 글자 크기를 줄인다. 6) 글자 폭은 `TextWidth(글자, 크기)`가 글자 텍스처(`GetTextTexture`)를 미리 만들어 폭을 돌려준다(같은 글자·크기는 저장돼 있어 그릴 때 다시 만들지 않는다).
+- 코드 위치: `src/ui/Menu.cpp:CurrentMenu`, `MenuItemRect`, `HitMenuItem`, `DrawPostItem`, `DrawStageCard`, `UpdateSelectEase`, `src/core/Game.cpp:HandleMenuKey`, `ActivateMenuItem`, `CursorPosCallback`, `MouseButtonCallback`, `src/ui/UiCommon.cpp:TextWidth`
 - 수업 내용과 닿는 부분: 콜백 입력(지엘1 26·36~42쪽, 실습14), 직교 투영 사각형·블렌딩(실습26·30·31). 메뉴 사각형은 버튼 하나를 그리던 `ButtonRect` 방식을 배열로 늘린 것이다.
 - 받을 만한 질문과 답:
   - Q 키보드와 마우스가 서로 다른 항목을 강조하는 일은 없나? / A 강조 값이 `menuCursor` 하나라서 마지막에 움직인 쪽이 강조된다. 마우스가 항목 위에 있다가 키보드로 옮기면 강조가 키보드를 따라가고, 마우스를 다시 움직이면 마우스 쪽으로 온다.
   - Q 그리기와 클릭 판정이 어긋나지 않나? / A 둘 다 `MenuItemRect(state, menu, i)`를 쓴다. 창 크기가 바뀌어도 같은 식으로 계산된다.
-  - Q 잠긴 카드를 누르면? / A `ActivateMenuItem`이 `locked`를 보고 둔탁한 소리만 내고 돌아간다. 키보드로 커서를 둘 수는 있어 "왜 잠겼는지" 문구를 볼 수 있다.
-  - Q 메뉴 항목은 화면마다 고정인가? / A `CurrentMenu`가 상태를 보고 매번 만든다. 결과 화면은 다음 스테이지가 있을 때만 "다음 스테이지", 훈련장 결과는 "스테이지 1 시작", 훈련장 일시정지에는 "튜토리얼 건너뛰기"가 더해진다.
+  - Q 잠긴 카드를 누르면? / A `ActivateMenuItem`이 `locked`를 보고 둔탁한 소리만 내고 돌아간다. 카드는 X자로 덧댄 널빤지로 잠김을 보여 준다.
+  - Q 판을 기울였는데 클릭 판정은? / A 판정은 기울이기 전 사각형(`MenuItemRect`)이다. 기울기가 4° 이하라 모서리 몇 픽셀 차이뿐이고, 창 메시지로 각 판 가운데를 눌러 확인했다.
+  - Q 메뉴 항목은 화면마다 고정인가? / A `CurrentMenu`가 상태를 보고 매번 만든다. 결과 화면은 다음 스테이지가 있을 때만 "다음", 훈련장 결과는 "스테이지 1", 훈련장 일시정지에는 "훈련 건너뛰기"가 더해진다. 낱말은 화면마다 같은 뜻에 같은 말(시작·계속·다시·다음·스테이지·뒤로·나가기)을 쓴다.
   - Q 일시정지 중 A/D는? / A 메뉴가 떠 있으면 A/D도 커서 이동으로 쓰고, 조향은 `UpdatePlaying`이 멈춰 있어 적용되지 않는다.
 - 직접 확인하는 방법: 타이틀에서 ↓·Enter만으로 스테이지 선택 → →(잠긴 카드)·Enter(안 들어감) → ←·Enter → Enter(인트로 건너뛰기) → Esc(일시정지) → ↓↓·Enter(스테이지 선택) → Esc(타이틀) → ↓↓·Enter(종료). 마우스만으로도 같은 순서가 된다(일시정지를 여는 것만 P/Esc 키).
 
 ### 튜토리얼 강조와 월드 위치 글자
-- 무엇을 하는가: 훈련장에서 지금 단계의 대상을 월드 안에 표시한다. 갈아탈 동물 위 노란 큰 화살표, 피할 통나무 위 주황 화살표, 균열·바위 앞 바닥의 노란 "여기서 Space" 띠. 그 옆에 "클릭해서 가젤로!" 같은 글자를 월드 위치에 맞춰 화면에 띄운다.
+- 무엇을 하는가: 훈련장에서 지금 단계의 대상을 월드 안에 표시한다. 갈아탈 동물 위 큰 화살표, 피할 통나무 위 주황 화살표, 균열·바위 앞 바닥의 "여기서 Space" 띠. 그 옆에 "클릭!", "피하자!", "여기서" + Space 키 그림을 월드 위치에 맞춰 외곽선 글자로 띄운다.
 - 왜 수업 방식으로 안 되는가: 화살표·띠는 수업의 `DrawGlowCube`·`DrawTransparentCube`(실습26·31)만 쓴다. 다만 "월드의 한 점 위에 화면 글자를 붙이는 것"은 수업에 없다. 글자는 UI(직교 투영)로 그려야 또렷하므로, 월드 점이 화면 어디에 그려지는지 직접 계산해야 한다.
 - 동작 순서: 1) 규칙 쪽 `TutorialHighlight(state)`가 대상(`TutorialFocus`: 동물 id, 장애물 번호, 통나무 번호, 없으면 −1)을 준다. 2) `DrawWorldGuides`(월드 그리기 중)가 대상이 아직 앞에 있으면 화살표(`T(위치 + 흔들림) * R(2t, Y) * S(1.5~1.6)`)와 띠(`DrawTransparentCube(…, lit = false)`, 알파 = 0.35 + 0.15·sin 6t)를 그린다. 3) `DrawWorldGuideLabels`(UI 그리기 중)가 같은 위치를 `clip = projection · view · (x, y, z, 1)`로 바꾸고, `w ≤ 0`(카메라 뒤)이면 건너뛰고, `ndc = clip.xyz / w`, 화면 x = `(ndc.x · 0.5 + 0.5) · 폭`, y = `(0.5 − ndc.y · 0.5) · 높이`(위가 0이므로 뒤집는다)에 글자를 그린다. 4) 안내 패널이 떠 있으면 글자는 숨긴다.
 - 코드 위치: `src/ui/WorldGuides.cpp:DrawTutorialFocus`, `DrawGuideArrow`, `FocusObstacle`, `FocusHazard`, `SpaceBandCenter`, `WorldToScreen`, `DrawWorldGuideLabels`, 대상은 `src/logic/Tutorial.cpp:TutorialHighlight`
@@ -123,9 +124,9 @@
 ### 단일 셰이더로 UI까지 그리기
 - 무엇을 하는가: 월드(원근 투영 + 조명)와 화면 위 UI(사각형·글자)를 셰이더 프로그램 하나(`shaders/vertex.glsl`, `fragment.glsl`)로 모두 그린다. UI를 그릴 때는 uniform 값만 바꾼다.
 - 왜 수업 방식으로 안 되는가: 수업은 3D 장면만 그리고 화면 고정 UI(HUD)를 다루지 않는다. 실습마다 셰이더가 한 벌이라, UI 전용 셰이더를 따로 두기보다 같은 셰이더를 다르게 쓰는 쪽이 수업 방식에 가깝다.
-- 동작 순서: 1) 월드를 다 그린 뒤 `BeginUi(w, h)`가 깊이 검사·뒷면 제거를 끄고 알파 블렌딩을 켠다. 2) `view = 단위행렬`, `projection = glm::ortho(0, w, h, 0, -1, 1)`을 넘긴다 — 픽셀 좌표 (x, y)가 그대로 화면 위치가 되고, bottom/top을 뒤집어 y가 아래로 커진다. 3) `useLighting = false`(조명 없이 색 그대로), `fogAmount = 0`(안개 없음). 4) 사각형 하나는 VBO의 단위 사각형 (0,0)~(1,1)에 `model = T(x, y, 0) * S(폭, 높이, 1)`을 곱해 그린다. 색은 `objectColor`, 불투명도는 `alpha`. 5) 글자는 같은 사각형에 `useTexture = true`로 글자 텍스처를 입힌다. 6) `EndUi()`가 상태를 되돌린다.
+- 동작 순서: 1) 월드를 다 그린 뒤 `BeginUi(w, h)`가 깊이 검사·뒷면 제거를 끄고 알파 블렌딩을 켠다. 2) `view = 단위행렬`, `projection = glm::ortho(0, w, h, 0, -1, 1)`을 넘긴다 — 픽셀 좌표 (x, y)가 그대로 화면 위치가 되고, bottom/top을 뒤집어 y가 아래로 커진다. 3) `useLighting = false`(조명 없이 색 그대로), `fogAmount = 0`(안개 없음). 4) 사각형 하나는 VBO의 단위 사각형 (0,0)~(1,1)에 `model = parent * T(x, y, 0) * S(폭, 높이, 1)`을 곱해 그린다(`parent`는 기울인 판의 `T · R · S`, 없으면 단위행렬). 색은 `objectColor`, 불투명도는 `alpha`. 5) 글자는 같은 사각형에 `useTexture = true`로 글자 텍스처를 입힌다. 6) `EndUi()`가 상태를 되돌린다.
 - 식: 정점 셰이더는 그대로 `gl_Position = projection * view * model * vPos`. UI에서는 `= ortho * I * T*S * vPos`. 프래그먼트 셰이더는 `useLighting`이 거짓이면 `result = objectColor * texel.rgb`, `FragColor = vec4(result, texel.a * alpha)`.
-- 코드 위치: `src/render/Renderer.cpp:BeginUi`, `DrawUiQuad`, `DrawRect`, `DrawLabel`, `EndUi`, `shaders/fragment.glsl`
+- 코드 위치: `src/render/Renderer.cpp:BeginUi`, `DrawUiQuad`, `DrawRect`, `UiPivot`, `DrawUiRect`, `DrawUiLabel`, `DrawLabel`, `EndUi`, `shaders/fragment.glsl`
 - 수업 내용과 닿는 부분: 직교 투영 `glm::ortho`(좌표계2 13·14쪽), `T * S` 모델 행렬(좌표계1), `useLighting = false`(실습26), `texel.a * alpha` 블렌딩(실습30·31, 텍스처 29~30쪽).
 - 받을 만한 질문과 답:
   - Q UI에서 `view`를 단위행렬로 두는 이유는? / A UI는 카메라와 무관하게 화면에 붙어 있어야 한다. 카메라 변환을 하지 않고 직교 투영만 하면 픽셀 좌표가 곧 화면 위치다.
@@ -135,19 +136,33 @@
   - Q 안개가 UI에 묻지 않나? / A 안개 식이 `clamp(…, 0, fogAmount)`라 `fogAmount = 0`이면 섞는 비율이 0이다.
 - 직접 확인하는 방법: 창 크기를 바꿔도 HUD가 창 높이 비율로 따라 움직인다. `BeginUi`에서 `glDisable(GL_DEPTH_TEST)`를 지우면 글자가 절벽 뒤로 숨는 것을 볼 수 있다.
 
-### 글자 출력(Windows GDI → 텍스처)
-- 무엇을 하는가: "체력", "다음 장애물: 바위" 같은 한글 UI 글자를 Windows가 기본으로 가진 글꼴(맑은 고딕)로 그려 OpenGL 텍스처로 올린 뒤, UI 사각형에 입혀 그린다.
-- 왜 수업 방식으로 안 되는가: 수업은 글자 출력을 다루지 않는다. 글꼴 파일을 읽는 라이브러리(FreeType 등)는 동봉하지 않았고, 한글 수천 자를 담은 글자 그림판(아틀라스)을 직접 만들기도 어렵다.
-- 동작 순서: 1) UTF-8 문자열을 `MultiByteToWideChar`로 UTF-16으로 바꾼다. 2) 메모리 DC와 굵은 맑은 고딕(`CreateFontW`, 높이 = 글자 픽셀 높이, 안티에일리어싱)을 만들고 `GetTextExtentPoint32W`로 글자 폭·높이를 잰다. 3) 32비트 DIB(위 행부터)를 검은색으로 채우고 `TextOutW`로 흰 글자를 그린다. 4) 검은 바탕의 흰 글자이므로 각 픽셀의 밝기(초록 값)가 곧 불투명도다. RGBA = (255, 255, 255, 밝기)로 옮겨 `glTexImage2D(GL_RGBA8)`로 올린다(`GL_CLAMP_TO_EDGE`, `GL_LINEAR`). 5) 그리기는 `DrawLabel`이 `useTexture = true`로 사각형에 입히고, 셰이더가 `objectColor * 흰색 = 글자색`, 알파 = `texel.a * alpha`로 섞는다. 6) 같은 (크기, 문자열)은 `"크기:문자열"` 키로 `std::unordered_map`에 저장해 다시 만들지 않는다. 300개가 넘으면 모두 지우고 새로 만든다(초 단위로 바뀌는 숫자가 계속 쌓이지 않게).
-- 코드 위치: `src/render/Text.cpp:Rasterize`, `GetTextTexture`, `DeleteTextTextures`, `src/render/Renderer.cpp:DrawLabel`, `src/ui/UiCommon.cpp:Label`, `TextWidth`
+### 글꼴 파일 올려 쓰기(배민 주아)와 글자 출력(Windows GDI → 텍스처)
+- 무엇을 하는가: UI 글자를 배민 주아 글꼴(`assets/fonts/Jua-Regular.ttf`, SIL OFL 1.1)로 그린다. 글꼴 파일을 시스템에 설치하지 않고 이 프로그램이 실행되는 동안에만 올려 쓰고, 글자를 GDI로 비트맵에 그린 뒤 OpenGL 텍스처로 올려 UI 사각형에 입힌다. 주아에 없는 글자가 섞인 문자열만 맑은 고딕으로 그리고 알린다.
+- 왜 수업 방식으로 안 되는가: 수업은 글자 출력을 다루지 않는다. 글꼴 파일을 읽는 라이브러리(FreeType 등)는 동봉하지 않았고, 한글 수천 자를 담은 글자 그림판(아틀라스)을 직접 만들기도 어렵다. 손으로 쓴 듯한 둥근 글꼴은 Windows 기본 글꼴에 없어서 파일을 함께 넣었다.
+- 동작 순서: 1) 처음 글자를 그릴 때 `AddFontResourceExW(실행 폴더/assets/fonts/Jua-Regular.ttf, FR_PRIVATE, 0)`로 글꼴을 올린다(`FR_PRIVATE`: 이 프로세스만 쓰고, 끝나면 사라진다). 빌드가 `assets\fonts`를 실행 폴더로 복사한다(`StampedeSettings.props`). 2) UTF-8 문자열을 `MultiByteToWideChar`로 UTF-16으로 바꾼다. 3) 메모리 DC에 `CreateFontW(높이, …, FW_NORMAL, …, L"Jua")`를 고른다. 주아는 굵기가 하나라 `FW_BOLD`를 주면 GDI가 가짜로 굵게 만들어 뭉개지므로 보통 굵기로 쓴다. 4) `GetGlyphIndicesW(…, GGI_MARK_NONEXISTING_GLYPHS)`로 글자마다 글꼴 안의 번호를 얻는다. 0xFFFF가 하나라도 있으면(없는 글자) 그 문자열만 맑은 고딕으로 바꿔 그리고 `std::cerr`에 알린다. 5) `GetTextExtentPoint32W`로 폭·높이를 재고, 32비트 DIB(위 행부터)를 검은색으로 채운 뒤 `TextOutW`로 흰 글자를 그린다. 6) 밝기(초록 값)를 불투명도로 옮겨 RGBA = (255, 255, 255, 밝기)를 `glTexImage2D(GL_RGBA8)`로 올린다. 7) 그리기는 `DrawUiLabel`이 판의 부모 행렬 위 사각형에 입히고, 셰이더가 `objectColor * 흰색 = 글자색`, 알파 = `texel.a * alpha`로 섞는다. 8) 같은 (크기, 문자열)은 `"크기:문자열"` 키로 저장해 다시 만들지 않는다(300개가 넘으면 비운다).
+- 코드 위치: `src/render/Text.cpp:LoadGameFont`, `MakeFont`, `FontHasAllGlyphs`, `Rasterize`, `GetTextTexture`, `src/render/Renderer.cpp:DrawUiLabel`, `DrawLabel`, `src/ui/UiCommon.cpp:Ink`, `OutlinedLabel`, `TextWidth`, `StampedeSettings.props`(`RuntimeFonts` 복사), 출처는 `third_party/README.md`
 - 수업 내용과 닿는 부분: 만들어진 뒤에는 수업의 텍스처 그리기와 같다 — `glGenTextures` → `glBindTexture` → `glTexImage2D` → 사각형 UV → `texture()` → 알파 블렌딩(텍스처 13·14·29~30쪽, 실습30·31).
 - 받을 만한 질문과 답:
-  - Q 왜 흰 글자로 만들고 색은 따로 주나? / A 흰색(1, 1, 1)에 `objectColor`를 곱하면 원하는 색이 그대로 나온다. 한 번 만든 텍스처로 흰색·노란색·초록색 글자와 검은 그림자를 모두 그릴 수 있다.
-  - Q 텍스처를 위아래로 뒤집지 않는 이유는? / A GDI 비트맵을 위 행부터 만들었고, UI 사각형도 화면 위쪽(y = 0)이 v = 0이라 첫 행이 글자 윗부분으로 맞는다. 바닥 그림처럼 `stbi_set_flip_vertically_on_load`가 필요 없다.
-  - Q 매 프레임 글자를 새로 그리면 느리지 않나? / A 처음 한 번만 GDI로 그리고 이후에는 저장된 텍스처를 쓴다. 매 프레임 하는 일은 사각형 하나를 그리는 것뿐이다.
-  - Q 다른 OS에서도 되나? / A Windows 전용이다. 과제가 Windows PC용이라 문제없다고 판단했다(`docs/PROGRESS.md` 결정 사항).
-  - Q 글자가 흐리지 않게 한 방법은? / A 그리는 위치를 `std::floor`로 정수 픽셀에 맞추고, 텍스처 크기를 화면 글자 크기와 같게 만들어 확대·축소가 일어나지 않게 했다.
-- 직접 확인하는 방법: 타이틀 화면의 한글 문장과 게임 중 HUD. `Text.cpp`의 `L"Malgun Gothic"`을 다른 글꼴 이름으로 바꾸면 글꼴이 달라진다.
+  - Q 글꼴을 설치하지 않고 어떻게 쓰나? / A `AddFontResourceExW`에 `FR_PRIVATE`를 주면 이 프로그램 안에서만 글꼴 이름("Jua")으로 고를 수 있다. 다른 PC에서도 실행 폴더에 파일만 있으면 된다.
+  - Q 주아에 없는 글자는? / A 주아에는 KS X 1001(자주 쓰는 한글 2,350자) 밖의 음절과 일부 기호가 없을 수 있다. 그리기 전에 `GetGlyphIndicesW`로 없는 글자를 찾아 그 문자열만 맑은 고딕으로 그리고 경고를 낸다. 모든 화면을 돌려 경고가 나오지 않게 문구를 맞췄다(★ ▶ · → 같은 기호는 쓰지 않고 그림으로 그린다).
+  - Q 글자에 그림자가 없는데 어떻게 읽히나? / A 글자는 밝은 나무판(먹색) 또는 짙은 나무판(크림색) 위에 둔다. 판 위 글자의 대비는 5.6:1 이상이다. 바탕 없이 월드 위에 뜨는 글자는 짙은 갈색 외곽선을 둘러 불길·밝은 바닥 앞에서도 읽힌다.
+  - Q 왜 흰 글자로 만들고 색은 따로 주나? / A 흰색(1, 1, 1)에 `objectColor`를 곱하면 원하는 색이 그대로 나온다. 한 번 만든 텍스처로 먹색·크림색·외곽선을 모두 그린다.
+  - Q 글자를 기울여 그리면 흐리지 않나? / A 기울인 글자는 정수 픽셀에 맞출 수 없어 선형 보간으로 조금 부드러워진다. 판 기울기가 4° 이하라 읽는 데 문제는 없다. 기울이지 않는 글자는 `DrawLabel`이 정수 픽셀에 맞춘다.
+- 직접 확인하는 방법: 아무 화면이나 띄워 콘솔에 "font:" 경고가 없는지 본다. `assets/fonts`를 실행 폴더에서 지우면 "font: … 맑은 고딕으로 그린다"가 나오고 글꼴이 바뀐다.
+
+### UI 그림을 스크립트로 만들기(나무판·종이·밧줄·작은 그림)
+- 무엇을 하는가: 버튼·패널·카드에 쓰는 나무판(널빤지, 여러 장 이은 판), 찢긴 종이, 꼰 밧줄, 사슬과 별·하트·발자국·못·깃발·모래시계·키·원숭이·장애물 그림 22장을 `tools/make_ui_textures.py`(Python + PIL + numpy)로 직접 그려 `assets/textures/ui/*.png`(알파 포함)로 저장한다. 게임은 이 그림을 텍스처로 읽어 사각형에 입힌다.
+- 왜 수업 방식으로 안 되는가: 수업은 준비된 그림 파일을 읽는 것(stb_image)까지만 다룬다. 외부 그림을 받아 쓰지 않기로 해서 그림 자체를 코드로 만들었다. 게임 쪽은 실습30과 같이 파일을 읽어 텍스처로 쓴다.
+- 동작 순서: 1) 나무결: 세로 위치 y에 잡음으로 흔든 값을 더해 `sin((y + 흔들림) · 0.55)`로 가로 결 줄무늬를 만들고, 가는 잡음과 결마다의 밝기 차를 섞는다. 2) 옹이: 타원 거리 d로 `sin(9d)` 동심 결과 짙은 가운데를 곱한다. 3) 모서리: 위쪽은 밝게, 아래·옆은 어둡게(두께), 귀퉁이는 비스듬히 깎고 끝을 잡음으로 들쭉날쭉하게(알파 0). 4) 종이: 크림색 + 섬유 잡음 + 가장자리 어둡게 + 그을린 얼룩, 둘레를 잡음으로 깎아 찢긴 가장자리. 5) 작은 그림: 4배 크기로 다각형·원을 그린 뒤 `LANCZOS`로 줄여 가장자리를 부드럽게 한다(별은 꼭짓점을 조금씩 흔들어 손으로 그린 느낌). 6) 게임에서는 `DrawPlank`가 판 그림 위에 판마다 다른 결 줄·갈라진 틈·못을 사각형으로 덧그리고(번호 seed로 고정), 판을 -4°~+4°로 기울여 같은 그림이라도 판마다 다르게 보인다.
+- 식: 결 무늬 `shade = 0.86 + 0.08·sin((y + w(x))·0.55 + sin(x/90 + y/30)·1.2) + 결 밝기 − 잡음`, 색 = 기본 나무색 × shade. 밝은 판 기본색 (234, 192, 138), 짙은 판 (128, 84, 50).
+- 코드 위치: `tools/make_ui_textures.py`(`wood`, `add_knot`, `bevel`, `rough_alpha`, `plank`, `board`, `paper`, `rope`, `icon`과 `draw_*`), 읽기는 `src/render/Texture.cpp:LoadUiTexture`, 그리기는 `src/ui/UiCommon.cpp:DrawPlank`, `DrawPaper`, `DrawIcon`, `DrawRope`, `DrawKey`
+- 수업 내용과 닿는 부분: 결과 파일은 `stbi_load` → `glTexImage2D` → 텍스처 사각형 → 알파 블렌딩(텍스처 13·14·29~30쪽, 실습30·31). 판의 기울기와 그 위의 못·글자는 부모 행렬(`T · R · S`, 실습19)로 붙인다.
+- 받을 만한 질문과 답:
+  - Q 판마다 모양이 다른데 그림이 여러 장인가? / A 널빤지·큰 판은 밝은 것·짙은 것 두 장씩이다. 판마다 다른 것은 기울기·색 농도·덧그린 결과 틈·못 위치이고, 모두 판 번호에서 `UiHash`(고정 난수)로 정해 매 프레임 같다.
+  - Q UI 그림을 뒤집지 않고 올리는 이유는? / A 바닥 그림은 `stbi_set_flip_vertically_on_load(1)`로 뒤집어 v = 0이 아래가 되게 했지만, UI 사각형은 화면 위쪽이 v = 0이라 뒤집지 않아야 그림이 바로 선다. UI 그림을 읽는 동안만 뒤집기를 끈다.
+  - Q 그림이 작게 줄어 그려지면 지글거리지 않나? / A UI 그림도 mipmap을 만들어 `GL_LINEAR_MIPMAP_LINEAR`로 줄인다. 가장자리는 `GL_CLAMP_TO_EDGE`라 반대편 색이 번지지 않는다.
+  - Q 색 대비는 어떻게 맞췄나? / A 스크립트의 판 색을 바꿔 가며 평균 색과 글자 색의 대비(WCAG 식)를 계산했다: 밝은 판 위 먹색 5.6:1 이상, 짙은 판 위 크림색 6.7:1 이상, 종이 위 먹색 8.6:1. 밝은 판 위에는 불씨 주황 글자를 쓰지 않는다(1.3:1).
+- 직접 확인하는 방법: `python tools/make_ui_textures.py` 후 빌드하면 실행 폴더에 복사된다. 그림 파일을 지우면 `assets/textures/ui/…: can't fopen` 경고와 함께 그 자리에 색만 칠한 사각형이 그려진다.
 
 ### 효과음(`PlaySound`, 코드로 만든 파형)과 사건 감지
 - 무엇을 하는가: 시작·점프·착지·도약·돌진·바위 파괴·통나무 파괴·피해·성공·실패·일시정지·물 뿌리기·물 첨벙 13가지 효과음을 소리 파일 없이 코드로 파형을 계산해 만들고 Windows의 `PlaySound`로 재생한다. 게임 중 어떤 일이 막 일어났는지는 지난 갱신과 이번 갱신의 상태를 비교해 알아낸다.
@@ -165,7 +180,7 @@
   | 하마가 강에 들어감·나옴(피해 연출 중 제외) | `Splash` | — |
   | 불길이 꺼짐(`FireWall`의 `consumed` 수 증가) | `Spray` | 흔들림 0.2초 |
   | 바위 부서짐(`Rock`의 `consumed` 수 증가) | `RockBreak` | 흙먼지, 흔들림 0.4초 |
-  | 피해 연출 시작(`respawnTimer`가 켜짐. 원인 `Water`면 `Splash`, 나머지 `Fire`·`Crack`·`Rock`·`Log`·`MissedJump`는 `Hurt`) | `Hurt` / `Splash` | 흔들림 0.4초, 붉은 화면 |
+  | 피해 연출 시작(`respawnTimer`가 켜짐. 원인 `Water`면 `Splash`, 나머지 `Fire`·`Crack`·`Rock`·`Log`·`MissedJump`는 `Hurt`) | `Hurt` / `Splash` | 흔들림 0.4초, 화면 가장자리 빨강 |
   | 결과(`mode == Result`) | `Clear` / `Fail` | 저장 |
 
 - 코드 위치: `src/audio/Sound.cpp:AddTone`, `Synthesize`, `MakeWav`, `PlaySfx`, `SetSoundMuted`, `src/core/Game.cpp:UpdatePlaying`, `Watch`, `WatchState`, `AbilitySound`, `ConsumedObstacles`, `PlayerInRiver`
