@@ -95,7 +95,7 @@ static bool AbilityMoment(const Animal &mount, const Obstacle &next)
     return false;
 }
 
-// 오른쪽 위 나무 꼬리표: 장애물 그림 → 맞는 동물 그림, 남은 거리 숫자. 맞는 동물을 타고 있으면 동물 그림에 초록 발자국 도장.
+// 오른쪽 위 나무 꼬리표: 장애물 그림 → 맞는 동물 그림, 남은 거리 숫자. 맞는 동물을 타고 있으면 동물 그림 옆에 초록 확인 표시.
 // 아니고 가까우면 거리 숫자가 그을린 빨강이 되고 꼬리표가 떨린다(색 + 움직임 두 가지로 알린다).
 static void DrawNextTag(const GameState &state, float w, float u)
 {
@@ -125,11 +125,11 @@ static void DrawNextTag(const GameState &state, float w, float u)
     DrawIcon(tag, ObstacleImage(next->type), -tagW * 0.33f, 0.0f, icon, fade);
     DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.165f, 0.0f, icon * 0.42f, {1.0f, 1.0f, 1.0f, 0.85f});
     DrawAnimalIcon(tag, counter, -tagW * 0.11f, -icon * 0.5f, icon);
-    if (matched) { DrawIcon(tag, static_cast<int>(UiImage::Paw), -tagW * 0.11f + icon * 0.92f, icon * 0.3f, icon * 0.4f, UI_LEAF_INK, -20.0f); }
+    if (matched) { DrawIcon(tag, static_cast<int>(UiImage::Check), -tagW * 0.11f + icon * 0.9f, icon * 0.26f, icon * 0.5f); } // 맞는 동물을 타고 있음.
     std::snprintf(text, sizeof(text), "%dm", static_cast<int>(std::lround(distance)));
     Ink(tag, text, tagW * 0.42f, -u * 0.032f, u * 0.048f, warn ? UI_SCORCH_INK : UI_INK, TextAlign::Right);
 
-    // 능력 쓸 때: 꼬리표 아래에 짧게 "지금!". 재사용 대기 중이면 모래시계 그림만.
+    // 능력 쓸 때: 꼬리표 아래에 짧게 "지금" + Space 키 그림. 재사용 대기 중이면 모래시계 그림만.
     if (matched && !next->consumed && AbilityMoment(*mount, *next))
     {
         glm::mat4 below = UiPivot(cx - tagW * 0.08f, cy + tagH * 0.95f, -6.0f, 1.0f + 0.08f * std::sin(UiTime() * 10.0f));
@@ -139,7 +139,11 @@ static void DrawNextTag(const GameState &state, float w, float u)
         }
         else if (!state.player.abilityActive)
         {
-            OutlinedLabel(below, "지금!", 0.0f, -u * 0.012f, u * 0.055f, UI_EMBER);
+            // "지금" + Space 키 그림(키 이름을 문장에 쓰지 않고 키 그림으로 붙인다).
+            float size = u * 0.05f, keyH = u * 0.05f;
+            float textW = TextWidth("지금", size);
+            OutlinedLabel(below, "지금", -u * 0.06f, -size * 0.66f, size, UI_EMBER, TextAlign::Center);
+            DrawKey(below, "Space", -u * 0.06f + textW * 0.5f + u * 0.012f, -keyH * 0.5f, keyH);
         }
     }
 }
@@ -231,22 +235,21 @@ void DrawTutorialPanel(const GameState &state)
     bool showKeys = state.tutorial.hint < 0 && state.tutorial.step == TutorialStep::Steer; // 첫 만남 안내에는 키 그림이 없다.
 
     DrawWarmShade(w, h, false, true, 0.9f);
-    // 종이 한 장을 가운데보다 조금 오른쪽 위에 못으로 박는다(가운데 길과 탄 동물은 가리지 않게 위로).
-    float pw = u * 0.66f, ph = u * (showKeys ? 0.36f : 0.29f);
-    float cx = std::min(w * 0.56f, w - pw * 0.5f - u * 0.03f), cy = h * 0.36f;
-    glm::mat4 paper = UiPivot(cx, cy, 1.5f);
-    DrawPaper(paper, pw, ph);
+    // 토끼가 원숭이에게 말해 준다: 왼쪽에 토끼 얼굴, 오른쪽에 못 박은 종이 말풍선(가운데 길과 탄 동물은 가리지 않게 위로).
+    float pw = u * 0.62f, ph = u * (showKeys ? 0.36f : 0.29f), face = u * 0.15f;
+    float paperX = std::min(w * 0.58f, w - pw * 0.5f - u * 0.03f), cy = h * 0.36f;
+    float faceX = paperX - pw * 0.5f - face * 0.32f - face * 0.42f;
+    glm::mat4 paper = DrawRabbitBubble(faceX, cy, face, pw, ph, false, 1.5f);
     float left = -pw * 0.42f, maxW = pw * 0.84f, y = -ph * 0.5f + u * 0.045f;
     float titleWidth = Ink(paper, PanelTitle(state), left, y, u * 0.034f, UI_SCORCH_INK);
     if (state.tutorial.active && state.tutorial.hint < 0)
     {
-        // 훈련 단계: 숫자 대신 못 머리 6개 중 지금 단계까지 불씨색으로 채운다.
+        // 훈련 단계: 지난 단계와 지금 단계는 채운 점, 남은 단계는 빈 고리(종이 모서리의 못과 헷갈리지 않게).
         int step = static_cast<int>(state.tutorial.step); // Steer = 1 … Done = 6
         for (int i = 0; i < 6; ++i)
         {
-            glm::vec4 tint = i < step ? UI_EMBER : glm::vec4(1.0f, 1.0f, 1.0f, 0.35f);
-            DrawIcon(paper, static_cast<int>(UiImage::Nail), left + titleWidth + u * 0.03f + static_cast<float>(i) * u * 0.028f, y + u * 0.024f,
-                     u * 0.022f, tint);
+            UiImage mark = i < step ? UiImage::Dot : UiImage::Ring;
+            DrawIcon(paper, static_cast<int>(mark), left + titleWidth + u * 0.03f + static_cast<float>(i) * u * 0.026f, y + u * 0.024f, u * 0.024f);
         }
     }
     y += u * 0.055f;
@@ -262,9 +265,9 @@ void DrawTutorialPanel(const GameState &state)
         float kx = DrawKey(paper, "A", left, y + u * 0.005f, key);
         DrawKey(paper, "D", left + kx + u * 0.02f, y + u * 0.005f, key);
     }
-    // 오른쪽 아래: 계속하려면 Enter 키나 클릭(발자국 그림).
-    float key = u * 0.045f;
-    float kw = DrawKey(paper, "Enter", pw * 0.42f - u * 0.12f, ph * 0.5f - key - u * 0.03f, key);
-    DrawIcon(paper, static_cast<int>(UiImage::Paw), pw * 0.42f - u * 0.12f + kw + u * 0.03f, ph * 0.5f - key * 0.5f - u * 0.03f, key * 0.8f,
-             glm::vec4(1.0f), 15.0f);
+    // 오른쪽 아래: 계속하려면 Enter 키 또는 마우스 왼쪽 버튼.
+    float key = u * 0.045f, keyY = ph * 0.5f - key - u * 0.03f;
+    float kx = pw * 0.42f - u * 0.12f;
+    float kw = DrawKey(paper, "Enter", kx, keyY, key);
+    DrawMouseIcon(paper, kx + kw + u * 0.015f, keyY, key);
 }

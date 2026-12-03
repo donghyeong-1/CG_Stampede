@@ -27,7 +27,8 @@ static int ParseStage(const std::string &value)
 //   --savetest <파일>       저장 파일 쓰기·읽기를 그 파일로 왕복 확인하고 종료한다(실패 수가 종료 코드).
 //   --autoplay             타이틀 → 스테이지 선택 → 인트로를 스스로 넘기고 플레이한다(소리 끔, 저장 안 함).
 //   --stage <1|2|3|t>      그 스테이지로 바로 인트로를 시작한다(--autoplay·--screen과 함께 쓰면 그 스테이지).
-//   --screen <이름>         그 화면을 바로 띄운다: title, select, intro, countdown, play, pause, result(성공), fail(실패), tutorial,
+//   --screen <이름>         그 화면을 바로 띄운다: title, select, intro, countdown, play, pause, result(성공, 별 2개), result-full(별 3개), fail(실패),
+//                          fail-jump / -crack / -rock / -log / -fire / -water(피해 원인별 실패 화면), tutorial,
 //                          tutorial-dodge / -mount / -leap / -charge(훈련장 그 단계로 바로, 패널 닫음).
 //                          화면을 지정하면 저장 파일을 쓰지 않는다.
 //   --window <폭> <높이>    창 크기(기본 1280 × 720).

@@ -5,10 +5,10 @@
 
 // 인트로 판의 한 줄(새로 나오는 동물·장애물). 인덱스 = STAGES 인덱스(3 = 훈련장).
 static const char *STAGE_INTROS[PLAY_STAGE_COUNT + 1]{
-    "가젤로 넘고, 들소로 부숴라",
-    "코끼리 물로 불길을 끄자",
-    "하마를 타고 강을 건너자",
-    "하나씩 몸에 익히자",
+    "가젤로 넘고 들소로 부순다",
+    "코끼리로 불길을 끈다",
+    "하마를 타고 강을 건넌다",
+    "하나씩 몸에 익힌다",
 };
 
 static const char *StageIntroText(int stageIndex)
@@ -78,14 +78,14 @@ Menu CurrentMenu(const GameState &state)
         if (!state.paused) { break; }
         AddItem(menu, MenuAction::Resume, "계속");
         AddItem(menu, MenuAction::Restart, "다시");
-        if (state.stageIndex == TUTORIAL_STAGE) { AddItem(menu, MenuAction::SkipTutorial, "훈련 건너뛰기"); }
+        if (state.stageIndex == TUTORIAL_STAGE) { AddItem(menu, MenuAction::SkipTutorial, "건너뛰기"); }
         AddItem(menu, MenuAction::OpenSelect, "스테이지");
         AddItem(menu, MenuAction::Quit, "나가기", WoodTone::Dark);
         break;
     case GameMode::Result:
         if (state.resultSuccess && state.stageIndex == TUTORIAL_STAGE)
         {
-            AddItem(menu, MenuAction::PlayStage, "스테이지 1", WoodTone::Light, 0, !StagePlayable(state, 0));
+            AddItem(menu, MenuAction::PlayStage, "실전으로", WoodTone::Light, 0, !StagePlayable(state, 0));
         }
         else if (state.resultSuccess && state.stageIndex + 1 < PLAY_STAGE_COUNT && StageDefined(state.stageIndex + 1))
         {
@@ -370,9 +370,11 @@ void DrawStageSelect(const GameState &state)
     DrawRope(-10.0f, RopeYAt(0.0f, w, h), w * 0.5f, RopeYAt(w * 0.5f, w, h), u * 0.018f);
     DrawRope(w * 0.5f, RopeYAt(w * 0.5f, w, h), w + 10.0f, RopeYAt(w, w, h), u * 0.018f);
     // 왼쪽 위 작은 판.
-    glm::mat4 header = UiPivot(u * 0.05f + u * 0.16f, h * 0.07f, -3.0f);
-    DrawPlank(header, u * 0.32f, u * 0.085f, WoodTone::Dark, 90);
-    Ink(header, "어디로 달릴까", 0.0f, -u * 0.028f, u * 0.042f, UI_CREAM, TextAlign::Center);
+    // 왼쪽 위: 토끼가 묻는다.
+    const char *question = "어디로 달릴래?";
+    float face = u * 0.1f, size = u * 0.042f;
+    glm::mat4 bubble = DrawRabbitBubble(u * 0.03f + face * 0.5f, h * 0.085f, face, TextWidth(question, size) + u * 0.07f, u * 0.085f, false, -1.5f);
+    Ink(bubble, question, 0.0f, -size * 0.66f, size, UI_INK, TextAlign::Center);
 
     // 선택되지 않은 판을 먼저, 선택된 판을 맨 나중에 그려 앞으로 당겨진 판이 이웃 판 위에 놓이게 한다.
     for (int pass = 0; pass < 2; ++pass)
@@ -441,14 +443,15 @@ static void DrawControlsBoard(float x, float y, float u)
     float key = u * 0.055f, rowH = u * 0.072f, left = -bw * 0.42f, top = -bh * 0.5f + u * 0.05f;
     struct Row
     {
-        const char *keys[2];
+        const char *keys[2]; // 첫 키가 nullptr이면 마우스 그림.
         const char *word;
     };
-    const Row rows[]{{{"클릭", nullptr}, "점프"}, {{"A", "D"}, "피하기"}, {{"Space", nullptr}, "능력"},
-                     {{"P", nullptr}, "멈춤"},    {{"R", nullptr}, "다시"},    {{"M", nullptr}, "지도"}};
+    const Row rows[]{{{nullptr, nullptr}, "갈아타기"}, {{"A", "D"}, "좌우 이동"}, {{"Space", nullptr}, "능력"},
+                     {{"P", nullptr}, "일시정지"},   {{"R", nullptr}, "다시"},       {{"M", nullptr}, "지도"}};
     for (int i = 0; i < 6; ++i)
     {
         float y0 = top + rowH * static_cast<float>(i), x0 = left;
+        if (!rows[i].keys[0]) { DrawMouseIcon(board, x0, y0, key); }
         for (const char *k : rows[i].keys)
         {
             if (k) { x0 += DrawKey(board, k, x0, y0, key) + u * 0.008f; }
@@ -474,6 +477,53 @@ void DrawPauseMenu(const GameState &state)
 }
 
 // ── 결과 ──
+// 실패한 판의 마지막 피해 원인에 맞춘 토끼의 한마디. 원인이 없으면(디버그 등) nullptr.
+static const char *FailLine(HurtCause cause)
+{
+    switch (cause)
+    {
+    case HurtCause::MissedJump: return "노란 원 안에 있는 애한테 뛰었어야지!";
+    case HurtCause::Crack: return "균열은 가젤로 뛰어넘었어야지!";
+    case HurtCause::Rock: return "바위는 들소로 들이받았어야지!";
+    case HurtCause::Log: return "통나무는 옆으로 피했어야지!";
+    case HurtCause::Fire: return "불길은 코끼리로 껐어야지!";
+    case HurtCause::Water: return "강은 하마를 탔어야지!";
+    default: return nullptr;
+    }
+}
+
+// 결과 판(board) 바로 아래에 토끼와 말풍선 한 줄. 판이 떨어진 뒤(0.5초부터) 나타난다.
+static void DrawRabbitLine(const UiRect &board, float u, const char *line, bool oops, float screenTime)
+{
+    if (screenTime < 0.5f) { return; }
+    // 말풍선은 판보다 조금 넓게(오른쪽 말뚝 메뉴 앞까지) 둔다. 한 줄에 다 들어가지 않으면 가운데에 가까운 띄어쓰기에서 두 줄로 나눈다.
+    float face = u * 0.13f, size = u * 0.038f, pad = u * 0.07f;
+    float maxBubble = board.w + u * 0.08f - face * 1.06f;
+    std::string first = line, second;
+    if (TextWidth(first, size) + pad > maxBubble)
+    {
+        size_t best = std::string::npos, middle = first.size() / 2;
+        for (size_t k = first.find(' '); k != std::string::npos; k = first.find(' ', k + 1))
+        {
+            if (best == std::string::npos || (k > middle ? k - middle : middle - k) < (best > middle ? best - middle : middle - best)) { best = k; }
+        }
+        if (best != std::string::npos)
+        {
+            second = first.substr(best + 1);
+            first = first.substr(0, best);
+        }
+    }
+    float textW = std::max(TextWidth(first, size), TextWidth(second, size));
+    if (textW + pad > maxBubble) { size *= (maxBubble - pad) / textW; textW = maxBubble - pad; }
+    bool twoLines = !second.empty();
+    float bubbleH = twoLines ? u * 0.13f : u * 0.095f;
+    float y = board.y + board.h + face * 0.62f + (twoLines ? u * 0.015f : 0.0f);
+    glm::mat4 bubble = DrawRabbitBubble(board.x + face * 0.5f, y, face, textW + pad, bubbleH, oops, -1.0f);
+    if (!twoLines) { Ink(bubble, first, 0.0f, -size * 0.66f, size, UI_INK, TextAlign::Center); return; }
+    Ink(bubble, first, -textW * 0.5f, -size * 1.3f, size, UI_INK, TextAlign::Left);
+    Ink(bubble, second, -textW * 0.5f, size * 0.05f, size, UI_INK, TextAlign::Left);
+}
+
 void DrawResult(const GameState &state, float screenTime)
 {
     float w = static_cast<float>(state.framebufferWidth), h = static_cast<float>(state.framebufferHeight);
@@ -525,21 +575,23 @@ void DrawResult(const GameState &state, float screenTime)
             {
                 DrawIcon(board, static_cast<int>(UiImage::Star), cx, cy, star * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k}, tilt - 25.0f * (1.0f - k));
             }
-            float iy = rowCenter(2), icon = u * 0.06f;
-            if (i == 0) { DrawIcon(board, static_cast<int>(UiImage::Flag), cx, iy, icon); }
+            // 기준: 깃발(탈출), 하트 + "2+"(남은 체력), 모래시계 + "35초 안"(기준 시간). 놓친 기준은 옅게 그린다.
+            bool met = i == 0 || (i == 1 ? state.player.hp >= STAR_HP_REQUIRED : state.time <= CurrentStage(state).starTime);
+            glm::vec4 tint(1.0f, 1.0f, 1.0f, met ? 1.0f : 0.3f);
+            glm::vec4 labelInk(glm::vec3(UI_INK), met ? 0.9f : 0.3f);
+            float iy = rowCenter(2), icon = u * 0.06f, labelSize = u * 0.03f;
+            if (i == 0) { DrawIcon(board, static_cast<int>(UiImage::Flag), cx, iy, icon, tint); }
             if (i == 1)
             {
-                for (int k2 = 0; k2 < STAR_HP_REQUIRED; ++k2)
-                {
-                    float offset = (static_cast<float>(k2) - 0.5f * static_cast<float>(STAR_HP_REQUIRED - 1)) * icon * 0.62f;
-                    DrawIcon(board, static_cast<int>(UiImage::Heart), cx + offset, iy, icon * 0.66f);
-                }
+                DrawIcon(board, static_cast<int>(UiImage::Heart), cx - icon * 0.3f, iy, icon * 0.7f, tint);
+                std::snprintf(text, sizeof(text), "%d+", STAR_HP_REQUIRED);
+                inkCentered(text, cx + icon * 0.1f, iy, labelSize, labelInk, TextAlign::Left);
             }
             if (i == 2)
             {
-                DrawIcon(board, static_cast<int>(UiImage::Hourglass), cx, iy, icon);
-                std::snprintf(text, sizeof(text), "%.0f초", static_cast<double>(CurrentStage(state).starTime));
-                inkCentered(text, cx + icon * 0.55f, iy, u * 0.03f, {glm::vec3(UI_INK), 0.85f}, TextAlign::Left);
+                DrawIcon(board, static_cast<int>(UiImage::Hourglass), cx - icon * 0.3f, iy, icon * 0.85f, tint);
+                std::snprintf(text, sizeof(text), "%.0f초 안", static_cast<double>(CurrentStage(state).starTime));
+                inkCentered(text, cx + icon * 0.1f, iy, labelSize, labelInk, TextAlign::Left);
             }
         }
         // 오른쪽 열: 2줄 기록 숫자, 3줄 새 기록 도장 또는 최고 기록, 4줄 남은 하트.
@@ -570,10 +622,10 @@ void DrawResult(const GameState &state, float screenTime)
     }
     else if (success)
     {
-        inkCentered("이제 실전이다", left, rowCenter(1), u * 0.05f, UI_INK, TextAlign::Left);
         std::snprintf(text, sizeof(text), "%.1f초", static_cast<double>(state.time));
-        inkCentered(text, left, rowCenter(2), u * 0.045f, {glm::vec3(UI_INK), 0.75f}, TextAlign::Left);
-        inkCentered(place, left, rowCenter(3), u * 0.034f, {glm::vec3(ink), 0.75f}, TextAlign::Left);
+        inkCentered(text, left, rowCenter(1), u * 0.06f, UI_INK, TextAlign::Left);
+        inkCentered(place, left, rowCenter(2), u * 0.034f, {glm::vec3(ink), 0.75f}, TextAlign::Left);
+        DrawRabbitLine(r, u, "이제 실전이야!", false, screenTime);
     }
     else
     {
@@ -585,8 +637,9 @@ void DrawResult(const GameState &state, float screenTime)
         {
             DrawIcon(board, static_cast<int>(UiImage::HeartEmpty), left + u * 0.025f + static_cast<float>(i) * u * 0.06f, rowCenter(2), u * 0.05f);
         }
-        inkCentered(place, right, rowCenter(2), u * 0.034f, {glm::vec3(ink), 0.75f}, TextAlign::Right);
-        inkCentered("맞는 동물로 미리 갈아타자", left, rowCenter(3), u * 0.034f, {glm::vec3(UI_CREAM), 0.85f}, TextAlign::Left);
+        inkCentered(place, left, rowCenter(3), u * 0.034f, {glm::vec3(ink), 0.75f}, TextAlign::Left);
+        // 큰 판 아래: 마지막 피해 원인을 토끼가 "아이고" 표정으로 짚어 준다.
+        if (const char *line = FailLine(state.player.hurtCause)) { DrawRabbitLine(r, u, line, true, screenTime); }
     }
 
     DrawPostMenu(state, menu, ResultPostX(w, h, u), h * 0.5f, h + u * 0.05f, u);

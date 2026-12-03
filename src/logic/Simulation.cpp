@@ -225,7 +225,7 @@ static bool CheckCharge(GameState &state, const Animal &mount, Obstacle &rock)
     {
         rock.consumed = true;
         rock.breakTime = state.time;
-        Notify(state, "바위를 부쉈다");
+        Notify(state, "바위가 부서졌다");
         return true;
     }
     ApplyHurt(state, HurtCause::Rock);
@@ -280,7 +280,7 @@ static void CheckHazards(GameState &state, Animal &mount)
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
             hazard.broken = true; // 들소 돌진은 통나무도 부순다.
-            Notify(state, "통나무를 부쉈다", 0.8f);
+            Notify(state, "통나무가 부서졌다", 0.8f);
             continue;
         }
         ApplyHurt(state, HurtCause::Log);
@@ -376,15 +376,15 @@ void ApplyHurt(GameState &state, HurtCause cause)
     const char *text = "";
     switch (cause)
     {
-    case HurtCause::MissedJump: text = "착지 실패"; break;
+    case HurtCause::MissedJump: text = "바닥에 떨어졌다"; break;
     case HurtCause::Crack: text = "균열에 빠졌다"; break;
     case HurtCause::Rock: text = "바위에 부딪혔다"; break;
     case HurtCause::Log: text = "통나무에 부딪혔다"; break;
-    case HurtCause::Fire: text = "불길에 데었다"; break;
+    case HurtCause::Fire: text = "불길에 닿았다"; break;
     case HurtCause::Water: text = "물에 빠졌다"; break;
     default: return;
     }
-    Notify(state, std::string(text) + (tutorial ? ", 다시 해 보자" : ""));
+    Notify(state, text);
 }
 
 bool StartJump(GameState &state, int targetAnimalId)
@@ -455,7 +455,7 @@ bool UseAbility(GameState &state)
     if (!mount) { return false; }
     if (player.abilityCooldownLeft > 0.0f)
     {
-        Notify(state, "아직 준비 중", 0.8f);
+        Notify(state, "아직 못 쓴다", 0.8f);
         return false;
     }
     player.abilityActive = true;
@@ -463,9 +463,9 @@ bool UseAbility(GameState &state)
     player.abilityCooldownLeft = ABILITY_COOLDOWN; // 물이 닿지 않아도 쿨다운은 돈다(오사용).
     switch (mount->type)
     {
-    case AnimalType::Gazelle: Notify(state, "도약", 0.8f); break;
-    case AnimalType::Bison: Notify(state, "돌진", 0.8f); break;
-    case AnimalType::Hippo: Notify(state, "가속", 0.8f); break;
+    case AnimalType::Gazelle: // 도약·돌진·가속은 눈앞의 동작으로 보이므로 알림을 띄우지 않는다.
+    case AnimalType::Bison:
+    case AnimalType::Hippo: break;
     case AnimalType::Elephant:
         if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다"); }
         else { Notify(state, "물이 안 닿았다", 0.8f); }
