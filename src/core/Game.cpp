@@ -35,8 +35,8 @@ bool Game::Init(GLFWwindow *w)
     if (!renderer.Init()) { return false; }
     glfwGetFramebufferSize(window, &state.framebufferWidth, &state.framebufferHeight);
     fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WORLD_Z_END);
-    BuildStage(state); // 타이틀 뒤에 보일 장면을 미리 구성.
-    camera.Reset(CameraTarget());
+    BuildStage(state, 0); // 타이틀 뒤에 보일 장면을 미리 구성.
+    ResetCamera(CameraTarget());
     state.mode = GameMode::Title;
 
     std::ifstream file(ExecutableFolder() / BEST_RECORD_FILE);
@@ -143,8 +143,8 @@ void Game::PollInput()
 // ── 갱신 ──
 void Game::StartGame()
 {
-    BuildStage(state);
-    camera.Reset(CameraTarget());
+    BuildStage(state, 0);
+    ResetCamera(CameraTarget());
     state.mode = GameMode::Playing;
     state.paused = false;
     state.newRecord = false;
@@ -214,13 +214,13 @@ void Game::UpdatePlaying(float dt)
     }
     PlaySfx(sound);
 
-    camera.Follow(CameraTarget(), dt);
+    FollowCamera(CameraTarget(), dt);
 
     // 마우스 조준: 점프할 수 있을 때만 대상을 고른다.
     state.hoveredAnimalId = -1;
     if (state.mode == GameMode::Playing && !player.isJumping && player.respawnTimer <= 0.0f)
     {
-        Ray ray = camera.ScreenRay(state.mouseX, state.mouseY, state.framebufferWidth, state.framebufferHeight);
+        Ray ray = ScreenRay(state.mouseX, state.mouseY, state.framebufferWidth, state.framebufferHeight);
         state.hoveredAnimalId = PickAnimal(state, ray);
     }
 }
@@ -240,12 +240,12 @@ void Game::UpdateShake(float dt)
     shakeLeft = std::max(0.0f, shakeLeft - dt);
     if (shakeLeft <= 0.0f)
     {
-        camera.SetShake(glm::vec3(0.0f));
+        SetCameraShake(glm::vec3(0.0f));
         return;
     }
     // 서로 다른 빠르기의 사인파를 섞어 불규칙하게 흔들고, 남은 시간에 비례해 잦아들게 한다.
     float amount = shakePower * shakeLeft / SHAKE_TIME;
-    camera.SetShake(glm::vec3(std::sin(elapsed * 71.0f), std::sin(elapsed * 97.0f + 1.3f), std::sin(elapsed * 83.0f + 2.1f)) * amount);
+    SetCameraShake(glm::vec3(std::sin(elapsed * 71.0f), std::sin(elapsed * 97.0f + 1.3f), std::sin(elapsed * 83.0f + 2.1f)) * amount);
 }
 
 void Game::UpdateEffects(float dt)
@@ -285,8 +285,8 @@ void Game::UpdateEffects(float dt)
 void Game::Draw()
 {
     const PlayerState &player = state.player;
-    renderer.BeginScene(camera.View(), camera.Projection(state.framebufferWidth, state.framebufferHeight),
-                        camera.Eye(), LightForProgress(player.progress),
+    renderer.BeginScene(ViewMatrix(), ProjectionMatrix(state.framebufferWidth, state.framebufferHeight),
+                        CameraEye(), LightForProgress(player.progress),
                         state.framebufferWidth, state.framebufferHeight);
 
     // 바닥: 균열 자리를 비우고 조각으로 나눠 그린다. 절벽 안쪽 면이 들쭉날쭉하므로 조금 넓게 깐다.

@@ -40,7 +40,6 @@ private:
 
     GLFWwindow *window = nullptr;
     GameState state;
-    Camera camera;
     Renderer renderer;
     ParticleSystem effects;
     std::vector<FireSpot> fireSpots;

@@ -1,35 +1,46 @@
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
 
-namespace
-{
-const float PI = 3.14159265f;
-const float FALL_SPEED = 7.0f;
+static const float PI = 3.14159265f;
+static const float FALL_SPEED = 7.0f;
+static const float SUBSTEP_RATE = 120.0f; // 서브스텝: 한 번에 1/120초보다 길게 진행하지 않는다(실습21·23).
 
-void Notify(GameState &state, const char *text, float seconds = 1.8f)
+// HUD 중앙에 안내 문구를 잠깐 띄운다.
+static void Notify(GameState &state, const char *text, float seconds = 1.8f)
 {
     state.notice = text;
     state.noticeLeft = seconds;
 }
 
-float HorizontalDistance(const glm::vec3 &a, const glm::vec3 &b)
+// 두 점의 xz 평면 거리(높이 무시).
+static float HorizontalDistance(const glm::vec3 &a, const glm::vec3 &b)
 {
     return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
 }
 
+// 두 상자가 xz 평면에서 겹치는가: 축마다 중심 거리(abs 차)가 반크기의 합 이하이면 겹친다(실습23 OverlapXZ).
+// 반크기를 0으로 주면 그 축은 "중심이 상대 구간 안에 있는가"를 묻는 것이 된다.
+static bool OverlapXZ(const glm::vec3 &centerA, const glm::vec3 &halfA, const glm::vec3 &centerB, const glm::vec3 &halfB)
+{
+    return std::abs(centerA.x - centerB.x) <= halfA.x + halfB.x &&
+           std::abs(centerA.z - centerB.z) <= halfA.z + halfB.z;
+}
+
 // 탑승하지 않은 동물이 이 장애물을 스스로 지날 수 있는가: 가젤은 균열을 뛰어넘고, 부서진 바위는 누구나 지난다.
-bool CanPass(const Animal &animal, const Obstacle &obstacle)
+static bool CanPass(const Animal &animal, const Obstacle &obstacle)
 {
     if (obstacle.consumed) { return true; }
     return obstacle.type == ObstacleType::Crack && animal.type == AnimalType::Gazelle;
 }
 
-void AdvanceLegs(Animal &animal, float distance)
+// 이동한 거리만큼 다리 모션 위상을 진행한다.
+static void AdvanceLegs(Animal &animal, float distance)
 {
     animal.legPhase = std::fmod(animal.legPhase + distance * 4.0f, 2.0f * PI);
 }
 
-void UpdateNpc(GameState &state, Animal &animal, float dt)
+// 타지 않은 동물: 구간 대기, 넘을 수 없는 장애물 앞에서 멈춤, 통나무 회피, 가젤의 균열 뛰어넘기.
+static void UpdateNpc(GameState &state, Animal &animal, float dt)
 {
     if (animal.yOffset < 0.0f) // 균열에 빠진 동물은 계속 떨어진다.
     {
@@ -41,7 +52,7 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
         animal.waiting = true;
         return;
     }
-    const float endZ = STAGE_LENGTH + 6.0f;
+    const float endZ = state.stageLength + 6.0f;
     float nextZ = std::min(animal.position.z + animal.speed * dt, endZ);
     for (const Obstacle &obstacle : state.obstacles)
     {
@@ -78,7 +89,8 @@ void UpdateNpc(GameState &state, Animal &animal, float dt)
     }
 }
 
-void UpdateMounted(GameState &state, Animal &mount, float dt)
+// 탄 동물: 자동 달리기, A/D 조향, 가젤 도약 높이. 원숭이는 동물 등 위에 앉는다.
+static void UpdateMounted(GameState &state, Animal &mount, float dt)
 {
     PlayerState &player = state.player;
     float speed = mount.speed * (player.abilityActive ? ABILITY_SPEED_SCALE : 1.0f);
@@ -101,7 +113,8 @@ void UpdateMounted(GameState &state, Animal &mount, float dt)
     player.position = RiderPosition(mount);
 }
 
-void UpdateJump(GameState &state, float dt)
+// 점프 중: 대상 동물의 현재 위치로 포물선 보간하고, 끝나면 착지를 판정한다.
+static void UpdateJump(GameState &state, float dt)
 {
     PlayerState &player = state.player;
     player.jumpTime += dt;
@@ -132,26 +145,23 @@ void UpdateJump(GameState &state, float dt)
     player.position = RiderPosition(*target);
 }
 
-void CheckObstacles(GameState &state, Animal &mount)
+// 탄 동물과 균열·바위의 충돌. 균열은 "동물 중심이 균열 구간 안", 바위는 "두 상자가 겹침"으로 판정한다.
+static void CheckObstacles(GameState &state, Animal &mount)
 {
     PlayerState &player = state.player;
     for (Obstacle &obstacle : state.obstacles)
     {
-        float front = obstacle.position.z - obstacle.halfSize.z;
-        float back = obstacle.position.z + obstacle.halfSize.z;
-        if (std::abs(mount.position.x - obstacle.position.x) > obstacle.halfSize.x + mount.halfSize.x) { continue; }
-
         if (obstacle.type == ObstacleType::Crack)
         {
-            // 동물의 중심이 균열 위에 있을 때, 도약 중인 가젤만 무사하다.
-            bool over = mount.position.z > front && mount.position.z < back;
+            // 동물의 중심이 균열 위에 있을 때(z 반크기 0 = 중심점), 도약 중인 가젤만 무사하다.
+            glm::vec3 centerHalf(mount.halfSize.x, 0.0f, 0.0f);
+            bool over = OverlapXZ(mount.position, centerHalf, obstacle.position, obstacle.halfSize);
             bool leaping = player.abilityActive && mount.type == AnimalType::Gazelle;
             if (over && !leaping) { ApplyHurt(state, HurtCause::Crack); return; }
         }
         else if (!obstacle.consumed)
         {
-            bool touching = mount.position.z + mount.halfSize.z >= front && mount.position.z - mount.halfSize.z <= back;
-            if (!touching) { continue; }
+            if (!OverlapXZ(mount.position, mount.halfSize, obstacle.position, obstacle.halfSize)) { continue; }
             if (player.abilityActive && mount.type == AnimalType::Bison)
             {
                 obstacle.consumed = true; // 돌진으로 바위를 부순다.
@@ -167,17 +177,13 @@ void CheckObstacles(GameState &state, Animal &mount)
     }
 }
 
-void CheckHazards(GameState &state, Animal &mount)
+// 탄 동물과 불붙은 통나무의 충돌(두 상자가 겹침).
+static void CheckHazards(GameState &state, Animal &mount)
 {
     for (Hazard &hazard : state.hazards)
     {
         if (hazard.broken) { continue; }
-        if (std::abs(mount.position.x - hazard.position.x) >= hazard.halfSize.x + mount.halfSize.x) { continue; }
-        if (mount.position.z + mount.halfSize.z < hazard.position.z - hazard.halfSize.z ||
-            mount.position.z - mount.halfSize.z > hazard.position.z + hazard.halfSize.z)
-        {
-            continue;
-        }
+        if (!OverlapXZ(mount.position, mount.halfSize, hazard.position, hazard.halfSize)) { continue; }
         if (mount.yOffset > LOG_CLEAR_HEIGHT) { continue; } // 가젤 도약으로 뛰어넘는 중.
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
@@ -190,7 +196,8 @@ void CheckHazards(GameState &state, Animal &mount)
     }
 }
 
-void UpdateCheckpoint(GameState &state, const Animal &mount)
+// 탄 동물이 장애물을 완전히 지나면 체크포인트 번호를 올린다.
+static void UpdateCheckpoint(GameState &state, const Animal &mount)
 {
     PlayerState &player = state.player;
     while (static_cast<size_t>(player.checkpoint) < state.obstacles.size())
@@ -202,7 +209,8 @@ void UpdateCheckpoint(GameState &state, const Animal &mount)
     }
 }
 
-void UpdateHurt(GameState &state, float dt)
+// 피해 연출(추락) 후 체크포인트에서 복귀하거나, 체력이 0이면 실패로 끝낸다.
+static void UpdateHurt(GameState &state, float dt)
 {
     PlayerState &player = state.player;
     player.respawnTimer -= dt;
@@ -228,7 +236,6 @@ void UpdateHurt(GameState &state, float dt)
     SpawnHerd(state, player.checkpoint); // 가까운 안전 구간에서 탑승 상태로 복귀.
     player.invincibleLeft = INVINCIBLE_TIME;
 }
-} // namespace
 
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead)
 {
@@ -308,9 +315,9 @@ bool UseAbility(GameState &state)
     return true;
 }
 
-void StepSimulation(GameState &state, float dt)
+// 1/120초 이하의 짧은 시간 한 번만큼 규칙을 진행한다.
+static void UpdateSimulation(GameState &state, float dt)
 {
-    if (state.mode != GameMode::Playing) { return; }
     PlayerState &player = state.player;
     state.time += dt;
     state.noticeLeft = std::max(0.0f, state.noticeLeft - dt);
@@ -356,10 +363,23 @@ void StepSimulation(GameState &state, float dt)
         }
     }
 
-    player.progress = std::clamp(player.position.z / STAGE_LENGTH, 0.0f, 1.0f);
-    if (player.respawnTimer <= 0.0f && !player.isJumping && player.position.z >= STAGE_LENGTH)
+    player.progress = std::clamp(player.position.z / state.stageLength, 0.0f, 1.0f);
+    if (player.respawnTimer <= 0.0f && !player.isJumping && player.position.z >= state.stageLength)
     {
         state.resultSuccess = true;
         state.mode = GameMode::Result;
+    }
+}
+
+void StepSimulation(GameState &state, float dt)
+{
+    if (state.mode != GameMode::Playing) { return; }
+    // 큰 dt를 잘게 나눠 반복한다(실습21·23): 한 프레임이 길어도 얇은 균열·통나무를 건너뛰지 않는다.
+    int steps = std::max(1, static_cast<int>(std::ceil(dt * SUBSTEP_RATE)));
+    float step = dt / static_cast<float>(steps);
+    for (int n = 0; n < steps; ++n)
+    {
+        UpdateSimulation(state, step);
+        if (state.mode != GameMode::Playing) { return; } // 성공·실패가 정해지면 남은 서브스텝은 버린다.
     }
 }

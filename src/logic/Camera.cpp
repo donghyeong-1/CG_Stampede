@@ -1,37 +1,79 @@
 #include "logic/Camera.h"
 #include "core/Config.h"
 
-void Camera::Reset(const glm::vec3 &t)
+static const glm::vec3 CAMERA_OFFSET{4.0f, 8.0f, -9.0f};    // 추적점에서 눈까지: 진행 방향(+Z) 뒤쪽·위쪽·옆(실습20 쿼터뷰 오프셋).
+static const glm::vec3 CAMERA_LOOK_AHEAD{0.0f, 0.0f, 3.0f}; // 시선은 추적점보다 진행 방향 앞쪽을 향한다.
+
+glm::vec3 cameraPos{0.0f};
+glm::vec3 cameraTarget{0.0f};
+glm::vec3 cameraUp{0.0f, 1.0f, 0.0f};
+
+static glm::vec3 cameraFocus{0.0f}; // 지수 보간으로 따라가는 추적점(탑승 동물 근처).
+static glm::vec3 cameraShake{0.0f}; // 화면 흔들림 오프셋.
+
+// 추적점·흔들림에서 cameraPos / cameraTarget을 다시 계산한다.
+static void UpdateCameraVectors()
 {
-    target = t;
+    cameraPos = cameraFocus + CAMERA_OFFSET + cameraShake;
+    cameraTarget = cameraFocus + CAMERA_LOOK_AHEAD + cameraShake;
 }
 
-void Camera::Follow(const glm::vec3 &t, float dt)
+void ResetCamera(const glm::vec3 &target)
 {
-    float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * dt); // 프레임 속도와 무관한 보간.
-    target += (t - target) * blend;
+    cameraFocus = target;
+    UpdateCameraVectors();
 }
 
-glm::mat4 Camera::View() const
+void FollowCamera(const glm::vec3 &target, float dt)
 {
-    return glm::lookAt(Eye(), target + lookAhead + shake, glm::vec3(0, 1, 0));
+    float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * dt); // 프레임 속도와 무관한 보간 비율.
+    cameraFocus += (target - cameraFocus) * blend;
+    UpdateCameraVectors();
 }
 
-glm::mat4 Camera::Projection(int framebufferWidth, int framebufferHeight) const
+void SetCameraShake(const glm::vec3 &offset)
 {
+    cameraShake = offset;
+    UpdateCameraVectors();
+}
+
+glm::vec3 CameraEye()
+{
+    return cameraPos;
+}
+
+glm::mat4 ViewMatrix()
+{
+    return glm::lookAt(cameraPos, cameraTarget, cameraUp);
+}
+
+glm::mat4 ProjectionMatrix(int framebufferWidth, int framebufferHeight)
+{
+    // 화면비는 프레임버퍼 크기에서 구한다(창 크기를 바꾸면 함께 바뀐다).
     float aspect = static_cast<float>(std::max(framebufferWidth, 1)) / std::max(framebufferHeight, 1);
     return glm::perspective(glm::radians(CAMERA_FOV_DEG), aspect, 0.1f, 200.0f);
 }
 
-Ray Camera::ScreenRay(float mouseX, float mouseY, int framebufferWidth, int framebufferHeight) const
+Ray ScreenRay(float mouseX, float mouseY, int framebufferWidth, int framebufferHeight)
 {
-    // OpenGL 창 좌표는 좌하단 원점이므로 y를 뒤집는다. z=0은 근평면, z=1은 원평면.
-    glm::vec4 viewport(0, 0, framebufferWidth, framebufferHeight);
-    glm::vec3 window(mouseX, static_cast<float>(framebufferHeight) - mouseY, 0.0f);
-    glm::mat4 view = View();
-    glm::mat4 projection = Projection(framebufferWidth, framebufferHeight);
-    glm::vec3 nearPoint = glm::unProject(window, view, projection, viewport);
-    window.z = 1.0f;
-    glm::vec3 farPoint = glm::unProject(window, view, projection, viewport);
+    // 그릴 때는 정점 v가 Vclip = P·V·M·v → (÷w) NDC → 화면 픽셀 순서로 바뀐다.
+    // 피킹은 이 좌표 변환 파이프라인을 거꾸로 간다: 화면 픽셀 → NDC → (P·V)⁻¹ → ÷w → 월드 좌표.
+    float width = static_cast<float>(std::max(framebufferWidth, 1));
+    float height = static_cast<float>(std::max(framebufferHeight, 1));
+
+    // 1) 화면 픽셀 → NDC(실습14 MousePosition 식). 마우스 y는 아래로 커지므로 뒤집는다.
+    float x = mouseX / width * 2.0f - 1.0f;
+    float y = 1.0f - mouseY / height * 2.0f;
+
+    // 2) 클립 좌표 → 월드 좌표: P·V의 역행렬을 곱한다(동물마다 다른 M은 레이를 월드에서 쓰므로 빼 둔다).
+    glm::mat4 inverseViewProjection = glm::inverse(ProjectionMatrix(framebufferWidth, framebufferHeight) * ViewMatrix());
+    glm::vec4 nearClip = inverseViewProjection * glm::vec4(x, y, -1.0f, 1.0f); // NDC z=-1: 근평면.
+    glm::vec4 farClip = inverseViewProjection * glm::vec4(x, y, 1.0f, 1.0f);   // NDC z=+1: 원평면.
+
+    // 3) 투영 행렬이 만든 w로 나눠 동차 좌표를 3차원 점으로 되돌린다(원근 나눗셈의 반대).
+    glm::vec3 nearPoint = glm::vec3(nearClip) / nearClip.w;
+    glm::vec3 farPoint = glm::vec3(farClip) / farClip.w;
+
+    // 4) 근평면 점에서 원평면 점으로 가는 레이.
     return {nearPoint, glm::normalize(farPoint - nearPoint)};
 }
