@@ -23,6 +23,23 @@ static int ParseStage(const std::string &value)
     return number >= 1 && number <= PLAY_STAGE_COUNT ? number - 1 : -1;
 }
 
+constexpr int TEST_MONITOR_NUMBER = 2; // 검증 실행을 띄울 모니터(1 = 주 모니터).
+
+// 창을 monitorNumber번째 모니터(1부터, glfwGetMonitors 순서. 첫 번째가 주 모니터)의 작업 영역 가운데로 옮긴다.
+// 번호가 0이거나 그런 모니터가 없으면 아무것도 하지 않는다(운영체제가 정한 자리).
+static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int windowWidth, int windowHeight)
+{
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    if (!monitors || monitorNumber < 1 || monitorNumber > count) { return; }
+    int areaX = 0, areaY = 0, areaWidth = 0, areaHeight = 0;
+    glfwGetMonitorWorkarea(monitors[monitorNumber - 1], &areaX, &areaY, &areaWidth, &areaHeight);
+    // 창이 작업 영역보다 크면 왼쪽 위에 맞추되, 제목 표시줄이 화면 위로 나가지 않게 조금 내린다.
+    int x = areaX + std::max((areaWidth - windowWidth) / 2, 0);
+    int y = areaY + std::max((areaHeight - windowHeight) / 2, 32);
+    glfwSetWindowPos(window, x, y);
+}
+
 // 실행 옵션(검증용. 옵션 없이 실행하면 일반 게임):
 //   --selftest             창 없이 규칙을 검증하고 종료한다(실패 수가 종료 코드).
 //   --savetest <파일>       저장 파일 쓰기·읽기를 그 파일로 왕복 확인하고 종료한다(실패 수가 종료 코드).
@@ -36,6 +53,9 @@ static int ParseStage(const std::string &value)
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
 //   --exit-after <초>      해당 시각에 종료한다.
 //   --showcase [카메라] [바닥]  동물·장애물 전시 장면(카메라 0~4, 바닥 텍스처 0~2. 생략하면 0).
+//   --monitor <번호>        창을 그 모니터에 띄운다(1 = 주 모니터, 2 = 두 번째 …). 검증용 옵션(--autoplay, --screen, --shot,
+//                          --exit-after, --fps, --showcase)으로 실행하면 따로 지정하지 않아도 두 번째 모니터에 띄우고
+//                          키보드 초점을 가져가지 않는다(작업 중인 주 모니터를 가리지 않게). 모니터가 하나뿐이면 그대로 띄운다.
 //   --fps                  수직 동기를 끄고 프레임 시간을 잰다. 처음 1초는 버리고, 끝날 때 평균·95번째 백분위·최댓값(ms)과
 //                          프레임당 그리기 호출 수를 출력한다(성능 전후 비교용. --autoplay --exit-after와 함께 쓴다).
 int main(int argc, char **argv)
@@ -46,6 +66,7 @@ int main(int argc, char **argv)
     double exitAfter = -1.0;
     int showcaseView = -1, showcaseFloor = 0; // --showcase [카메라 번호] [바닥 텍스처 번호]
     bool measureFps = false;                  // --fps
+    int monitorNumber = 0;                    // --monitor <번호>. 0이면 지정하지 않음.
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
@@ -71,6 +92,7 @@ int main(int argc, char **argv)
         }
         if (arg == "--exit-after" && i + 1 < argc) { exitAfter = std::atof(argv[++i]); }
         if (arg == "--fps") { measureFps = true; }
+        if (arg == "--monitor" && i + 1 < argc) { monitorNumber = std::atoi(argv[++i]); }
         if (arg == "--showcase")
         {
             showcaseView = 0;
@@ -87,12 +109,23 @@ int main(int argc, char **argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    // 검증 실행(사람이 직접 하는 플레이가 아닌 것)은 두 번째 모니터에 띄우고 초점을 가져가지 않는다.
+    bool testRun = options.autoPlay || !options.screen.empty() || !shots.empty() || exitAfter >= 0.0 || measureFps || showcaseView >= 0;
+    if (monitorNumber == 0 && testRun) { monitorNumber = TEST_MONITOR_NUMBER; }
+    if (testRun)
+    {
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // 자리를 잡은 뒤에 보여 준다(주 모니터에 잠깐 떴다 옮겨 가지 않게).
     GLFWwindow *window = glfwCreateWindow(windowWidth, windowHeight, "STAMPEDE", nullptr, nullptr);
     if (!window)
     {
         glfwTerminate();
         return -1;
     }
+    PlaceWindowOnMonitor(window, monitorNumber, windowWidth, windowHeight);
+    glfwShowWindow(window);
     glfwMakeContextCurrent(window); // OpenGL 함수를 호출하기 전에 현재 컨텍스트 지정.
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK)
