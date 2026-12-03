@@ -7,6 +7,11 @@
 GLuint floorTextures[FLOOR_TEXTURE_COUNT]{};
 GLuint waterTexture = 0;
 GLuint uiTextures[UI_IMAGE_COUNT]{};
+GLuint skyTextures[SKY_IMAGE_COUNT]{};
+
+static const char *SKY_IMAGE_FILES[SKY_IMAGE_COUNT]{
+    "sky_gradient.png", "clouds.png", "sun.png", "moon.png", "shadow.png", "beam.png",
+};
 
 static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
     "plank_light.png", "plank_dark.png", "board_light.png", "board_dark.png", "paper.png", "rope.png", "chain.png",
@@ -98,6 +103,31 @@ static void LoadUiTexture(GLuint texture, const char *fileName)
     if (pixels) { stbi_image_free(pixels); }
 }
 
+// 하늘·빛 그림 하나를 읽는다. 구름 띠만 가로로 반복(GL_REPEAT)하고 나머지는 가장자리를 늘인다(CLAMP_TO_EDGE):
+// 그라데이션은 v가 0~1을 넘으면 끝 색을 그대로 쓰고, 그림자·해·빛기둥은 가장자리가 투명한 채로 끝나야 한다.
+// 실패하면 흰 1×1(색만 보인다).
+static void LoadSkyTexture(GLuint texture, const char *fileName, bool repeatU)
+{
+    std::string relative = std::string("assets/textures/sky/") + fileName;
+    int width = 0, height = 0;
+    unsigned char *pixels = stbi_load(AssetPath(relative.c_str()).u8string().c_str(), &width, &height, nullptr, STBI_rgb_alpha);
+    const unsigned char white[4]{255, 255, 255, 255};
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (pixels) { glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels); }
+    else
+    {
+        std::cerr << relative << ": " << stbi_failure_reason() << '\n';
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    }
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeatU ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (pixels) { stbi_image_free(pixels); }
+}
+
 void InitTexture()
 {
     stbi_set_flip_vertically_on_load(1); // 이미지 첫 행은 위쪽, UV의 v=0은 아래쪽.
@@ -119,4 +149,6 @@ void InitTexture()
     glGenTextures(UI_IMAGE_COUNT, uiTextures);
     for (int i = 0; i < UI_IMAGE_COUNT; ++i) { LoadUiTexture(uiTextures[i], UI_IMAGE_FILES[i]); }
     stbi_set_flip_vertically_on_load(1);
+    glGenTextures(SKY_IMAGE_COUNT, skyTextures); // 하늘·빛 그림은 v = 1이 그림의 위쪽(뒤집어 읽는다).
+    for (int i = 0; i < SKY_IMAGE_COUNT; ++i) { LoadSkyTexture(skyTextures[i], SKY_IMAGE_FILES[i], i == static_cast<int>(SkyImage::Clouds)); }
 }

@@ -14,7 +14,6 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | 맵 비주얼 업그레이드(`plan_visual.md`) 통합 | `docs/PROGRESS.md`, `plan_visual.md`, 병합 시 `src/model/Scene.cpp`·`src/core/Game.cpp` | 2026-12-04 |
-| Claude 작업자 V-빛 (작업 트리 `course-render`) | 불빛 점광원, 바닥 그림자, 움직이는 해, 하늘, 출구의 빛, 안개 | `shaders/`, `src/render/`, `src/model/Sky.*`·`Shadows.*`·`Scene.cpp`, `src/core/Game.cpp`(그리기 부분), `src/logic/Stage.*`(화면 전용 값) | 2026-12-04 |
 | Claude 작업자 V-구조물 (작업 트리 `visual-props`) | 출구 문, 체크포인트 푯말, 원경, 스테이지별 구조물, 절벽 다듬기, 구간의 강약 | `src/model/Props.*`·`Models.*`, `tools/`, `assets/` | 2026-12-04 |
 
 ## 다음 할 일

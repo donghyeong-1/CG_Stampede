@@ -3,14 +3,15 @@
 #pragma once
 #include "core/Platform.h"
 
-// shaders/vertex.glsl, shaders/fragment.glsl의 uniform 위치(실습26 LightingUniforms에 텍스처·알파·안개를 더했다).
+// shaders/vertex.glsl, shaders/fragment.glsl의 uniform 위치(실습26 LightingUniforms에 텍스처·알파·안개·불빛을 더했다).
 struct Uniforms
 {
     GLint model, view, projection;
     GLint viewPos, lightPos, lightColor, objectColor, useLighting;
     GLint useTexture, outTexture, alpha;
     GLint ambientStrength, shininess;
-    GLint fogColor, fogAmount;
+    GLint fogColor, fogAmount, fogStart, fogRange;
+    GLint fireCount, firePos, fireColor; // 배열은 첫 원소(firePos[0])의 위치. glUniform3fv(위치, 개수, …)로 한 번에 넘긴다.
 };
 
 extern GLuint shaderProgramID, vertexShader, fragmentShader;

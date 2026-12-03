@@ -207,7 +207,9 @@ void DrawMinimapWorld(const GameState &state, float time, const Light &light)
     glm::vec3 eye;
     MinimapMatrices(state, view, projection, eye);
     BeginViewport(x, y, width, height); // 이 영역만 지우고 그린다.
-    BeginScene(view, projection, eye, light, WorldSkyColor(state));
+    Light minimapLight = light;
+    minimapLight.fogMax = 0.0f; // 위에서 내려다보는 미니맵은 바닥까지 30m라 안개를 끈다(숲의 짙은 안개가 길을 덮지 않게).
+    BeginScene(view, projection, eye, minimapLight, WorldSkyColor(state));
     DrawWorld(state, time, false); // 미니맵에서는 장식을 그리지 않는다.
     DrawTransparentObjects();
     EndViewport(state.framebufferWidth, state.framebufferHeight);
