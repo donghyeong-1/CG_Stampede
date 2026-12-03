@@ -482,12 +482,13 @@ static const char *FailLine(HurtCause cause)
 {
     switch (cause)
     {
-    case HurtCause::MissedJump: return "노란 원 안에 있는 애한테 뛰었어야지!";
+    // 착지 실패는 사거리(노란 원) 가장자리의 동물이나 뒤처지는 동물로 뛰어, 날아가는 동안 멀어졌을 때 난다.
+    case HurtCause::MissedJump: return "더 가까운 애한테 뛰었어야지!";
     case HurtCause::Crack: return "균열은 가젤로 뛰어넘었어야지!";
-    case HurtCause::Rock: return "바위는 들소로 들이받았어야지!";
+    case HurtCause::Rock: return "바위는 들소로 부수고 갔어야지!";
     case HurtCause::Log: return "통나무는 옆으로 피했어야지!";
     case HurtCause::Fire: return "불길은 코끼리로 껐어야지!";
-    case HurtCause::Water: return "강은 하마를 탔어야지!";
+    case HurtCause::Water: return "강에선 하마를 탔어야지!";
     default: return nullptr;
     }
 }
@@ -561,12 +562,15 @@ void DrawResult(const GameState &state, float screenTime)
     {
         // 2줄: 별 세 개(0.3초 뒤부터 0.35초 간격으로 도장처럼 찍힌다)와 오른쪽에 기록 숫자.
         // 3줄: 별마다 바로 아래에 기준 그림. 깃발(탈출), 하트 STAR_HP_REQUIRED개(남은 체력), 모래시계 + 초(기준 시간).
+        // 별은 왼쪽부터 채우지 않고 바로 아래 기준을 채웠을 때만 채운다(위아래가 1:1로 맞아 어느 기준을 놓쳤는지 보인다).
         float star = u * 0.1f, step = u * 0.115f;
+        int stamped = 0; // 지금까지 찍은 별 수. 딴 별끼리 차례로 찍히게 한다.
         for (int i = 0; i < 3; ++i)
         {
             float cx = left + star * 0.5f + static_cast<float>(i) * step, cy = rowCenter(1);
-            float appear = 0.3f + 0.35f * static_cast<float>(i);
-            bool earned = i < state.stars;
+            bool earned = i == 0 || (i == 1 ? state.player.hp >= STAR_HP_REQUIRED : state.time <= CurrentStage(state).starTime);
+            float appear = 0.3f + 0.35f * static_cast<float>(stamped);
+            if (earned) { ++stamped; }
             float k = earned ? std::clamp((screenTime - appear) / 0.18f, 0.0f, 1.0f) : 1.0f;
             k = 1.0f - (1.0f - k) * (1.0f - k); // 도장: 빠르게 내려와 부드럽게 멈춘다(ease-out).
             float tilt = PlankTilt(i * 5 + 1, 12.0f);
@@ -576,7 +580,7 @@ void DrawResult(const GameState &state, float screenTime)
                 DrawIcon(board, static_cast<int>(UiImage::Star), cx, cy, star * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k}, tilt - 25.0f * (1.0f - k));
             }
             // 기준: 깃발(탈출), 하트 + "2+"(남은 체력), 모래시계 + "35초 안"(기준 시간). 놓친 기준은 옅게 그린다.
-            bool met = i == 0 || (i == 1 ? state.player.hp >= STAR_HP_REQUIRED : state.time <= CurrentStage(state).starTime);
+            bool met = earned;
             glm::vec4 tint(1.0f, 1.0f, 1.0f, met ? 1.0f : 0.3f);
             glm::vec4 labelInk(glm::vec3(UI_INK), met ? 0.9f : 0.3f);
             float iy = rowCenter(2), icon = u * 0.06f, labelSize = u * 0.03f;

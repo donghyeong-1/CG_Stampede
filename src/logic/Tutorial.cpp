@@ -200,12 +200,12 @@ const char *TutorialText(TutorialStep step)
 {
     switch (step)
     {
-    case TutorialStep::Steer: return "A, D로 옆으로 움직여! 왼쪽, 오른쪽 한 번씩 가 봐.";
+    case TutorialStep::Steer: return "A, D 누르면 옆으로 움직여! 왼쪽, 오른쪽 한 번씩 가 봐.";
     case TutorialStep::Dodge: return "통나무는 옆으로 피해야 해! A, D로 비켜 가면 돼.";
     case TutorialStep::Mount: return "가젤을 클릭해서 갈아타! 노란 원 안에 있는 애한테만 닿아.";
     case TutorialStep::Leap: return "균열 앞에서 Space야! 가젤이 뛰어넘어 줄 거야.";
     case TutorialStep::Charge: return "들소로 갈아타고 Space! 바위 바로 앞에서 눌러야 부서져.";
-    case TutorialStep::Done: return "이제 다 배웠어! 출구까지 달리면 끝이야.";
+    case TutorialStep::Done: return "이제 다 배웠어! 출구까지 달려가면 돼.";
     default: return "";
     }
 }
@@ -227,11 +227,11 @@ const char *PanelText(const GameState &state)
     switch (state.tutorial.hint)
     {
     case static_cast<int>(ObstacleType::FireWall):
-        return "불길은 코끼리가 꺼 줘! 코끼리로 갈아타고 불길 앞에서 Space.";
+        return "불길은 코끼리가 꺼 줘! 갈아타고 불길 앞에서 Space 눌러.";
     case static_cast<int>(ObstacleType::River):
-        return "강은 하마를 타야 건너! 다른 애들은 물에 빠져.";
+        return "강은 하마를 타고 건너야 해! 다른 애들은 물에 빠져.";
     case static_cast<int>(ObstacleType::Crack): return "균열은 가젤로 뛰어넘어! 균열 앞에서 Space야.";
-    case static_cast<int>(ObstacleType::Rock): return "바위는 들소가 부숴 줘! 들소로 갈아타고 바위 앞에서 Space.";
+    case static_cast<int>(ObstacleType::Rock): return "바위는 들소가 부숴 줘! 갈아타고 바위 앞에서 Space 눌러.";
     default: return TutorialText(state.tutorial.step);
     }
 }
