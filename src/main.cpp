@@ -2,6 +2,7 @@
 // GLFW/GLEW 초기화 → 콜백 등록 → 셰이더·버퍼·텍스처 준비 → (입력 → 갱신 → 그리기) 반복 → 해제.
 #include "core/Game.h"
 #include "logic/AutoPlay.h"
+#include "model/Props.h"
 #include "render/Renderer.h"
 #include <cctype>
 #include <cstdio>
@@ -42,6 +43,7 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 
 // 실행 옵션(검증용. 옵션 없이 실행하면 일반 게임):
 //   --selftest             창 없이 규칙을 검증하고 종료한다(실패 수가 종료 코드).
+//   --proptest             창 없이 스테이지 4개의 구조물이 놓는 규칙(길 안, 높이, 장애물 주변)을 지키는지 검사한다(위반 수가 종료 코드).
 //   --savetest <파일>       저장 파일 쓰기·읽기를 그 파일로 왕복 확인하고 종료한다(실패 수가 종료 코드).
 //   --autoplay             타이틀 → 스테이지 선택 → 인트로를 스스로 넘기고 플레이한다(소리 끔, 저장 안 함).
 //   --stage <1|2|3|t>      그 스테이지로 바로 인트로를 시작한다(--autoplay·--screen과 함께 쓰면 그 스테이지).
@@ -71,6 +73,7 @@ int main(int argc, char **argv)
     {
         std::string arg = argv[i];
         if (arg == "--selftest") { return RunSelfTest(); }
+        if (arg == "--proptest") { return RunPropTest(); }
         if (arg == "--savetest" && i + 1 < argc) { return RunSaveTest(argv[i + 1]); }
         if (arg == "--autoplay") { options.autoPlay = true; }
         if (arg == "--stage" && i + 1 < argc)
