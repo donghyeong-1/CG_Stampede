@@ -1,5 +1,7 @@
 #include "ui/WorldGuides.h"
+#include "logic/Camera.h"
 #include "logic/Simulation.h"
+#include "logic/Tutorial.h"
 #include "model/Scene.h"
 
 static constexpr int RING_SEGMENTS = 48;         // 사거리 원을 이루는 상자 수.
@@ -8,6 +10,10 @@ static constexpr float MINIMAP_BEHIND = 6.0f;    // 미니맵에 보이는 플�
 static constexpr float MINIMAP_AHEAD = 40.0f;    // 미니맵에 보이는 플레이어 앞쪽 거리(m).
 static constexpr float MINIMAP_HEIGHT = 30.0f;   // 미니맵 카메라 높이(m).
 static constexpr float MINIMAP_ASPECT = 0.3f;    // 미니맵 폭 / 높이.
+static constexpr float SPACE_BAND_LENGTH = 2.5f; // "여기서 Space" 띠의 길이(m): 장애물 앞 이만큼 안에서 Space.
+static const glm::vec3 GUIDE_GREEN(0.3f, 1.0f, 0.35f);
+static const glm::vec3 GUIDE_YELLOW(1.0f, 0.85f, 0.15f);
+static const glm::vec3 GUIDE_ORANGE(1.0f, 0.5f, 0.1f);
 
 // ── 사거리 원·맞는 동물 화살표 ──
 // 사거리 원: 플레이어 발밑 바닥에 반지름 r의 고리. 원 위의 점마다 접선 방향으로 길쭉한 반투명 상자를 놓는다.
@@ -29,16 +35,76 @@ static void DrawRangeRing(const PlayerState &player)
     }
 }
 
-// 아래를 가리키는 초록 화살표(줄기 + 넓은 판 + 좁은 판). Y축으로 천천히 돌고 위아래로 흔들린다.
-static void DrawGuideArrow(const glm::vec3 &tip, float time)
+// 아래를 가리키는 화살표(줄기 + 넓은 판 + 좁은 판). Y축으로 천천히 돌고 위아래로 흔들린다(스스로 빛남).
+// 맞는 동물은 초록·보통 크기, 튜토리얼 강조는 노랑·주황에 scale을 키워 구별한다.
+static void DrawGuideArrow(const glm::vec3 &tip, float time, const glm::vec3 &color, float scale)
 {
-    glm::vec3 position = tip + glm::vec3(0.0f, 0.15f * std::sin(time * 5.0f), 0.0f);
+    glm::vec3 position = tip + glm::vec3(0.0f, 0.15f * scale * std::sin(time * 5.0f), 0.0f);
     glm::mat4 arrow = glm::translate(glm::mat4(1.0f), position) *
-                      glm::rotate(glm::mat4(1.0f), time * 2.0f, glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::vec3 green(0.3f, 1.0f, 0.35f);
-    DrawGlowCube(arrow, {0.0f, 0.5f, 0.0f}, {0.14f, 0.4f, 0.14f}, green);
-    DrawGlowCube(arrow, {0.0f, 0.24f, 0.0f}, {0.46f, 0.1f, 0.46f}, green);
-    DrawGlowCube(arrow, {0.0f, 0.1f, 0.0f}, {0.24f, 0.1f, 0.24f}, green * 0.85f);
+                      glm::rotate(glm::mat4(1.0f), time * 2.0f, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                      glm::scale(glm::mat4(1.0f), glm::vec3(scale));
+    DrawGlowCube(arrow, {0.0f, 0.5f, 0.0f}, {0.14f, 0.4f, 0.14f}, color);
+    DrawGlowCube(arrow, {0.0f, 0.24f, 0.0f}, {0.46f, 0.1f, 0.46f}, color);
+    DrawGlowCube(arrow, {0.0f, 0.1f, 0.0f}, {0.24f, 0.1f, 0.24f}, color * 0.85f);
+}
+
+// 동물 머리 위 화살표 끝 위치.
+static glm::vec3 AnimalArrowTip(const Animal &animal)
+{
+    return animal.position + glm::vec3(0.0f, AnimalBackHeight(animal.type) + animal.yOffset + 0.9f, animal.halfSize.z * 0.4f);
+}
+
+// 통나무 위 화살표 끝 위치.
+static glm::vec3 HazardArrowTip(const Hazard &hazard)
+{
+    return hazard.position + glm::vec3(0.0f, hazard.halfSize.y * 2.0f + 1.1f, 0.0f);
+}
+
+// "여기서 Space" 띠의 가운데(장애물 앞 SPACE_BAND_LENGTH 구간의 바닥).
+static glm::vec3 SpaceBandCenter(const Obstacle &obstacle)
+{
+    float front = obstacle.position.z - obstacle.halfSize.z;
+    return {0.0f, 0.03f, front - SPACE_BAND_LENGTH * 0.5f - 0.1f};
+}
+
+// 튜토리얼 강조: 대상이 지금 그릴 만한지(장애물은 아직 앞에 있고 지나가지 않았는지) 확인해 돌려준다.
+static const Obstacle *FocusObstacle(const GameState &state, const TutorialFocus &focus)
+{
+    if (focus.obstacleIndex < 0 || focus.obstacleIndex >= static_cast<int>(state.obstacles.size())) { return nullptr; }
+    const Obstacle &obstacle = state.obstacles[static_cast<size_t>(focus.obstacleIndex)];
+    if (obstacle.consumed || state.player.position.z > obstacle.position.z - obstacle.halfSize.z) { return nullptr; }
+    return &obstacle;
+}
+
+static const Hazard *FocusHazard(const GameState &state, const TutorialFocus &focus)
+{
+    if (focus.hazardIndex < 0 || focus.hazardIndex >= static_cast<int>(state.hazards.size())) { return nullptr; }
+    const Hazard &hazard = state.hazards[static_cast<size_t>(focus.hazardIndex)];
+    if (hazard.broken || state.player.position.z > hazard.position.z + hazard.halfSize.z) { return nullptr; }
+    return &hazard;
+}
+
+// 튜토리얼 강조(plan_final.md 6장 "화면 강조"): 갈아탈 동물 위 노란 큰 화살표, 피할 통나무 위 주황 화살표,
+// 균열·바위 앞 바닥에 "여기서 Space" 띠(조명 없이 빛나는 반투명 상자, 알파가 sin으로 깜빡인다).
+static void DrawTutorialFocus(const GameState &state, const TutorialFocus &focus, float time)
+{
+    if (const Animal *animal = focus.animalId >= 0 ? FindAnimal(state, focus.animalId) : nullptr)
+    {
+        if (animal->id != state.player.mountedAnimalId) { DrawGuideArrow(AnimalArrowTip(*animal) + glm::vec3(0.0f, 0.2f, 0.0f), time, GUIDE_YELLOW, 1.6f); }
+    }
+    if (const Hazard *hazard = FocusHazard(state, focus)) { DrawGuideArrow(HazardArrowTip(*hazard), time, GUIDE_ORANGE, 1.5f); }
+    if (const Obstacle *obstacle = FocusObstacle(state, focus))
+    {
+        float alpha = 0.35f + 0.15f * std::sin(time * 6.0f);
+        glm::mat4 band = glm::translate(glm::mat4(1.0f), SpaceBandCenter(*obstacle));
+        DrawTransparentCube(band, glm::vec3(0.0f), {CANYON_HALF_WIDTH * 2.0f, 0.04f, SPACE_BAND_LENGTH}, GUIDE_YELLOW, alpha, false);
+        // 띠의 앞·뒤 가장자리 선(조금 더 진하게).
+        for (float edge : {-0.5f, 0.5f})
+        {
+            DrawTransparentCube(band, {0.0f, 0.01f, edge * SPACE_BAND_LENGTH}, {CANYON_HALF_WIDTH * 2.0f, 0.05f, 0.12f}, GUIDE_YELLOW,
+                                0.75f, false);
+        }
+    }
 }
 
 void DrawWorldGuides(const GameState &state, float time)
@@ -46,22 +112,60 @@ void DrawWorldGuides(const GameState &state, float time)
     const PlayerState &player = state.player;
     if (state.mode != GameMode::Playing || player.isJumping || player.respawnTimer > 0.0f) { return; }
     DrawRangeRing(player);
+    TutorialFocus focus = TutorialHighlight(state); // 튜토리얼이 아니면 모두 -1.
+    DrawTutorialFocus(state, focus, time);
 
-    // 다음 장애물에 맞는 동물: 이미 그 동물을 타고 있으면 표시하지 않는다.
+    // 다음 장애물에 맞는 동물: 이미 그 동물을 타고 있으면 표시하지 않는다. 튜토리얼 강조 동물은 노란 화살표만.
     const Obstacle *next = NextObstacle(state);
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     if (!next) { return; }
     AnimalType counter = CounterAnimal(next->type);
     if (mount && mount->type == counter) { return; }
+    // 훈련장의 조향·피하기 단계에서는 갈아타기를 아직 배우지 않았으므로 초록 화살표를 숨긴다.
+    if (state.tutorial.active && (state.tutorial.step == TutorialStep::Steer || state.tutorial.step == TutorialStep::Dodge)) { return; }
     for (const Animal &animal : state.animals)
     {
-        if (animal.id == player.mountedAnimalId || animal.type != counter) { continue; }
+        if (animal.id == player.mountedAnimalId || animal.id == focus.animalId || animal.type != counter) { continue; }
         if (animal.position.z > next->position.z) { continue; } // 장애물 너머의 동물은 아니다.
         if (glm::distance(animal.position, player.position) > JUMP_RANGE) { continue; } // StartJump와 같은 사거리 판정.
-        glm::vec3 head = animal.position + glm::vec3(0.0f, AnimalBackHeight(animal.type) + animal.yOffset + 0.9f,
-                                                     animal.halfSize.z * 0.4f);
-        DrawGuideArrow(head, time);
+        DrawGuideArrow(AnimalArrowTip(animal), time, GUIDE_GREEN, 1.0f);
     }
+}
+
+// 월드 좌표 → 화면 픽셀(좌상단 원점). 카메라 뒤면 false. 그릴 때와 같은 projection * view를 곱하고 w로 나눈다.
+static bool WorldToScreen(const GameState &state, const glm::vec3 &world, float &x, float &y)
+{
+    glm::vec4 clip = ProjectionMatrix(state.framebufferWidth, state.framebufferHeight) * ViewMatrix() * glm::vec4(world, 1.0f);
+    if (clip.w <= 0.01f) { return false; }
+    glm::vec3 ndc = glm::vec3(clip) / clip.w;
+    x = (ndc.x * 0.5f + 0.5f) * static_cast<float>(state.framebufferWidth);
+    y = (0.5f - ndc.y * 0.5f) * static_cast<float>(state.framebufferHeight);
+    return ndc.z < 1.0f;
+}
+
+static void WorldLabel(const GameState &state, const glm::vec3 &world, const std::string &text, const glm::vec4 &color)
+{
+    float x = 0.0f, y = 0.0f;
+    if (!WorldToScreen(state, world, x, y)) { return; }
+    float u = UiUnit(state.framebufferWidth, state.framebufferHeight), size = u * 0.038f;
+    Label(text, x, y - size * 1.4f, size, color, TextAlign::Center);
+}
+
+void DrawWorldGuideLabels(const GameState &state)
+{
+    const PlayerState &player = state.player;
+    if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f) { return; }
+    TutorialFocus focus = TutorialHighlight(state);
+    const glm::vec4 yellow(1.0f, 0.9f, 0.25f, 1.0f), orange(1.0f, 0.6f, 0.2f, 1.0f);
+    if (const Animal *animal = focus.animalId >= 0 ? FindAnimal(state, focus.animalId) : nullptr)
+    {
+        if (animal->id != player.mountedAnimalId)
+        {
+            WorldLabel(state, AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), std::string("클릭해서 ") + GetAnimalInfo(animal->type).name + "로!", yellow);
+        }
+    }
+    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "통나무를 피하자!", orange); }
+    if (const Obstacle *obstacle = FocusObstacle(state, focus)) { WorldLabel(state, SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서 Space", yellow); }
 }
 
 // ── 미니맵 ──

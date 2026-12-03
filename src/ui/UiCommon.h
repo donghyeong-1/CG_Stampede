@@ -29,7 +29,8 @@ struct AnimalInfo
 struct ObstacleInfo
 {
     const char *name;        // 균열
-    const char *matchedHint; // 맞는 동물을 타고 있을 때의 안내
+    const char *prepareHint; // 맞는 동물을 타고 다가가는 중의 안내
+    const char *nowHint;     // 능력을 쓸 거리 안에 들어왔을 때의 안내(강은 Space가 필요 없다)
     glm::vec3 color;         // 진행 막대 표시·종류 칩 색
 };
 
@@ -55,8 +56,10 @@ void DrawAnimalIcon(AnimalType type, float x, float y, float size, float alpha =
 // 별 count개 중 filled개를 노랗게(나머지는 어둡게) 가운데 정렬로 그린다.
 void DrawStarRow(int count, int filled, float centerX, float y, float size);
 
-// 스테이지 화면 이름: 훈련장은 "훈련장", 본 스테이지는 "STAGE n".
+// 스테이지 번호 이름: 훈련장은 "튜토리얼", 본 스테이지는 "STAGE n".
 std::string StageLabel(int stageIndex);
+// 화면 부제: 본 스테이지는 "STAGE n · 이름", 훈련장은 "튜토리얼 · 훈련장".
+std::string StageTitle(int stageIndex);
 // StageDef::name. 아직 정의가 없는 번호(STAGE_COUNT 이상)는 "준비 중".
 std::string StageName(int stageIndex);
 // 스테이지에 정의가 있는가(STAGE_COUNT로 막는다).

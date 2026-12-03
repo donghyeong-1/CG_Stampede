@@ -21,7 +21,7 @@
 ### 소스 파일 분할(헤더)
 - 무엇을 하는가: 실습처럼 한 `.cpp`에 모두 쓰지 않고 `src/core`(진행), `src/render`(셰이더·버퍼·텍스처·그리기 함수), `src/model`(모델), `src/fx`(효과 조각), `src/ui`(HUD), `src/audio`(효과음), `src/logic`(규칙)로 나눴다. 헤더(`.h`)에는 구조체·함수 선언과 여러 파일이 같이 쓰는 전역 변수의 `extern` 선언만 둔다.
 - 왜 수업 방식으로 안 되는가: 코드가 3천 줄이 넘고 두 사람(과 여러 AI 작업자)이 동시에 고친다. 한 파일이면 같은 줄을 동시에 고쳐 충돌이 계속 난다. 규칙(`logic`)은 OpenGL 없이 `--selftest`로 검사해야 해서 그리기 코드와 떨어져 있어야 한다.
-- 동작 순서: 1) `Stampede.vcxproj`가 `src\**\*.cpp`를 모두 컴파일한다(새 파일은 자동 포함). 2) 각 `.cpp`는 필요한 헤더만 `#include`한다. 3) 여러 파일이 쓰는 전역(`shaderProgramID`, `uniforms`, `VAO`, `VBO`, `floorTexture`, `cubeRange` 등)은 한 `.cpp`에서 정의하고 헤더에서 `extern`으로 선언한다. 4) 그 파일 안에서만 쓰는 함수·변수·상수는 `static`으로 둬 다른 파일과 이름이 부딪히지 않게 한다. 5) 링커가 모든 `.obj`를 묶어 `Stampede.exe` 하나를 만든다.
+- 동작 순서: 1) `Stampede.vcxproj`가 `src\**\*.cpp`를 모두 컴파일한다(새 파일은 자동 포함). 2) 각 `.cpp`는 필요한 헤더만 `#include`한다. 3) 여러 파일이 쓰는 전역(`shaderProgramID`, `uniforms`, `VAO`, `VBO`, `floorTextures[]`, `waterTexture`, `cubeRange` 등)은 한 `.cpp`에서 정의하고 헤더에서 `extern`으로 선언한다. 4) 그 파일 안에서만 쓰는 함수·변수·상수는 `static`으로 둬 다른 파일과 이름이 부딪히지 않게 한다. 5) 링커가 모든 `.obj`를 묶어 `Stampede.exe` 하나를 만든다.
 - 코드 위치: `Stampede.vcxproj`(`ClCompile Include="src\**\*.cpp"`), `src/render/Shader.h`(`extern GLuint shaderProgramID`), `src/render/Renderer.h`(`extern GLuint VAO, VBO`), `src/core/Platform.h`(공통 `#include` 모음)
 - 수업 내용과 닿는 부분: 함수·구조체 모양은 실습 그대로다(`make_shaderProgram`, `InitBuffer`, `InitTexture`, `DrawCube(parent, position, size, color)`, `KeyCallback`, `InputProcess` → `Update` → `DrawScene`). 클래스·네임스페이스는 쓰지 않고 구조체 + 전역 + 함수로만 짰다.
 - 받을 만한 질문과 답:
@@ -32,14 +32,14 @@
 - 직접 확인하는 방법: 솔루션 탐색기에서 `src` 아래 폴더를 본다. `Shader.h`의 `extern` 줄을 지우면 `main.cpp`의 `shaderProgramID`가 "선언되지 않은 식별자" 오류가 난다.
 
 ### 화면 흔들림
-- 무엇을 하는가: 바위·통나무가 부서지거나 피해를 받으면 0.24~0.4초 동안 카메라가 떨리다가 잦아든다.
+- 무엇을 하는가: 바위·통나무가 부서지거나, 불길이 꺼지거나, 피해를 받으면 0.2~0.4초 동안 카메라가 떨리다가 잦아든다.
 - 왜 수업 방식으로 안 되는가: 수업은 카메라를 키로 옮기거나 돌리는 것까지만 다룬다. 타격감을 주는 연출은 다루지 않는다.
-- 동작 순서: 1) 사건이 생기면 `shakeLeft`(남은 시간)와 `shakePower`(세기)를 정한다: 통나무 0.24초·0.12m, 바위 0.4초·0.25m, 피해 0.4초·0.3m. 2) 매 프레임 `shakeLeft -= dt`. 3) 흔들림 크기 `amount = shakePower × shakeLeft / 0.4`(시간이 갈수록 0으로 줄어든다). 4) 오프셋 = `(sin(71t), sin(97t + 1.3), sin(83t + 2.1)) × amount` — 빠르기가 서로 다른 사인파 세 개라 규칙적으로 보이지 않는다(t = 실행 후 지난 시간). 5) `camera.SetShake(오프셋)`이 `lookAt`의 눈 위치와 바라보는 점에 같은 값을 더해 화면 전체가 평행 이동한다.
-- 코드 위치: `src/core/Game.cpp:UpdateShake`, `UpdatePlaying`(세기 지정), `src/logic/Camera.h:SetShake`, `Eye`, `Camera.cpp:View`
+- 동작 순서: 1) 사건이 생기면 `shakeLeft`(남은 시간)와 `shakePower`(세기)를 정한다: 통나무 0.24초·0.12m, 불길 꺼짐 0.2초·0.1m, 바위 0.4초·0.25m, 피해 0.4초·0.3m(사건 감지는 "효과음" 항목의 `WatchState` 비교). 2) 매 프레임 `shakeLeft -= dt`. 3) 흔들림 크기 `amount = shakePower × shakeLeft / 0.4`(시간이 갈수록 0으로 줄어든다). 4) 오프셋 = `(sin(71t), sin(97t + 1.3), sin(83t + 2.1)) × amount` — 빠르기가 서로 다른 사인파 세 개라 규칙적으로 보이지 않는다(t = 실행 후 지난 시간). 5) `SetCameraShake(오프셋)`이 `lookAt`의 눈 위치와 바라보는 점에 같은 값을 더해 화면 전체가 평행 이동한다.
+- 코드 위치: `src/core/Game.cpp:UpdateShake`, `StartShake`, `UpdatePlaying`(세기 지정), `src/logic/Camera.cpp:SetCameraShake`, `CameraEye`, `ViewMatrix`
 - 수업 내용과 닿는 부분: `glm::lookAt(cameraPos, cameraTarget, cameraUp)`(좌표계2 8쪽)의 `cameraPos`와 `cameraTarget`에 작은 벡터를 더하는 것뿐이다. `sin(phase)` 진동은 실습15와 같다.
 - 받을 만한 질문과 답:
   - Q 왜 눈 위치와 바라보는 점에 같은 값을 더하나? / A 둘 다 옮기면 카메라 방향은 그대로이고 위치만 떨려 화면이 위아래·좌우로 흔들린다. 눈만 옮기면 화면이 회전하듯 기울어 어지럽다.
-  - Q 흔들림이 게임 규칙(조준·충돌)에 영향을 주나? / A 피킹이 쓰는 `View()`에도 더해지므로 흔들리는 동안 조준 레이도 같이 흔들린다. 화면에 보이는 그대로 조준되므로 어긋나지 않는다. 충돌 판정은 월드 좌표만 쓰므로 영향이 없다.
+  - Q 흔들림이 게임 규칙(조준·충돌)에 영향을 주나? / A 피킹이 쓰는 `ViewMatrix()`에도 더해지므로 흔들리는 동안 조준 레이도 같이 흔들린다. 화면에 보이는 그대로 조준되므로 어긋나지 않는다. 충돌 판정은 월드 좌표만 쓰므로 영향이 없다.
   - Q 일시정지 중에는? / A `Update`가 `paused`일 때 `UpdateShake`를 부르지 않아 흔들림도 그 자리에서 멈춘다.
   - Q 프레임 속도가 달라도 같은가? / A 남은 시간을 `dt`로 줄이고 사인파 입력이 실제 시간이라 프레임 수와 무관하다.
 - 직접 확인하는 방법: 게임 중 K 키(디버그 피해)를 누르면 붉게 번쩍이며 0.4초 흔들린다. 들소로 바위를 돌진(Space)해도 흔들린다.
@@ -55,12 +55,12 @@
   - Q 왜 행 정렬을 4로 맞추나? / A BMP는 한 행 바이트 수가 4의 배수여야 한다. 폭 × 3이 4의 배수가 아니면 행 끝에 빈 바이트가 들어가는데, `GL_PACK_ALIGNMENT = 4`면 OpenGL도 같은 방식으로 채워 준다.
   - Q 위아래가 뒤집히지 않나? / A OpenGL은 왼쪽 아래가 (0, 0)이라 아래 행부터 돌려주고, BMP도 높이가 양수면 아래 행부터 저장하므로 그대로 맞는다.
   - Q 자동 플레이로 찍은 화면이 매번 같은가? / A 규칙은 같지만 프레임 시간(dt)이 실행마다 조금 달라 위치가 약간씩 다르다. 구도·모델·UI가 같은지 눈으로 비교하는 용도다.
-- 직접 확인하는 방법: `bin\Release`에서 `Stampede.exe --autoplay --shot 5 play5.bmp --exit-after 6`을 실행하면 `play5.bmp`가 생긴다. `Stampede.exe --selftest`는 `SELFTEST OK (0 failed)`를 출력한다.
+- 직접 확인하는 방법: `bin\Release`에서 `Stampede.exe --autoplay --shot 5 play5.bmp --exit-after 6`을 실행하면 `play5.bmp`가 생긴다. `Stampede.exe --selftest`는 `SELFTEST OK (0 failed)`를 출력한다. 화면별 그림은 `docs/ui/`.
 
-### 저장 파일(`save.txt`)과 별 계산
-- 무엇을 하는가: 튜토리얼 완료 여부, 열린 스테이지 수, 스테이지별 최고 기록·최고 별 수를 실행 파일 옆 `save.txt`에 남긴다. 다시 실행하면 스테이지 선택 카드에 잠김·별·최고 기록이 그대로 나온다. 예전 `best_record.txt`(기록 하나)는 이것으로 바꿨다.
+### 저장 파일(`save.txt`) 읽기·쓰기
+- 무엇을 하는가: 튜토리얼 완료 여부, 열린 스테이지 수, 스테이지별 최고 기록·최고 별 수(`SaveData`)를 실행 파일 옆 `save.txt`에 남긴다. 다시 실행하면 스테이지 선택 카드에 잠김·별·최고 기록이 그대로 나오고, "게임 시작"이 훈련장을 건너뛴다. 값을 어떻게 고치는지(별 계산, 더 좋은 값만 갱신)는 3구역 "별 계산과 저장 갱신 규칙"에 있고, 여기서는 파일만 다룬다.
 - 왜 수업 방식으로 안 되는가: 수업은 파일 저장을 다루지 않는다(셰이더·이미지 읽기만 한다).
-- 동작 순서: 1) `InitGame`이 `ReadSaveFile(ExecutableFolder() / "save.txt", state.save)`로 읽는다. 없거나 깨졌으면 처음 상태(스테이지 1만 열림)로 시작한다. 2) 규칙이 `Result`로 바꾼 프레임에 `FinishResult`가 성공이면 `ComputeStars` → `ApplyClearToSave` → `WriteSaveFile` 순서로 부른다. 3) 별 = 클리어 1 + 남은 체력 ≥ `STAR_HP_REQUIRED`(2) 1 + 기준 시간 이내 1(지금 임시 기준: 스테이지 길이 × 0.4초, 스테이지 1 = 40초). 4) `ApplyClearToSave`는 다음 스테이지를 열고(`unlockedStages = max(지금, 번호 + 2)`), 기록은 더 짧을 때만, 별은 더 많을 때만 바꾼다. 훈련장이면 `tutorialDone = 1`만 켠다. 5) 신기록 여부는 반영 전 기록과 비교해 `newRecord`에 둔다.
+- 동작 순서: 1) `InitGame`이 `ReadSaveFile(ExecutableFolder() / "save.txt", state.save)`로 읽는다(자동 플레이는 읽지도 않는다). 없거나 깨졌으면 처음 상태(스테이지 1만 열림)로 시작한다. 2) 규칙이 `Result`(성공)로 바꾼 갱신에서 `FinishResult`가 규칙 쪽 `ApplyClearToSave`(별·신기록·잠금 해제)를 부르고 `WriteSaveFile`로 쓴다. 3) 훈련장 일시정지 메뉴의 "튜토리얼 건너뛰기"는 `tutorialDone = true`로 바꾸고 바로 쓴다. 4) `--autoplay`·`--screen` 실행에서는 2)·3)의 파일 쓰기를 하지 않는다(`saveEnabled = false`).
 - 파일 형식(글자 파일, 줄마다 이름과 값, `#`으로 시작하면 주석):
   ```
   # STAMPEDE save
@@ -70,42 +70,55 @@
   stage 2 0 0
   stage 3 0 0
   ```
-- 코드 위치: `src/core/Game.cpp:ReadSaveFile`, `WriteSaveFile`, `FinishResult`, `RunSaveTest`, (임시) `ComputeStars`, `ApplyClearToSave`, `src/ui/Menu.cpp:DrawStageCard`, `DrawResult`
+- 코드 위치: `src/core/Game.cpp:ReadSaveFile`, `WriteSaveFile`, `SameSave`, `RunSaveTest`, `FinishResult`, `ActivateMenuItem`(`SkipTutorial`), 화면은 `src/ui/Menu.cpp:DrawStageCard`, `DrawResult`
 - 수업 내용과 닿는 부분: 없음(C++ 표준 파일 입출력 `std::ifstream`·`std::ofstream`). 실행 파일 폴더를 구하는 방법은 실습의 `AssetPath`와 같다(`GetModuleFileNameW`).
 - 받을 만한 질문과 답:
   - Q 왜 이진 파일이 아니라 글자 파일인가? / A 메모장으로 열어 값이 맞는지 바로 볼 수 있고, 줄마다 이름이 있어 항목이 늘어도 예전 파일을 읽을 수 있다(모르는 이름의 줄은 건너뛴다).
   - Q 기록을 소수점 9자리로 쓰는 이유는? / A `float`는 10진 9자리면 다시 읽었을 때 정확히 같은 값이 된다. 6자리(기본값)로 쓰면 읽은 값이 아주 조금 달라져 "같은 기록인데 신기록"이 될 수 있다.
-  - Q 파일이 깨졌으면? / A 숫자 자리에 글자가 있으면 읽기가 실패(`fail()`)하고, 이때는 저장 상태를 바꾸지 않고 `false`를 돌려준다. 게임은 처음 상태로 시작한다.
+  - Q 파일이 깨졌으면? / A 숫자 자리에 글자가 있으면 읽기가 실패(`fail()`)하고, 이때는 저장 상태를 바꾸지 않고 `false`를 돌려준다. 게임은 처음 상태로 시작한다. 열린 스테이지 수·별 수는 읽은 뒤 범위(1~3, 0~3)로 자른다.
   - Q 자동 플레이와 `--screen`은 왜 저장하지 않나? / A 검증용 봇·예시 화면의 기록이 사람의 기록을 덮어쓰지 않게 하기 위해서다. 메모리 안에서는 반영(별·잠금 해제)해서 화면은 같게 보인다.
-  - Q 별 기준 시간은 어디서 정하나? / A 지금은 `Game.cpp`의 임시 `StarTimeLimit`(길이 × 0.4초)다. 병합 때 규칙 쪽 `ComputeStars`(스테이지별 기준 시간)로 바뀐다.
+  - Q 예전 `best_record.txt`는? / A 더 읽지 않는다. 기록 하나뿐이던 파일을 스테이지별 기록·별·잠금까지 담는 `save.txt`로 바꿨다.
 - 직접 확인하는 방법: `Stampede.exe --savetest test.txt`는 예시 값을 쓰고 다시 읽어 같은지, 기본값, 깨진 파일, 없는 파일을 확인하고 `SAVETEST OK (0 failed)`를 출력한다(실패 수가 종료 코드). 한 판을 성공한 뒤 `bin\Release\save.txt`를 열어 본다. 파일을 지우면 스테이지 1만 열린 상태로 돌아간다.
 
 ### 검증용 실행 옵션(`--stage`, `--screen`, `--window`, `--savetest`)
 - 무엇을 하는가: 사람이 메뉴를 눌러 들어가지 않아도 원하는 화면을 바로 띄워 `--shot`으로 찍는다. 창 크기를 바꿔 배치가 잘리지 않는지 본다.
 - 왜 수업 방식으로 안 되는가: 수업 실습은 실행 옵션을 받지 않는다. 화면이 타이틀 → 선택 → 인트로 → 플레이 → 결과로 늘어나 손으로 매번 들어가 확인하기 어렵다.
-- 동작 순서: 1) `main`이 명령줄을 읽어 `LaunchOptions { autoPlay, stage, screen }`과 창 크기를 정한다. 2) `--stage 1|2|3|t`는 `STAGES` 번호(0~2, 훈련장 = 3)로 바꾼다. 정의가 없는 번호는 `BuildStage`가 `STAGE_COUNT` 안으로 막는다. 3) `InitGame`이 `--screen`이 있으면 `ShowTestScreen`으로 그 화면(title, select, intro, countdown, play, pause, result, fail, tutorial)을 바로 띄운다. result·fail은 예시 값(기록 = 기준 시간 × 0.8, 체력 1 또는 0)으로 결과 처리를 한 번 한다. 4) `--autoplay`는 타이틀(1초) → "스테이지 선택" → 0.6초 뒤 그 스테이지 인트로 → 0.6초 뒤 플레이 순으로 스스로 넘긴다. 5) `--window <폭> <높이>`는 `glfwCreateWindow` 크기만 바꾼다.
+- 동작 순서: 1) `main`이 명령줄을 읽어 `LaunchOptions { autoPlay, stage, screen }`과 창 크기를 정한다. 2) `--stage 1|2|3|t`는 `STAGES` 번호(0~2, 훈련장 = 3)로 바꾼다. 정의가 없는 번호는 `BuildStage`가 `STAGE_COUNT` 안으로 막는다. 3) `InitGame`이 `--screen`이 있으면 `ShowTestScreen`으로 그 화면(title, select, intro, countdown, play, pause, result, fail, tutorial, 훈련장 단계별 tutorial-dodge·-mount·-leap·-charge)을 바로 띄운다. tutorial로 시작하는 이름은 훈련장을 만들고, 단계 이름이 붙으면 `tutorial.step`을 그 단계로 바꾸고 패널을 닫는다(강조 표시 확인용). result·fail은 예시 값(기록 = 기준 시간 × 0.8, 체력 1 또는 0)으로 결과 처리를 한 번 한다. 4) `--autoplay`는 타이틀(1초) → "스테이지 선택" → 0.6초 뒤 그 스테이지 인트로 → 0.6초 뒤 플레이 순으로 스스로 넘긴다. 5) `--window <폭> <높이>`는 `glfwCreateWindow` 크기만 바꾼다.
 - 코드 위치: `src/main.cpp:main`, `ParseStage`, `src/core/Game.cpp:InitGame`, `ShowTestScreen`, `UpdateAutoPlay`, `RunSaveTest`
 - 수업 내용과 닿는 부분: 화면 전환은 실습24의 `enum class` 상태 값을 바꾸는 것과 같다. 옵션은 그 상태를 처음부터 다른 값으로 두는 것뿐이다.
 - 받을 만한 질문과 답:
-  - Q `--screen`으로 띄운 화면은 진짜 게임 화면과 같은가? / A 같은 `Enter…` 함수와 같은 그리기 함수를 거친다. 다른 점은 결과 화면의 기록·체력이 예시 값이라는 것뿐이다.
+  - Q `--screen`으로 띄운 화면은 진짜 게임 화면과 같은가? / A 같은 `Enter…` 함수와 같은 그리기 함수를 거친다. 다른 점은 결과 화면의 기록·체력이 예시 값이라는 것과, `tutorial-*`는 단계 값을 바로 바꾸므로 그 단계의 시작 위치가 아니라 훈련장 출발점에서 강조를 보여 준다는 것이다.
   - Q 자동 플레이가 메뉴를 넘기는 것과 사람이 누르는 것이 같은 길인가? / A 타이틀은 커서를 "스테이지 선택"에 두고 `ActivateMenuItem`(사람의 Enter·클릭과 같은 함수)을 부른다. 스테이지 선택은 잠김을 무시하고 `EnterIntro`를 바로 부른다(검증용).
   - Q 저장 파일은? / A `--autoplay`나 `--screen`이 있으면 쓰지 않는다. `--screen`은 읽기는 해서 저장된 별·잠김을 보여 준다.
-- 직접 확인하는 방법: `Stampede.exe --screen pause --shot 1 pause.bmp --exit-after 1.2`, `Stampede.exe --window 800 600 --screen play --shot 1.5 play.bmp --exit-after 1.7`, `Stampede.exe --autoplay --shot 44 result.bmp --exit-after 44.3`. 이렇게 찍은 화면이 `docs/ui/`에 있다.
+- 직접 확인하는 방법: `Stampede.exe --screen pause --shot 1 pause.bmp --exit-after 1.2`, `Stampede.exe --window 800 600 --screen play --shot 1.5 play.bmp --exit-after 1.7`, `Stampede.exe --autoplay --stage 3 --shot 56 result.bmp --exit-after 56.3`(자동 플레이 결과 화면은 스테이지 1 약 27초, 2 약 41초, 3 약 51초, 훈련장 약 18초부터), `Stampede.exe --screen tutorial-mount --shot 1.2 mount.bmp --exit-after 1.4`. 이렇게 찍은 화면이 `docs/ui/`에 있다.
 
 ## 2. 화면 (`shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/audio/`)
 
 ### 메뉴 입력 통일(커서 하나)과 글자 폭 미리 재기
 - 무엇을 하는가: 모든 메뉴(타이틀·스테이지 선택·일시정지·결과)를 키보드(방향키·W/S, Enter·Space)와 마우스(가리키기·클릭) 둘 다로 쓴다. 강조는 `state.menuCursor` 하나뿐이다. 타이틀의 "동물 → 장애물" 줄처럼 길이가 다른 글자를 한 줄에 가운데 정렬할 때는 그리기 전에 글자 폭을 잰다.
 - 왜 수업 방식으로 안 되는가: 수업은 키·마우스 콜백까지만 다루고 메뉴 화면이나 글자 배치를 다루지 않는다.
-- 동작 순서: 1) `CurrentMenu(state)`가 지금 화면의 항목 배열(동작, 글자, 색, 잠김, 카드 여부)을 만든다. 2) `KeyCallback`은 먼저 `HandleMenuKey`를 불러 방향키면 `menuCursor = (cursor ± 1 + n) % n`, Enter·Space면 `ActivateMenuItem(items[cursor])`. 3) `CursorPosCallback`은 `HitMenuItem`으로 가리킨 항목이 있으면 `menuCursor`를 그 번호로 바꾼다. 4) `MouseButtonCallback`은 클릭한 항목을 커서로 두고 같은 `ActivateMenuItem`을 부른다. 5) 그리기는 `i == menuCursor`인 항목만 밝게 + 노란 테두리 + ▶. 6) 글자 폭은 `TextWidth(글자, 크기)`가 글자 텍스처(`GetTextTexture`)를 미리 만들어 폭을 돌려준다(같은 글자·크기는 저장돼 있어 그릴 때 다시 만들지 않는다).
+- 동작 순서: 1) `CurrentMenu(state)`가 지금 화면의 항목 배열(동작, 글자, 색, 잠김, 카드 여부)을 만든다. 2) `KeyCallback`은 먼저 `HandleMenuKey`를 불러 방향키면 `menuCursor = (cursor ± 1 + n) % n`, Enter·Space면 `ActivateMenuItem(items[cursor])`. 3) `CursorPosCallback`은 `HitMenuItem`으로 가리킨 항목이 있으면 `menuCursor`를 그 번호로 바꾼다. 4) `MouseButtonCallback`은 클릭한 항목을 커서로 두고 같은 `ActivateMenuItem`을 부른다. 5) 그리기는 `i == menuCursor`인 항목만 밝게 + 노란 테두리 + ▶. 글자가 버튼 폭 − ▶ 자리보다 길면 `TextWidth`로 재서 글자 크기를 줄이고, ▶는 글자 왼쪽 끝 바로 앞에 둔다(긴 "스테이지 1 시작"에서 ▶가 글자와 겹치지 않게). 6) 글자 폭은 `TextWidth(글자, 크기)`가 글자 텍스처(`GetTextTexture`)를 미리 만들어 폭을 돌려준다(같은 글자·크기는 저장돼 있어 그릴 때 다시 만들지 않는다).
 - 코드 위치: `src/ui/Menu.cpp:CurrentMenu`, `MenuItemRect`, `HitMenuItem`, `DrawMenuButton`, `DrawStageCard`, `src/core/Game.cpp:HandleMenuKey`, `ActivateMenuItem`, `CursorPosCallback`, `MouseButtonCallback`, `src/ui/UiCommon.cpp:TextWidth`
 - 수업 내용과 닿는 부분: 콜백 입력(지엘1 26·36~42쪽, 실습14), 직교 투영 사각형·블렌딩(실습26·30·31). 메뉴 사각형은 버튼 하나를 그리던 `ButtonRect` 방식을 배열로 늘린 것이다.
 - 받을 만한 질문과 답:
   - Q 키보드와 마우스가 서로 다른 항목을 강조하는 일은 없나? / A 강조 값이 `menuCursor` 하나라서 마지막에 움직인 쪽이 강조된다. 마우스가 항목 위에 있다가 키보드로 옮기면 강조가 키보드를 따라가고, 마우스를 다시 움직이면 마우스 쪽으로 온다.
   - Q 그리기와 클릭 판정이 어긋나지 않나? / A 둘 다 `MenuItemRect(state, menu, i)`를 쓴다. 창 크기가 바뀌어도 같은 식으로 계산된다.
   - Q 잠긴 카드를 누르면? / A `ActivateMenuItem`이 `locked`를 보고 둔탁한 소리만 내고 돌아간다. 키보드로 커서를 둘 수는 있어 "왜 잠겼는지" 문구를 볼 수 있다.
+  - Q 메뉴 항목은 화면마다 고정인가? / A `CurrentMenu`가 상태를 보고 매번 만든다. 결과 화면은 다음 스테이지가 있을 때만 "다음 스테이지", 훈련장 결과는 "스테이지 1 시작", 훈련장 일시정지에는 "튜토리얼 건너뛰기"가 더해진다.
   - Q 일시정지 중 A/D는? / A 메뉴가 떠 있으면 A/D도 커서 이동으로 쓰고, 조향은 `UpdatePlaying`이 멈춰 있어 적용되지 않는다.
 - 직접 확인하는 방법: 타이틀에서 ↓·Enter만으로 스테이지 선택 → →(잠긴 카드)·Enter(안 들어감) → ←·Enter → Enter(인트로 건너뛰기) → Esc(일시정지) → ↓↓·Enter(스테이지 선택) → Esc(타이틀) → ↓↓·Enter(종료). 마우스만으로도 같은 순서가 된다(일시정지를 여는 것만 P/Esc 키).
+
+### 튜토리얼 강조와 월드 위치 글자
+- 무엇을 하는가: 훈련장에서 지금 단계의 대상을 월드 안에 표시한다. 갈아탈 동물 위 노란 큰 화살표, 피할 통나무 위 주황 화살표, 균열·바위 앞 바닥의 노란 "여기서 Space" 띠. 그 옆에 "클릭해서 가젤로!" 같은 글자를 월드 위치에 맞춰 화면에 띄운다.
+- 왜 수업 방식으로 안 되는가: 화살표·띠는 수업의 `DrawGlowCube`·`DrawTransparentCube`(실습26·31)만 쓴다. 다만 "월드의 한 점 위에 화면 글자를 붙이는 것"은 수업에 없다. 글자는 UI(직교 투영)로 그려야 또렷하므로, 월드 점이 화면 어디에 그려지는지 직접 계산해야 한다.
+- 동작 순서: 1) 규칙 쪽 `TutorialHighlight(state)`가 대상(`TutorialFocus`: 동물 id, 장애물 번호, 통나무 번호, 없으면 −1)을 준다. 2) `DrawWorldGuides`(월드 그리기 중)가 대상이 아직 앞에 있으면 화살표(`T(위치 + 흔들림) * R(2t, Y) * S(1.5~1.6)`)와 띠(`DrawTransparentCube(…, lit = false)`, 알파 = 0.35 + 0.15·sin 6t)를 그린다. 3) `DrawWorldGuideLabels`(UI 그리기 중)가 같은 위치를 `clip = projection · view · (x, y, z, 1)`로 바꾸고, `w ≤ 0`(카메라 뒤)이면 건너뛰고, `ndc = clip.xyz / w`, 화면 x = `(ndc.x · 0.5 + 0.5) · 폭`, y = `(0.5 − ndc.y · 0.5) · 높이`(위가 0이므로 뒤집는다)에 글자를 그린다. 4) 안내 패널이 떠 있으면 글자는 숨긴다.
+- 코드 위치: `src/ui/WorldGuides.cpp:DrawTutorialFocus`, `DrawGuideArrow`, `FocusObstacle`, `FocusHazard`, `SpaceBandCenter`, `WorldToScreen`, `DrawWorldGuideLabels`, 대상은 `src/logic/Tutorial.cpp:TutorialHighlight`
+- 수업 내용과 닿는 부분: 좌표 변환 파이프라인(좌표계1 14~16쪽) 그대로다 — GPU가 정점에 하는 `P·V·M·v` → w 나눗셈 → 뷰포트 변환을 CPU에서 한 점에 똑같이 한다. 피킹(3구역)은 이 반대 방향이다.
+- 받을 만한 질문과 답:
+  - Q 띠를 바닥 텍스처에 그리지 않고 상자로 한 이유는? / A 바닥 정점은 스테이지마다 한 번만 올리므로 단계마다 바뀌는 표시는 따로 그려야 한다. 얇은 반투명 상자는 기존 반투명 목록(먼 것부터 정렬)에 그대로 들어간다.
+  - Q 글자는 왜 3D로 그리지 않나? / A 글자 텍스처를 월드 사각형에 입히면 멀수록 작아지고 비스듬히 보여 읽기 어렵다. 위치만 월드에서 가져오고 크기는 화면 기준으로 고정했다.
+  - Q 화면 흔들림이 있으면 글자도 흔들리나? / A 같은 `ViewMatrix()`(흔들림 포함)로 계산하므로 화살표와 함께 움직인다.
+- 직접 확인하는 방법: `Stampede.exe --screen tutorial-dodge`(통나무 화살표), `--screen tutorial-mount`(가젤 화살표), `--autoplay --stage t --shot 6 leap.bmp`("여기서 Space" 띠). `docs/ui/06~09_*`.
 
 ### 단일 셰이더로 UI까지 그리기
 - 무엇을 하는가: 월드(원근 투영 + 조명)와 화면 위 UI(사각형·글자)를 셰이더 프로그램 하나(`shaders/vertex.glsl`, `fragment.glsl`)로 모두 그린다. UI를 그릴 때는 uniform 값만 바꾼다.
@@ -126,7 +139,7 @@
 - 무엇을 하는가: "체력", "다음 장애물: 바위" 같은 한글 UI 글자를 Windows가 기본으로 가진 글꼴(맑은 고딕)로 그려 OpenGL 텍스처로 올린 뒤, UI 사각형에 입혀 그린다.
 - 왜 수업 방식으로 안 되는가: 수업은 글자 출력을 다루지 않는다. 글꼴 파일을 읽는 라이브러리(FreeType 등)는 동봉하지 않았고, 한글 수천 자를 담은 글자 그림판(아틀라스)을 직접 만들기도 어렵다.
 - 동작 순서: 1) UTF-8 문자열을 `MultiByteToWideChar`로 UTF-16으로 바꾼다. 2) 메모리 DC와 굵은 맑은 고딕(`CreateFontW`, 높이 = 글자 픽셀 높이, 안티에일리어싱)을 만들고 `GetTextExtentPoint32W`로 글자 폭·높이를 잰다. 3) 32비트 DIB(위 행부터)를 검은색으로 채우고 `TextOutW`로 흰 글자를 그린다. 4) 검은 바탕의 흰 글자이므로 각 픽셀의 밝기(초록 값)가 곧 불투명도다. RGBA = (255, 255, 255, 밝기)로 옮겨 `glTexImage2D(GL_RGBA8)`로 올린다(`GL_CLAMP_TO_EDGE`, `GL_LINEAR`). 5) 그리기는 `DrawLabel`이 `useTexture = true`로 사각형에 입히고, 셰이더가 `objectColor * 흰색 = 글자색`, 알파 = `texel.a * alpha`로 섞는다. 6) 같은 (크기, 문자열)은 `"크기:문자열"` 키로 `std::unordered_map`에 저장해 다시 만들지 않는다. 300개가 넘으면 모두 지우고 새로 만든다(초 단위로 바뀌는 숫자가 계속 쌓이지 않게).
-- 코드 위치: `src/render/Text.cpp:Rasterize`, `GetTextTexture`, `DeleteTextTextures`, `src/render/Renderer.cpp:DrawLabel`, `src/ui/Hud.cpp:Label`
+- 코드 위치: `src/render/Text.cpp:Rasterize`, `GetTextTexture`, `DeleteTextTextures`, `src/render/Renderer.cpp:DrawLabel`, `src/ui/UiCommon.cpp:Label`, `TextWidth`
 - 수업 내용과 닿는 부분: 만들어진 뒤에는 수업의 텍스처 그리기와 같다 — `glGenTextures` → `glBindTexture` → `glTexImage2D` → 사각형 UV → `texture()` → 알파 블렌딩(텍스처 13·14·29~30쪽, 실습30·31).
 - 받을 만한 질문과 답:
   - Q 왜 흰 글자로 만들고 색은 따로 주나? / A 흰색(1, 1, 1)에 `objectColor`를 곱하면 원하는 색이 그대로 나온다. 한 번 만든 텍스처로 흰색·노란색·초록색 글자와 검은 그림자를 모두 그릴 수 있다.
@@ -136,18 +149,35 @@
   - Q 글자가 흐리지 않게 한 방법은? / A 그리는 위치를 `std::floor`로 정수 픽셀에 맞추고, 텍스처 크기를 화면 글자 크기와 같게 만들어 확대·축소가 일어나지 않게 했다.
 - 직접 확인하는 방법: 타이틀 화면의 한글 문장과 게임 중 HUD. `Text.cpp`의 `L"Malgun Gothic"`을 다른 글꼴 이름으로 바꾸면 글꼴이 달라진다.
 
-### 효과음(`PlaySound`, 코드로 만든 파형)
-- 무엇을 하는가: 시작·점프·착지·도약·돌진·바위 파괴·통나무 파괴·피해·성공·실패·일시정지 11가지 효과음을 소리 파일 없이 코드로 파형을 계산해 만들고 Windows의 `PlaySound`로 재생한다.
+### 효과음(`PlaySound`, 코드로 만든 파형)과 사건 감지
+- 무엇을 하는가: 시작·점프·착지·도약·돌진·바위 파괴·통나무 파괴·피해·성공·실패·일시정지·물 뿌리기·물 첨벙 13가지 효과음을 소리 파일 없이 코드로 파형을 계산해 만들고 Windows의 `PlaySound`로 재생한다. 게임 중 어떤 일이 막 일어났는지는 지난 갱신과 이번 갱신의 상태를 비교해 알아낸다.
 - 왜 수업 방식으로 안 되는가: 수업에 오디오가 없다(그래픽스와 무관). 외부 오디오 라이브러리나 소리 파일을 쓰지 않으려고 Windows 기본 함수만 썼다.
 - 동작 순서: 1) 처음 그 소리가 필요할 때 `Synthesize`가 음(`AddTone`)을 겹쳐 샘플 배열을 만든다. 한 음은 주파수가 `from → to`로 미끄러지는 사인파에 잡음을 `noise` 비율로 섞은 것이다: `wave = sin(phase) × (1 − noise) + 난수 × noise`, `phase += 2π × 주파수 / 22050`. 2) 소리 크기 곡선 `(1 − t) × min(1, 40t)`을 곱해 시작은 짧게 커지고(딸깍 소리 방지) 끝으로 갈수록 줄어든다. 3) `MakeWav`가 22050 Hz·16비트·모노 PCM WAV 형식(RIFF 헤더 44바이트 + 샘플)으로 메모리에 포장한다. 4) `PlaySoundA(메모리, nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT)`로 비동기 재생한다. 5) 만든 WAV는 `waves[]`에 두고 다시 쓴다.
-- 코드 위치: `src/audio/Sound.cpp:AddTone`, `Synthesize`, `MakeWav`, `PlaySfx`, `SetSoundMuted`, `src/core/Game.cpp:UpdatePlaying`(어떤 사건에 어떤 소리)
-- 수업 내용과 닿는 부분: 없음(그래픽스와 무관). 링크는 `StampedeSettings.props`의 `winmm.lib`.
+- 사건 감지: `UpdatePlaying`은 지난 갱신이 끝났을 때의 상태(`WatchState`: 플레이어 상태, 부서진 바위 수, 꺼진 불길 수, 부서진 통나무 수, 탄 하마가 강 안인지)를 전역에 저장해 두고, 규칙을 진행한 뒤 같은 값을 다시 재서 비교한다. 점프(클릭)와 능력(Space)은 입력 콜백에서 바로 시작되므로 한 갱신 안의 "전·후"만 비교하면 놓친다. 스테이지를 새로 만들면(`ResetStage`) 저장값을 비워 첫 갱신은 비교하지 않는다.
+- 사건 → 소리(한 갱신에 겹치면 아래쪽이 이긴다):
+
+  | 사건(비교 조건) | 소리 | 연출 |
+  |---|---|---|
+  | 점프 시작(`isJumping`이 켜짐) | `Jump` | — |
+  | 착지(점프 중 → 탑승) | `Land` | 흙먼지 |
+  | 능력 시작(`abilityActive`가 켜짐) | 가젤 `Leap`, 들소 `Charge`, 코끼리 `Spray`, 하마 `Charge` | 가젤 착지 때 흙먼지 |
+  | 통나무 부서짐 | `LogBreak` | 흙먼지, 흔들림 0.24초 |
+  | 하마가 강에 들어감·나옴(피해 연출 중 제외) | `Splash` | — |
+  | 불길이 꺼짐(`FireWall`의 `consumed` 수 증가) | `Spray` | 흔들림 0.2초 |
+  | 바위 부서짐(`Rock`의 `consumed` 수 증가) | `RockBreak` | 흙먼지, 흔들림 0.4초 |
+  | 피해 연출 시작(`respawnTimer`가 켜짐. 원인 `Water`면 `Splash`, 나머지 `Fire`·`Crack`·`Rock`·`Log`·`MissedJump`는 `Hurt`) | `Hurt` / `Splash` | 흔들림 0.4초, 붉은 화면 |
+  | 결과(`mode == Result`) | `Clear` / `Fail` | 저장 |
+
+- 코드 위치: `src/audio/Sound.cpp:AddTone`, `Synthesize`, `MakeWav`, `PlaySfx`, `SetSoundMuted`, `src/core/Game.cpp:UpdatePlaying`, `Watch`, `WatchState`, `AbilitySound`, `ConsumedObstacles`, `PlayerInRiver`
+- 수업 내용과 닿는 부분: 소리는 없음(그래픽스와 무관). 링크는 `StampedeSettings.props`의 `winmm.lib`. 상태 값 비교는 실습24의 상태 전환을 보는 방식과 같다.
 - 받을 만한 질문과 답:
-  - Q 소리 두 개가 동시에 나나? / A 안 난다. `PlaySound`는 한 번에 한 소리만 재생해 새 소리가 앞 소리를 끊는다. 그래서 한 프레임에 여러 사건이 겹치면 더 중요한 소리(피해·결과)를 고른다. 동시 재생이 필요하면 `waveOut`으로 직접 섞어야 한다.
+  - Q 소리 두 개가 동시에 나나? / A 안 난다. `PlaySound`는 한 번에 한 소리만 재생해 새 소리가 앞 소리를 끊는다. 그래서 한 갱신에 여러 사건이 겹치면 더 중요한 소리(피해·결과)를 고른다. 동시 재생이 필요하면 `waveOut`으로 직접 섞어야 한다.
+  - Q 튜토리얼에서는 체력이 줄지 않는데 피해음이 나나? / A 난다. 체력 감소가 아니라 피해 연출이 시작된 순간(`respawnTimer`가 0 → 양수)을 보기 때문이다.
+  - Q 불길이 꺼질 때 바위 파괴 연출이 나오지 않는 이유는? / A 바위와 불길 모두 `consumed`를 쓰지만 `ConsumedObstacles(종류)`로 종류별로 따로 센다.
   - Q WAV 데이터를 왜 전역에 두나? / A `SND_ASYNC`는 재생이 끝나기 전에 함수가 돌아오므로, 재생 중에 메모리가 사라지면 안 된다. 프로그램이 끝날 때까지 `waves[]`에 남겨 둔다.
   - Q 자동 플레이에서는? / A `InitGame`이 `SetSoundMuted(true)`를 불러 검증 중에는 소리를 내지 않는다.
-  - Q 바위 파괴음처럼 거친 소리는 어떻게 만드나? / A 낮은 주파수(90 → 40 Hz)에 잡음 비율 0.75를 섞는다. 잡음은 선형 합동 난수(`seed = seed × 1664525 + 1013904223`)다.
-- 직접 확인하는 방법: 일반 실행에서 Enter(시작음), 좌클릭 점프(상승음), P(짧은 삑). `--autoplay`에서는 소리가 나지 않는다.
+  - Q 거친 소리는 어떻게 만드나? / A 낮은 주파수(바위 90 → 40 Hz)에 잡음 비율 0.75를 섞는다. 물 뿌리기(`Spray`)는 1800 → 900 Hz에 잡음 0.9, 물 첨벙(`Splash`)은 짧은 낮은 음 + 높은 잡음 두 겹이다. 잡음은 선형 합동 난수(`seed = seed × 1664525 + 1013904223`)다.
+- 직접 확인하는 방법: 일반 실행에서 Enter(시작음), 좌클릭 점프(상승음), P(짧은 삑), 스테이지 2 코끼리로 Space(쉭), 스테이지 3 하마로 강에 들어갈 때(첨벙). `--autoplay`에서는 소리가 나지 않는다.
 
 ### 안개
 - 무엇을 하는가: 카메라에서 멀어질수록 물체 색에 하늘색(산불 연기 색)을 섞어, 먼 협곡이 흐려 보이게 한다.
@@ -252,7 +282,7 @@
   2) 그릴 때는 `Vclip = P·V·M·v`, `NDC = Vclip.xyz / Vclip.w`다. 레이는 월드 좌표에서 쓰므로 M을 빼고, 반대로 가려면 `(P·V)⁻¹`를 곱한다: `nearClip = inverse(P·V) · (x, y, -1, 1)`, `farClip = inverse(P·V) · (x, y, +1, 1)`. NDC z = -1은 근평면(0.1m), +1은 원평면(200m)이다.
   3) 동차 나눗셈: `nearPoint = nearClip.xyz / nearClip.w`, `farPoint = farClip.xyz / farClip.w`. 원근 투영은 w에 깊이를 넣어 두고 나눠서 먼 것을 작게 만들었으므로, 거꾸로 갈 때도 w로 나눠야 진짜 3차원 점이 된다.
   4) 레이 = 시작점 `nearPoint`, 방향 `normalize(farPoint - nearPoint)`. 화면의 한 점에 겹쳐 보이는 모든 월드 점이 이 선 위에 있다.
-- 코드 위치: `src/logic/Camera.cpp:ScreenRay`, 사용처 `src/core/Game.cpp:UpdatePlaying`(`PickAnimal`에 넘김)
+- 코드 위치: `src/logic/Camera.cpp:ScreenRay`, 사용처 `src/core/Game.cpp:UpdatePlaying`(마우스를 올린 동물 강조: `PickAnimal(state, ray)`), `MouseButtonCallback`(클릭: `PickAnimal(state, ray, false)`)
 - 수업 내용과 닿는 부분: 좌표계1 14~16쪽의 좌표 변환 파이프라인(모델 → 월드 → 뷰 → 클립 → NDC → 화면)을 끝에서 앞으로 되짚는다. NDC 식은 실습14 `MousePosition`과 같다. 행렬은 같은 `ViewMatrix()`, `ProjectionMatrix()`를 쓴다.
 - 받을 만한 질문과 답:
   - Q 왜 w로 나누는가? / A 투영 행렬을 곱한 결과는 동차 좌표라서 w가 1이 아니다. 그릴 때 GPU가 xyz를 w로 나눠 NDC를 만들었으므로(원근 나눗셈), 역행렬을 곱한 결과도 w로 나눠야 월드의 점이 된다. 나누지 않으면 원평면 점이 엉뚱한 곳에 찍힌다.
@@ -270,13 +300,13 @@
   3) 세 축 모두 안에 있어야 상자 안이므로 `tMin = 가장 늦게 들어가는 t`, `tMax = 가장 일찍 나가는 t`. `tMin > tMax`면 어떤 t에서도 세 슬랩 안에 동시에 있지 않으므로 빗나간다.
   4) 방향 성분이 0에 가까운 축(평면과 평행)은 나눗셈 대신 "시작점이 슬랩 안인가"만 본다.
   5) `tMin`은 0에서 시작하므로 레이 시작점 뒤쪽의 상자는 맞지 않는다.
-- 코드 위치: `src/logic/Picking.cpp:RayIntersectsAabb`, `AnimalAabb`(발바닥 `y = 0` 기준으로 `halfSize.y`만큼 올린 상자), `PickAnimal`(탑승 중인 동물과 사거리 `JUMP_RANGE` 밖 동물은 뺀다)
+- 코드 위치: `src/logic/Picking.cpp:RayIntersectsAabb`, `AnimalAabb`(발바닥 `y = 0` 기준으로 `halfSize.y`만큼 올린 상자), `PickAnimal(state, ray, limitRange)`(탑승 중인 동물은 늘 빼고, `limitRange`면 사거리 `JUMP_RANGE` 밖 동물도 뺀다)
 - 수업 내용과 닿는 부분: 상자는 실습23과 같이 중심 ± 반크기로 정의한 AABB이고, 축별로 따로 비교한다는 생각도 `OverlapXZ`와 같다.
 - 받을 만한 질문과 답:
   - Q 동물이 겹쳐 보이면 어느 쪽이 선택되는가? / A t(카메라에서 레이를 따라간 거리)가 가장 작은, 즉 화면에서 앞에 있는 동물이다.
   - Q 왜 회전한 상자(OBB)가 아니라 축 정렬 상자인가? / A 동물은 늘 +Z로 달리고 몸을 돌리지 않으므로 축 정렬 상자로 충분하고, 축마다 나눗셈 두 번으로 끝나 계산이 단순하다.
-  - Q 사거리 밖 동물은 어떻게 막는가? / A 교차를 계산하기 전에 플레이어와 동물 사이 거리가 `JUMP_RANGE`(5.5m)를 넘으면 건너뛴다. 그래서 장애물 너머의 다음 구간 동물은 조준되지 않는다.
-- 직접 확인하는 방법: 멀리 있는 동물에 마우스를 올려도 강조되지 않고, 가까이 오면 강조된다. selftest "피킹: 창 크기 4종에서 조준한 동물과 선택된 동물이 일치"(화면 구석을 가리키면 아무것도 고르지 않는 것도 함께 본다).
+  - Q 사거리 밖 동물은 어떻게 막는가? / A 마우스를 올렸을 때의 강조는 교차 전에 거리가 `JUMP_RANGE`(5.5m)를 넘으면 건너뛰어 강조되지 않는다. 클릭은 사거리와 무관하게 가리킨 동물을 고르고, `StartJump`가 거리를 보고 "너무 멀다!" 알림과 함께 거절한다(체력은 그대로). 어느 동물을 눌렀는지 알려 주기 위해서다.
+- 직접 확인하는 방법: 멀리 있는 동물에 마우스를 올려도 강조되지 않고, 가까이 오면 강조된다. 먼 동물을 클릭하면 "너무 멀다!"가 뜬다. selftest "피킹: 창 크기 4종에서 조준한 동물과 선택된 동물이 일치"(화면 구석을 가리키면 아무것도 고르지 않는 것도 함께 본다).
 
 ### 카메라 지수 보간 추적
 - 무엇을 하는가: 카메라가 탑승 동물을 바로 붙어 따라가지 않고 부드럽게 늦게 따라간다. 점프·피해로 대상이 순간 이동해도 화면이 튀지 않는다.
@@ -362,6 +392,7 @@
   - Q 튜토리얼에서 실패하면 어디로 돌아가는가? / A 그 단계를 시작한 z 근처다. 다만 다음 장애물 앞 7m보다 가깝지는 않게(바로 또 빠지지 않게), 지나온 장애물 뒤 3m보다 뒤로는 가지 않게 자른다. 갈아탈 동물도 함께 옮기므로 옆에 늘 있다.
   - Q 조향 단계에서 "왼쪽으로 1m"는 어떻게 재는가? / A 매 서브스텝 탄 동물의 x 변화량을 더한다. 화면 오른쪽이 월드 -X이므로 x가 늘면 왼쪽, 줄면 오른쪽에 쌓는다. 다른 동물로 갈아타면 그 순간의 위치 차이는 세지 않는다.
   - Q 첫 만남 안내가 같은 판에서 두 번 뜨지 않는 이유는? / A 띄울 때 `hintsShown`에 비트를 켜고, 띄우기 전에 그 비트를 본다. selftest "첫 만남 안내: … 처음 한 번만"이 봇으로 스테이지 2 전체를 돌며 패널이 한 번만 열리는지 센다.
+- 화면 쪽: `src/ui/Hud.cpp:DrawTutorialPanel`이 `PanelTitle`·`PanelText`(한 문단)를 문장 끝(". ", "! ")에서 잘라 최대 3줄로 그린다. 진행 쪽(`Game.cpp:Update`)도 패널이 떠 있으면 `UpdatePlaying`을 부르지 않아 카메라·사건 감지가 멈춘다. 일시정지 메뉴가 뜨면 패널은 그리지 않는다. 훈련장 일시정지 메뉴의 "튜토리얼 건너뛰기"는 `tutorialDone`을 켜고 스테이지 선택으로 간다.
 - 직접 확인하는 방법: 훈련장을 시작하면 첫 패널이 뜨고 Enter 전에는 아무것도 움직이지 않는다. 통나무에 일부러 부딪히면 체력은 그대로이고 같은 안내가 다시 뜬다. selftest의 "튜토리얼:" 항목들.
 
 ### 별 계산과 저장 갱신 규칙
@@ -376,4 +407,5 @@
   - Q 더 나쁜 기록으로 다시 깨면 어떻게 되는가? / A 시간은 더 빠를 때만, 별은 더 많을 때만 바뀐다. 기록과 별은 따로 본다(느렸지만 별이 더 많으면 별만 바뀐다). selftest "저장: … 덮어쓰지 않음"이 확인한다.
   - Q 왜 파일을 여기서 쓰지 않는가? / A 규칙 쪽은 OpenGL·파일 없이 selftest로 검증하는 것이 원칙이다. 진행 쪽이 결과 화면으로 넘어갈 때 `ApplyClearToSave`를 부르고 `state.save`를 파일에 쓴다. 자동 플레이는 저장하지 않는다.
   - Q 별 기준 시간은 어떻게 정했는가? / A 봇이 무피해로 깬 시간(24.6초, 39.6초, 48.9초)보다 10~16초 넉넉하게 잡았다. 사람은 조준·갈아타기에 시간이 더 걸리기 때문이다.
+- 화면 쪽: 결과 화면(`src/ui/Menu.cpp:DrawResult`)의 별 기준 줄은 `STAR_HP_REQUIRED`와 `CurrentStage(state).starTime`을 읽어 "남은 체력 2칸 이상", "35초 이내"처럼 보여 준다. 파일 쓰기는 1구역 "저장 파일(`save.txt`) 읽기·쓰기".
 - 직접 확인하는 방법: selftest의 "별:", "저장:" 항목. 게임에서는 결과 화면의 별 수와 스테이지 선택 카드의 잠금·기록.

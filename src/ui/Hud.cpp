@@ -18,6 +18,8 @@ static void DrawStatusPanel(const GameState &state, float u)
     const PlayerState &player = state.player;
     float x0 = u * 0.03f, y0 = u * 0.03f, text = u * 0.03f, cell = u * 0.045f, gap = u * 0.01f;
 
+    // 밝은 불길 앞에서도 읽히도록 반투명 바탕을 먼저 깐다(오른쪽 위 안내 칸과 같은 색).
+    DrawRect(x0 - u * 0.012f, y0 - u * 0.012f, u * 0.45f, u * 0.205f, {0.05f, 0.04f, 0.03f, 0.42f});
     float labelWidth = Label("체력", x0, y0 + (cell - text * 1.3f) * 0.5f, text, UI_WHITE) + gap;
     for (int i = 0; i < START_HP; ++i)
     {
@@ -57,7 +59,7 @@ static void DrawStatusPanel(const GameState &state, float u)
 // 위쪽 가운데: 출구까지 진행 막대. 장애물은 종류별 색, 지난 장애물은 회색, 플레이어는 흰 표시.
 static void DrawProgressTrack(const GameState &state, float w, float u)
 {
-    float trackW = std::min(u * 0.6f, w - u * 0.74f), trackH = u * 0.012f;
+    float trackW = std::min(u * 0.6f, w - u * 0.96f), trackH = u * 0.012f;
     float trackX = w * 0.5f - trackW * 0.5f, trackY = u * 0.04f;
     float progress = std::clamp(state.player.position.z / std::max(state.stageLength, 1.0f), 0.0f, 1.0f);
     DrawRect(trackX, trackY, trackW, trackH, {0.1f, 0.1f, 0.1f, 0.6f});
@@ -72,6 +74,25 @@ static void DrawProgressTrack(const GameState &state, float w, float u)
     float playerX = trackX + trackW * progress;
     DrawRect(playerX - u * 0.004f, trackY + trackH + u * 0.004f, u * 0.008f, u * 0.014f, UI_WHITE); // 지금 위치.
     Label("출구", trackX + trackW + u * 0.012f, trackY - u * 0.012f, u * 0.026f, UI_GREEN);
+}
+
+// 맞는 동물을 타고 있을 때 지금이 능력을 쓸 때인가(HUD 안내용 어림 거리. 규칙 판정과는 별개).
+//  균열: 탄 동물 중심이 균열 앞 2.5m 안(도약 높이가 균열 위에서 가장 높게).
+//  바위: 탄 동물 앞끝이 바위 앞 2.5m 안(돌진 중에 닿아야 부서진다).
+//  불길 장벽: 코끼리 앞끝에서 불길 앞까지 SPRAY_RANGE 안(규칙의 물 뿌리기 판정과 같은 거리).
+//  강: 타고만 있으면 되므로 강 앞 4m부터 "그대로 건너자".
+static bool AbilityMoment(const GameState &state, const Animal &mount, const Obstacle &next)
+{
+    float front = next.position.z - next.halfSize.z;
+    float nose = mount.position.z + mount.halfSize.z;
+    switch (next.type)
+    {
+    case ObstacleType::Crack: return front - mount.position.z <= 2.5f;
+    case ObstacleType::Rock: return front - nose <= 2.5f;
+    case ObstacleType::FireWall: return front - nose <= SPRAY_RANGE;
+    case ObstacleType::River: return front - nose <= 4.0f || state.player.position.z >= front;
+    }
+    return false;
 }
 
 // 오른쪽 위: 다음 장애물 종류와 남은 거리, 맞는 동물 아이콘과 안내. 맞는 동물을 타고 있으면 초록, 아니면 노랑.
@@ -109,8 +130,25 @@ static void DrawNextObstaclePanel(const GameState &state, float w, float u)
     float icon = u * 0.06f, rowY = panel.y + panel.h - pad - icon;
     DrawAnimalIcon(counter, panel.x + pad, rowY, icon);
     if (matched) { DrawFrame({panel.x + pad, rowY, icon, icon}, std::max(2.0f, u * 0.004f), UI_GREEN); }
-    std::string advice = matched ? obstacle.matchedHint : std::string(GetAnimalInfo(counter).name) + "로 갈아타자";
-    Label(advice, panel.x + pad * 2.0f + icon, rowY + (icon - text * 1.3f) * 0.5f, text, matched ? UI_GREEN : UI_YELLOW);
+    std::string advice = std::string(GetAnimalInfo(counter).name) + "로 갈아타자";
+    glm::vec4 adviceColor = UI_YELLOW;
+    if (next->consumed) // 바위가 부서졌거나 불길이 꺼졌다. 지나갈 때까지는 아직 "다음 장애물"이다.
+    {
+        advice = "길이 열렸다! 지나가자";
+        adviceColor = UI_GREEN;
+    }
+    else if (matched)
+    {
+        bool now = AbilityMoment(state, *mount, *next);
+        advice = now ? obstacle.nowHint : obstacle.prepareHint;
+        adviceColor = now ? glm::vec4(0.3f, 1.0f, 0.4f, 1.0f) : UI_GREEN;
+        if (now && next->type != ObstacleType::River && state.player.abilityCooldownLeft > 0.0f)
+        {
+            advice = "능력 대기 중!"; // 쓸 때가 됐는데 아직 재사용 대기시간이 남았다.
+            adviceColor = UI_RED;
+        }
+    }
+    Label(advice, panel.x + pad * 2.0f + icon, rowY + (icon - text * 1.3f) * 0.5f, text, adviceColor);
 }
 
 void DrawPlayingHud(const GameState &state)

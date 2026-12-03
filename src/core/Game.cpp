@@ -138,12 +138,13 @@ int RunSaveTest(const std::string &path)
 }
 
 // ── 화면 흐름 ──
-static int BrokenRocks()
+// 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).
+static int ConsumedObstacles(ObstacleType type)
 {
     int count = 0;
     for (const Obstacle &obstacle : gameState.obstacles)
     {
-        count += obstacle.consumed ? 1 : 0;
+        count += obstacle.type == type && obstacle.consumed ? 1 : 0;
     }
     return count;
 }
@@ -156,6 +157,44 @@ static int BrokenLogs()
         count += hazard.broken ? 1 : 0;
     }
     return count;
+}
+
+// 플레이어가 탄 동물(하마)이 강 위에 있는가. 강의 z 범위 안이면 물속이다.
+static bool PlayerInRiver()
+{
+    const Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+    if (!mount) { return false; }
+    for (const Obstacle &obstacle : gameState.obstacles)
+    {
+        if (obstacle.type == ObstacleType::River && std::abs(mount->position.z - obstacle.position.z) <= obstacle.halfSize.z)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 지난 갱신이 끝났을 때의 상태. 점프(클릭)·능력(Space)은 콜백에서 바로 시작되므로,
+// 한 프레임 안의 전후가 아니라 "지난 갱신 끝 ↔ 이번 갱신 끝"을 비교해야 그 순간의 소리·연출을 놓치지 않는다.
+struct WatchState
+{
+    PlayerState player;
+    int brokenRocks = 0, brokenLogs = 0, outFires = 0;
+    bool inRiver = false;
+    bool valid = false; // 스테이지를 새로 만들면 false(첫 갱신은 비교하지 않는다).
+};
+static WatchState watched;
+
+static WatchState Watch()
+{
+    WatchState now;
+    now.player = gameState.player;
+    now.brokenRocks = ConsumedObstacles(ObstacleType::Rock);
+    now.brokenLogs = BrokenLogs();
+    now.outFires = ConsumedObstacles(ObstacleType::FireWall);
+    now.inRiver = PlayerInRiver();
+    now.valid = true;
+    return now;
 }
 
 static glm::vec3 CameraTarget()
@@ -179,6 +218,7 @@ static void ResetStage(int stageIndex)
     gameState.stars = 0;
     gameState.bestTime = gameState.stageIndex < PLAY_STAGE_COUNT ? gameState.save.bestTime[gameState.stageIndex] : 0.0f;
     shakeLeft = 0.0f;
+    watched.valid = false;
 }
 
 // 화면을 바꾼다. 메뉴 커서는 첫 항목으로, 일시정지는 푼다.
@@ -260,6 +300,12 @@ static void ActivateMenuItem(const MenuItem &item)
     case MenuAction::Back: EnterTitle(); break;
     case MenuAction::Resume: gameState.paused = false; break;
     case MenuAction::Restart: RestartStage(); break;
+    case MenuAction::SkipTutorial:
+        // 훈련장 일시정지 메뉴: 튜토리얼을 마친 것으로 기록하고 스테이지 선택으로 간다(검증 실행 중에는 파일에 쓰지 않는다).
+        gameState.save.tutorialDone = true;
+        if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+        EnterStageSelect();
+        break;
     default: break;
     }
 }
@@ -284,9 +330,18 @@ static void ShowTestScreen(const std::string &screen, int stageIndex)
         EnterIntro(stageIndex, screen == "intro" ? INTRO_TIME + COUNTDOWN_TIME : COUNTDOWN_TIME);
         return;
     }
-    EnterIntro(screen == "tutorial" ? TUTORIAL_STAGE : stageIndex, 0.0f); // 나머지는 플레이 화면에서 시작한다.
+    EnterIntro(screen.rfind("tutorial", 0) == 0 ? TUTORIAL_STAGE : stageIndex, 0.0f); // 나머지는 플레이 화면에서 시작한다.
     StartPlaying();
     if (screen == "pause") { gameState.paused = true; }
+    // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
+    const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
+    const TutorialStep stepValues[]{TutorialStep::Dodge, TutorialStep::Mount, TutorialStep::Leap, TutorialStep::Charge};
+    for (int i = 0; i < 4; ++i)
+    {
+        if (screen != steps[i]) { continue; }
+        gameState.tutorial.step = stepValues[i];
+        CloseTutorialPanel(gameState);
+    }
     if (screen == "result" || screen == "fail")
     {
         // 예시 값: 성공은 기준 시간 안·체력 1(별 2개), 실패는 체력 0.
@@ -458,51 +513,74 @@ void InputProcess(GLFWwindow *window, float)
 }
 
 // ── 갱신 ──
+// 탑승 동물의 능력 시작 소리: 가젤 도약, 들소 돌진, 코끼리 물 뿌리기, 하마 가속(돌진 소리 재사용).
+static Sfx AbilitySound(AnimalType type)
+{
+    switch (type)
+    {
+    case AnimalType::Gazelle: return Sfx::Leap;
+    case AnimalType::Bison: return Sfx::Charge;
+    case AnimalType::Elephant: return Sfx::Spray;
+    case AnimalType::Hippo: return Sfx::Charge;
+    }
+    return Sfx::Count;
+}
+
+static void StartShake(float time, float power)
+{
+    shakeLeft = time;
+    shakePower = power;
+}
+
 static void UpdatePlaying(float dt)
 {
-    // 규칙을 한 단계 진행하고, 그 사이에 바뀐 것(점프·착지·능력·파괴·피해·결과)에 효과와 소리를 붙인다.
-    const PlayerState before = gameState.player;
-    const int rocksBefore = BrokenRocks(), logsBefore = BrokenLogs();
+    // 규칙을 한 단계 진행하고, 지난 갱신 이후 바뀐 것(점프·착지·능력·파괴·불 끄기·강·피해·결과)에 효과와 소리를 붙인다.
+    if (!watched.valid) { watched = Watch(); }
+    const WatchState before = watched;
 
     StepSimulation(gameState, dt);
 
+    const WatchState now = Watch();
+    watched = now;
     const PlayerState &player = gameState.player;
     const Animal *mount = FindAnimal(gameState, player.mountedAnimalId);
+    bool steady = player.respawnTimer <= 0.0f && before.player.respawnTimer <= 0.0f; // 피해·복귀 순간이 아니다.
     Sfx sound = Sfx::Count; // 한 프레임에 여러 일이 겹치면 뒤에 검사한 것(더 중요한 것)이 이긴다.
 
-    if (player.isJumping && !before.isJumping) { sound = Sfx::Jump; }
-    if (mount && before.mountedAnimalId < 0 && before.isJumping)
+    if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
+    if (mount && before.player.mountedAnimalId < 0 && before.player.isJumping)
     {
         BurstDust(mount->position, 10, 0.8f); // 점프 착지.
         sound = Sfx::Land;
     }
-    if (player.abilityActive && !before.abilityActive && mount)
-    {
-        sound = mount->type == AnimalType::Gazelle ? Sfx::Leap : Sfx::Charge;
-    }
-    if (mount && before.abilityActive && !player.abilityActive && mount->type == AnimalType::Gazelle)
+    if (player.abilityActive && !before.player.abilityActive && mount) { sound = AbilitySound(mount->type); }
+    if (mount && before.player.abilityActive && !player.abilityActive && mount->type == AnimalType::Gazelle)
     {
         BurstDust(mount->position, 12, 1.0f); // 가젤 도약 착지.
     }
-    if (BrokenLogs() > logsBefore && mount)
+    if (now.brokenLogs > before.brokenLogs && mount)
     {
         BurstDust(mount->position + glm::vec3(0.0f, 0.0f, 1.0f), 24, 1.2f); // 통나무 파괴.
         sound = Sfx::LogBreak;
-        shakeLeft = SHAKE_TIME * 0.6f;
-        shakePower = 0.12f;
+        StartShake(SHAKE_TIME * 0.6f, 0.12f);
     }
-    if (BrokenRocks() > rocksBefore && mount)
+    if (steady && now.inRiver != before.inRiver) { sound = Sfx::Splash; } // 하마가 강에 들어가고 나올 때.
+    if (now.outFires > before.outFires)
     {
-        BurstDust(mount->position + glm::vec3(0.0f, 0.0f, 1.5f), 45, 1.8f); // 바위 파괴.
+        sound = Sfx::Spray; // 불길이 꺼진 순간: 쉭 소리와 짧은 흔들림(바위보다 약하게).
+        StartShake(SHAKE_TIME * 0.5f, 0.1f);
+    }
+    if (now.brokenRocks > before.brokenRocks && mount)
+    {
+        BurstDust(mount->position + glm::vec3(0.0f, 0.0f, 1.5f), 45, 1.8f); // 바위 파괴(불길이 꺼진 것은 세지 않는다).
         sound = Sfx::RockBreak;
-        shakeLeft = SHAKE_TIME;
-        shakePower = 0.25f;
+        StartShake(SHAKE_TIME, 0.25f);
     }
-    if (player.hp < before.hp)
+    // 피해: 튜토리얼은 체력이 줄지 않으므로 체력 대신 피해 연출이 시작된 순간(respawnTimer)으로 본다.
+    if (player.respawnTimer > 0.0f && before.player.respawnTimer <= 0.0f)
     {
-        sound = Sfx::Hurt;
-        shakeLeft = SHAKE_TIME;
-        shakePower = 0.3f;
+        sound = player.hurtCause == HurtCause::Water ? Sfx::Splash : Sfx::Hurt; // 물에 빠지면 첨벙, 나머지(불길·균열·바위·통나무)는 피해음.
+        StartShake(SHAKE_TIME, 0.3f);
     }
     if (gameState.mode == GameMode::Result)
     {
@@ -563,6 +641,14 @@ static void UpdateAutoPlay()
     AutoPlayStep(gameState);
 }
 
+// 타이틀·스테이지 선택 배경: 카메라가 천천히 앞으로 나아갔다 물러나고 좌우로 흔들려 정지 화면이 아니게 한다.
+// 인트로에 들어가면 ResetStage가 카메라를 제자리로 되돌린다.
+static void UpdateMenuCamera(float dt)
+{
+    glm::vec3 drift(1.6f * std::sin(elapsed * 0.35f), 0.0f, 3.0f - 3.0f * std::cos(elapsed * 0.12f));
+    FollowCamera(CameraTarget() + drift, dt);
+}
+
 static void UpdateShake(float dt)
 {
     shakeLeft = std::max(0.0f, shakeLeft - dt);
@@ -607,6 +693,7 @@ void Update(float dt)
     screenTime += dt;
     if (autoPlay) { UpdateAutoPlay(); }
     if (gameState.mode == GameMode::Intro) { UpdateIntro(dt); }
+    if ((gameState.mode == GameMode::Title || gameState.mode == GameMode::StageSelect) && showcaseView < 0) { UpdateMenuCamera(dt); }
     if (gameState.mode == GameMode::Playing && !gameState.paused)
     {
         // 안내 패널이 떠 있는 동안 규칙은 멈춘다(Enter·클릭으로 닫는다).
@@ -664,10 +751,11 @@ void DrawScene()
     case GameMode::StageSelect: DrawStageSelect(gameState); break;
     case GameMode::Intro: DrawIntro(gameState); break;
     case GameMode::Playing:
+        DrawWorldGuideLabels(gameState);
         DrawPlayingHud(gameState);
         if (minimapOn) { DrawMinimapFrame(gameState); }
-        DrawTutorialPanel(gameState);
-        if (gameState.paused) { DrawPauseMenu(gameState); }
+        if (gameState.paused) { DrawPauseMenu(gameState); } // 일시정지 메뉴가 안내 패널을 덮어 글자가 겹치지 않게 패널은 숨긴다.
+        else { DrawTutorialPanel(gameState); }
         break;
     case GameMode::Result: DrawResult(gameState, screenTime); break;
     }

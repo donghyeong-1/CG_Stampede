@@ -16,10 +16,10 @@ static const AnimalInfo ANIMAL_INFOS[ANIMAL_TYPE_COUNT]{
     {"하마", "헤엄", {0.58f, 0.46f, 0.64f}},
 };
 static const ObstacleInfo OBSTACLE_INFOS[OBSTACLE_TYPE_COUNT]{
-    {"균열", "가젤 도약! [Space]", {0.95f, 0.78f, 0.25f}},
-    {"바위", "들소 돌진! [Space]", {0.72f, 0.62f, 0.55f}},
-    {"불길 장벽", "코끼리 물 뿌리기! [Space]", {1.0f, 0.3f, 0.12f}},
-    {"강", "하마를 타고 건너자", {0.3f, 0.62f, 1.0f}},
+    {"균열", "균열 앞에서 Space", "지금 Space! 도약", {0.95f, 0.78f, 0.25f}},
+    {"바위", "바위 앞에서 Space", "지금 Space! 돌진", {0.72f, 0.62f, 0.55f}},
+    {"불길 장벽", "가까이 가서 Space", "지금 Space! 물 뿌리기", {1.0f, 0.3f, 0.12f}},
+    {"강", "하마를 타고 건너자", "그대로 헤엄쳐 건너자", {0.3f, 0.62f, 1.0f}},
 };
 
 const AnimalInfo &GetAnimalInfo(AnimalType type)
@@ -133,8 +133,13 @@ void DrawStarRow(int count, int filled, float centerX, float y, float size)
 
 std::string StageLabel(int stageIndex)
 {
-    if (stageIndex == TUTORIAL_STAGE) { return "훈련장"; }
+    if (stageIndex == TUTORIAL_STAGE) { return "튜토리얼"; }
     return "STAGE " + std::to_string(stageIndex + 1);
+}
+
+std::string StageTitle(int stageIndex)
+{
+    return StageLabel(stageIndex) + " · " + StageName(stageIndex);
 }
 
 bool StageDefined(int stageIndex)
