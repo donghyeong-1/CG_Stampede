@@ -70,3 +70,11 @@ constexpr float LIGHT_INTENSITY_END = 0.82f;   // 출구 지점의 lightColor �
 constexpr float HINT_DISTANCE = 18.0f;         // 처음 보는 장애물이 이 거리 안에 들어오면 안내 패널을 띄운다.
 constexpr float TUTORIAL_RESPAWN_GAP = 7.0f;   // 튜토리얼 복귀 지점은 다음 장애물 앞 이 거리보다 가깝지 않게 둔다.
 constexpr float ABILITY_POSE_SPEED = 5.0f;     // 능력 동작(abilityPose)이 0↔1로 바뀌는 빠르기(초당).
+
+// 갈림길과 입력 버퍼.
+constexpr float FORK_CENTER_HALF = 0.6f;   // 가운데 쐐기 바위의 반폭(m).
+constexpr float FORK_ANIMAL_GAP = 6.0f;    // 갈림길 양쪽에서 탑승하지 않은 동물을 비우는 거리(m).
+constexpr float FORK_SAFE_LENGTH = 10.0f;  // 갈림길 직후 위험이 없는 길이(m).
+constexpr float FORK_LOOKAHEAD = 20.0f;    // 안내를 띄우고, 충돌 시 복귀하는 거리(m).
+constexpr float FORK_ENTRY_MARGIN = 3.0f; // 새 구간 첫 복귀 지점의 거리(m).
+constexpr float INPUT_BUFFER_TIME = 0.15f; // 조금 이른 한 번 누르기를 기억하는 게임 시간(초).

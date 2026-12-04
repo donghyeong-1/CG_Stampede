@@ -6,5 +6,8 @@
 
 void AutoPlayStep(GameState &state);
 
+// 갈림길마다 고를 방향을 복사해 둔다(예: "LRL"). nullptr 또는 빈 문자열이면 동물에 맞는 길을 고른다.
+void SetAutoPlayPath(const char *path);
+
 // 창 없이 규칙을 검증한다(plan.md 8장 시나리오). 실패한 항목 수를 반환한다.
 int RunSelfTest();

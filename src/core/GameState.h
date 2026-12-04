@@ -21,6 +21,7 @@ enum class TutorialStep { None, Steer, Dodge, Mount, Leap, Charge, Done };
 
 constexpr int ANIMAL_TYPE_COUNT = 4;
 constexpr int OBSTACLE_TYPE_COUNT = 4;
+constexpr int FORK_HINT = OBSTACLE_TYPE_COUNT; // 장애물 번호 뒤의 갈림길 안내 번호와 비트 위치.
 constexpr int PLAY_STAGE_COUNT = 3; // 튜토리얼을 뺀 본 스테이지 수(저장 배열 크기).
 constexpr int TUTORIAL_STAGE = PLAY_STAGE_COUNT; // STAGES[0~2] = 본 스테이지 1~3, STAGES[3] = 튜토리얼(훈련장).
 
@@ -75,6 +76,9 @@ struct PlayerState
     float progress = 0.0f;          // 0~1. 조명 전환에 사용.
     float steerInput = 0.0f;        // -1(왼쪽) ~ +1(오른쪽).
     glm::vec3 position{0};          // 원숭이 위치(탑승 중에는 동물 등 위).
+    float bufferedAbilityLeft = 0.0f;
+    float bufferedJumpLeft = 0.0f;
+    int bufferedJumpTargetId = -1;
 };
 
 // 튜토리얼 진행 상태. 규칙(logic/Tutorial)이 쓰고 HUD가 읽는다.
@@ -145,6 +149,9 @@ struct GameState
     float distance = 0.0f;          // 기록 모드: 이번 판에서 달린 누적 거리(m).
     unsigned int runSeed = 0;       // 기록 모드: 이번 판의 길 번호(시드).
     unsigned int hintsShown = 0;    // "첫 만남 안내"를 이미 보여 준 장애물 종류(비트 1 << ObstacleType 번호). BuildStage는 지우지 않는다.
+    int legEntryCheckpoint = 0;    // 지금 구간에 들어올 때까지 지나온 장애물 수.
+    AnimalType legEntryAnimal = AnimalType::Bison; // 지금 구간에 들어올 때 탔던 동물.
+    int nextAnimalId = 0;           // 동물을 새로 배치해도 같은 판에서는 번호를 재사용하지 않는다.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)
