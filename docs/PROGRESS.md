@@ -14,7 +14,7 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v3.md` 통합(W0 완료, W1 진행) | `docs/PROGRESS.md`, `plan_v3.md`, 병합 시 공용 파일 | 2026-12-04 |
-| Codex 작업자 W2-기록 (작업 트리 `v3-rules`) | 기록 모드의 길 만들기와 검사·시드 훑기, 바퀴 넘어가기, 토끼 규칙·해금, 저장 형식 2판 | `src/logic/`(`Camera.*`·`Picking.*` 제외), `src/core/Save.*`(신규), `GameState.h`·`Config.h`(추가만) | 2026-12-04 |
+| Codex 작업자 W2-모드·캐릭터 (작업 트리 `v3-rules`) | 기록 모드와 캐릭터의 화면 연결: 타이틀 메뉴, 기록 모드 HUD·결과, 캐릭터 판, 플레이 가능한 토끼 모델, 해금 표시, 저장 연결 | `src/ui/`(`WorldGuides.*` 제외), `src/core/Game.*`(진행 부분만), `src/main.cpp`(옵션), `src/model/Rabbit.*`, `tools/make_ui_textures.py`, `assets/textures/ui/` | 2026-12-04 |
 | Claude 작업자 W1-화면 (작업 트리 `v3-track`) | 구간 행렬로 그리기, 카메라 회전, 피킹 역행렬, 불빛·그림자·효과·미니맵, 갈림길 모양 | `src/render/`, `src/model/Track.*`·`Scene.cpp`·`Sky.*`·`Shadows.*`·`Junction.*`, `src/logic/Camera.*`·`Picking.*`, `src/ui/WorldGuides.cpp`, `src/fx/`, `src/core/Game.cpp`, `src/main.cpp` | 2026-12-04 |
 | Gemini 작업자 W2 (Antigravity, 작업 트리 `v3-cliffs`) | 절벽 주제를 실제 구간에 맞춤, 밤 스테이지의 들소·통나무 대비, 숲 스테이지 정리, 새 문구 표, `docs/AI_LOG.md` 초안 | `src/model/Models.*`·`Props.*`, `docs/reviews/`, `docs/AI_LOG.md` | 2026-12-04 |
 

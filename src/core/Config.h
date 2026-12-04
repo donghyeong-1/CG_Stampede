@@ -78,3 +78,18 @@ constexpr float FORK_SAFE_LENGTH = 10.0f;  // 갈림길 직후 위험이 없는 
 constexpr float FORK_LOOKAHEAD = 20.0f;    // 안내를 띄우고, 충돌 시 복귀하는 거리(m).
 constexpr float FORK_ENTRY_MARGIN = 3.0f; // 새 구간 첫 복귀 지점의 거리(m).
 constexpr float INPUT_BUFFER_TIME = 0.15f; // 조금 이른 한 번 누르기를 기억하는 게임 시간(초).
+
+// 기록 모드와 토끼.
+constexpr int RECORD_LEG_MIN = 55;
+constexpr int RECORD_LEG_MAX = 75;
+constexpr int RECORD_ATTEMPTS = 20;
+constexpr int RECORD_EXTRA_OBSTACLE_LAP = 3; // 0부터 세는 바퀴 번호.
+constexpr int RECORD_SPARE_UNTIL_LAP = 3;
+constexpr int RECORD_SPACING_START = 20;
+constexpr int RECORD_SPACING_SHRINK = 3;
+constexpr int RECORD_LOG_STEP_LAPS = 2;
+constexpr int RECORD_LOG_MAX = 3;
+constexpr float RECORD_SPEED_STEP = 0.04f;
+constexpr float RECORD_SPEED_MAX = 1.16f;
+constexpr float RABBIT_RANGE_BONUS = 1.0f;
+constexpr int RABBIT_START_HP = 2;

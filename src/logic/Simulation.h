@@ -7,6 +7,10 @@
 // 성공/실패가 결정되면 state.mode를 Result로 바꾼다. 안내 패널(state.tutorial.panelOpen)이 떠 있으면 멈춘다.
 void StepSimulation(GameState &state, float dt);
 
+// 선택한 캐릭터의 점프 사거리(m)와 시작 체력.
+float JumpRange(const GameState &state);
+int StartHp(const GameState &state);
+
 // 장애물에 맞는 동물: 균열=가젤(도약), 바위=들소(돌진), 불길 장벽=코끼리(물 뿌리기), 강=하마(헤엄).
 // 복귀할 때 탈 동물, 자동 플레이, HUD의 "맞는 동물" 표시가 함께 쓴다.
 AnimalType CounterAnimal(ObstacleType type);

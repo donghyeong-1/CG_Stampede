@@ -1,0 +1,141 @@
+#include "logic/Record.h"
+#include "logic/LegLayout.h"
+#include "logic/Simulation.h"
+
+int RecordRandomInt(std::mt19937 &random, int lower, int upper)
+{
+    return lower + static_cast<int>(random() % static_cast<unsigned int>(upper - lower + 1));
+}
+
+float RecordSpeedScale(int lap)
+{
+    return std::min(1.0f + RECORD_SPEED_STEP * static_cast<float>(lap), RECORD_SPEED_MAX);
+}
+
+// 부호 없는 정수 곱셈과 비트 이동으로 가까운 시드도 널리 섞는다.
+static unsigned int MixSeed(unsigned int seed)
+{
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    return seed ^ (seed >> 16);
+}
+
+static unsigned int RecordLegSeed(unsigned int seed, int lap, int leg, int attempt)
+{
+    return MixSeed(seed ^ MixSeed(static_cast<unsigned int>(lap) + 0x9e3779b9u) ^
+                   MixSeed(static_cast<unsigned int>(leg) + 0x85ebca6bu) ^
+                   MixSeed(static_cast<unsigned int>(attempt) + 0xc2b2ae35u));
+}
+
+static int RecordTypeCount(int lap, const SaveData &save)
+{
+    bool clearedForest = save.unlockedStages >= 3 || save.bestStars[1] > 0 || save.bestStars[2] > 0;
+    if (lap >= 2 && save.bestStars[2] > 0) { return 4; }
+    if (lap >= 1 && clearedForest) { return 3; }
+    return 2;
+}
+
+// 기다리는 첫 떼와 앞 장애물 뒷면에서 갈아탈 동물 떼를 놓는다.
+static void PlaceRecordAnimals(TrackLegDef &leg, int lap, bool spare)
+{
+    float speed = 2.6f * RecordSpeedScale(lap);
+    for (int i = 0; i < static_cast<int>(leg.obstacles.size()); ++i)
+    {
+        float z = 7.5f;
+        if (i > 0)
+        {
+            const ObstacleSpawn &previous = leg.obstacles[i - 1];
+            z = previous.z + ObstacleHalfSize(previous.type).z + CHECKPOINT_MARGIN + 3.0f;
+        }
+        AnimalType type = CounterAnimal(leg.obstacles[i].type);
+        leg.animals.push_back({type, -1.2f, z, speed, i});
+        if (spare) { leg.animals.push_back({type, 1.3f, z + 1.5f, speed, i}); }
+    }
+}
+
+static TrackLegDef BasicRecordLeg(int lap)
+{
+    TrackLegDef leg{65.0f, {{ObstacleType::Crack, 18.0f}, {ObstacleType::Rock, 38.0f}}, {}, {{2.6f, 53.0f}}};
+    PlaceRecordAnimals(leg, lap, lap < RECORD_SPARE_UNTIL_LAP);
+    return leg;
+}
+
+static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int typeCount)
+{
+    TrackLegDef leg{};
+    int count = lap >= RECORD_EXTRA_OBSTACLE_LAP && index == MAX_LEGS - 1 ? 3 : 2;
+    int minLength = count == 3 ? 66 : RECORD_LEG_MIN;
+    leg.length = static_cast<float>(RecordRandomInt(random, minLength, RECORD_LEG_MAX));
+
+    // 고비 사이는 뒤 바퀴에서 조금씩 짧아진다. 구간 끝 쪽에는 복귀 공간을 확보한다.
+    int spacing = RECORD_SPACING_START - std::min(lap, RECORD_SPACING_SHRINK) + RecordRandomInt(random, -1, 1);
+    float lastZ = leg.length - (index == MAX_LEGS - 1 ? 17.0f : FORK_LOOKAHEAD + 6.0f);
+    float firstZ = std::min(static_cast<float>(RecordRandomInt(random, 17, 23)), lastZ - static_cast<float>(spacing * (count - 1)));
+    for (int i = 0; i < count; ++i)
+    {
+        auto type = static_cast<ObstacleType>(RecordRandomInt(random, 0, typeCount - 1));
+        leg.obstacles.push_back({type, firstZ + static_cast<float>(spacing * i)});
+        if (typeCount == 3 && type == ObstacleType::FireWall) { leg.sameBothWays = true; }
+    }
+    PlaceRecordAnimals(leg, lap, lap < RECORD_SPARE_UNTIL_LAP);
+
+    // 마지막 고비를 넘은 뒤 통나무를 만난다. 갈림길 가까이에서는 다시 조향할 공간을 둔다.
+    int logs = std::min(1 + lap / RECORD_LOG_STEP_LAPS, RECORD_LOG_MAX);
+    for (int i = 0; i < logs; ++i)
+    {
+        float x = RecordRandomInt(random, 0, 1) == 0 ? -2.6f : 2.6f;
+        float z = leg.length - 8.0f - static_cast<float>(i) * 3.5f;
+        leg.logs.push_back({x, z});
+    }
+    std::reverse(leg.logs.begin(), leg.logs.end());
+    return leg;
+}
+
+static bool RecordLegValid(const TrackLegDef &leg, int index)
+{
+    // 시작 동물이 코끼리여도 갈아탈 동물까지 닿아야 한다.
+    bool outgoingFork = index + 1 < MAX_LEGS;
+    LegLayoutCheck left = CheckLegLayout(leg, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
+    if (!left.positions || !left.gaps) { return false; }
+    if (index == 0 || leg.sameBothWays) { return true; }
+    LegLayoutCheck right = CheckLegLayout(MirrorLeg(leg), FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
+    return right.positions && right.gaps;
+}
+
+static TrackLegDef GenerateLeg(unsigned int seed, int lap, int index, int typeCount, RecordGenerationStats *stats)
+{
+    if (stats) { ++stats->legs; }
+    for (int attempt = 0; attempt < RECORD_ATTEMPTS; ++attempt)
+    {
+        if (stats) { ++stats->attempts; }
+        std::mt19937 random(RecordLegSeed(seed, lap, index, attempt));
+        TrackLegDef leg = MakeRecordLeg(random, lap, index, typeCount);
+        if (RecordLegValid(leg, index))
+        {
+            if (stats && attempt > 0) { ++stats->retried; }
+            return leg;
+        }
+    }
+    if (stats) { ++stats->retried; ++stats->fallbacks; }
+    return BasicRecordLeg(lap);
+}
+
+StageDef GenerateRecordStage(unsigned int seed, int lap, const SaveData &save, RecordGenerationStats *stats)
+{
+    StageDef stage = STAGES[lap % PLAY_STAGE_COUNT];
+    stage.legs.clear();
+    stage.animals.clear();
+    stage.sameFirstFork = false;
+    stage.length = 0.0f;
+    stage.startZ = FORK_ENTRY_MARGIN;
+    stage.startAnimal = AnimalType::Bison;
+    int typeCount = RecordTypeCount(lap, save);
+    for (int i = 0; i < MAX_LEGS; ++i)
+    {
+        stage.legs.push_back(GenerateLeg(seed, lap, i, typeCount, stats));
+        stage.length += stage.legs.back().length;
+    }
+    return stage;
+}

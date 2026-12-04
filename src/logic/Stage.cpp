@@ -1,4 +1,5 @@
 #include "logic/Stage.h"
+#include "logic/Record.h"
 #include "logic/Simulation.h"
 
 // 각 장애물 앞에 맞는 동물 두 마리를 둔다. 다음 동물 떼는 바로 앞 장애물의 뒷면을 기준으로 놓는다.
@@ -168,9 +169,11 @@ const StageDef STAGES[]{
     }),
 };
 const int STAGE_COUNT = static_cast<int>(std::size(STAGES));
+static StageDef recordStage{};
 
 const StageDef &CurrentStage(const GameState &state)
 {
+    if (state.playMode == PlayMode::Record && !recordStage.legs.empty()) { return recordStage; }
     return STAGES[std::clamp(state.stageIndex, 0, STAGE_COUNT - 1)];
 }
 
@@ -229,7 +232,7 @@ TrackLegDef MirrorLeg(const TrackLegDef &leg)
 
 static bool IsMirrored(const StageDef &stage, int leg, int turn)
 {
-    return turn > 0 && leg > 0 && !(leg == 1 && stage.sameFirstFork);
+    return turn > 0 && leg > 0 && !(leg == 1 && stage.sameFirstFork) && !stage.legs[leg].sameBothWays;
 }
 
 TrackLegDef StageLegForTurn(const StageDef &stage, int leg, int turn)
@@ -353,7 +356,9 @@ static void SpawnHerdAt(GameState &state, int checkpoint, AnimalType mountType, 
     const TrackLegDef leg = StageLegForTurn(stage, state.legIndex, state.legs[state.legIndex].turn);
     state.animals.clear();
     state.hoveredAnimalId = -1;
-    state.animals.push_back(MakeAnimal(state.nextAnimalId++, mountType, 0.0f, mountZ, 3.0f, state.legEntryCheckpoint));
+    float speed = 3.0f;
+    if (state.playMode == PlayMode::Record) { speed *= RecordSpeedScale(state.lap); }
+    state.animals.push_back(MakeAnimal(state.nextAnimalId++, mountType, 0.0f, mountZ, speed, state.legEntryCheckpoint));
     AddLegAnimals(state, leg, checkpoint);
 
     PlayerState &player = state.player;
@@ -393,18 +398,15 @@ void RespawnBeforeFork(GameState &state)
     SpawnHerdAt(state, checkpoint, mountType, state.legs[state.legIndex].zEnd - FORK_LOOKAHEAD);
 }
 
-void BuildStage(GameState &state, int stageIndex)
+static void BuildStageLayout(GameState &state)
 {
-    state.stageIndex = std::clamp(stageIndex, 0, STAGE_COUNT - 1);
     const StageDef &stage = CurrentStage(state);
     state.stageLength = stage.length;
     state.legCount = static_cast<int>(stage.legs.size());
     state.legIndex = 0;
     state.legEntryCheckpoint = 0;
     state.legEntryAnimal = stage.startAnimal;
-    state.nextAnimalId = 0;
     state.resultSuccess = false;
-    state.time = 0.0f;
     state.notice.clear();
     state.noticeLeft = 0.0f;
 
@@ -432,6 +434,7 @@ void BuildStage(GameState &state, int stageIndex)
     }
 
     state.player = PlayerState{};
+    state.player.hp = StartHp(state);
     SpawnHerd(state, 0);
 
     // 튜토리얼: 훈련장이면 조향 단계부터 시작하고 첫 안내 패널을 띄운다.
@@ -448,6 +451,91 @@ void BuildStage(GameState &state, int stageIndex)
     }
     state.stars = 0;
     state.newRecord = false;
+    state.newRabbitUnlock = false;
+}
+
+void BuildStage(GameState &state, int stageIndex)
+{
+    state.playMode = PlayMode::Story;
+    state.stageIndex = std::clamp(stageIndex, 0, STAGE_COUNT - 1);
+    state.lap = 0;
+    state.distance = 0.0f;
+    state.completedLapDistance = 0.0f;
+    state.runSeed = 0;
+    state.time = 0.0f;
+    state.nextAnimalId = 0;
+    BuildStageLayout(state);
+}
+
+static void BuildRecordLap(GameState &state, AnimalType mountType)
+{
+    state.stageIndex = state.lap % PLAY_STAGE_COUNT; // 이번 바퀴의 화면 테마.
+    recordStage = WithStageAnimals(GenerateRecordStage(state.runSeed, state.lap, state.save));
+    recordStage.startAnimal = mountType;
+    BuildStageLayout(state);
+    state.distance = std::max(state.distance, state.completedLapDistance + state.player.position.z);
+}
+
+void StartRecordRun(GameState &state, unsigned int seed)
+{
+    state.playMode = PlayMode::Record;
+    state.runSeed = seed;
+    state.lap = 0;
+    state.distance = 0.0f;
+    state.completedLapDistance = 0.0f;
+    state.time = 0.0f;
+    state.nextAnimalId = 0;
+    state.paused = false;
+    BuildRecordLap(state, AnimalType::Bison);
+}
+
+void AdvanceRecordLap(GameState &state)
+{
+    const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    if (!mount) { return; }
+    AnimalType nextMount = mount->type;
+    PlayerState previous = state.player;
+    state.completedLapDistance += state.stageLength;
+    ++state.lap;
+    BuildRecordLap(state, nextMount);
+    state.player.hp = previous.hp;
+    state.player.abilityCooldownLeft = previous.abilityCooldownLeft;
+    state.player.invincibleLeft = previous.invincibleLeft;
+    state.player.steerInput = previous.steerInput;
+}
+
+int RecordLap(const GameState &state)
+{
+    return state.lap + 1;
+}
+
+float RecordDistance(const GameState &state)
+{
+    return state.distance;
+}
+
+bool IsNewRecord(const GameState &state)
+{
+    if (state.playMode == PlayMode::Record)
+    {
+        return state.newRecord || state.distance > state.save.recordDistance[static_cast<int>(state.character)];
+    }
+    return state.newRecord;
+}
+
+bool RecordModeUnlocked(const SaveData &save)
+{
+    return save.unlockedStages >= 2 || save.bestStars[0] > 0;
+}
+
+void ApplyRecordToSave(GameState &state)
+{
+    if (state.playMode != PlayMode::Record || state.mode != GameMode::Result) { return; }
+    int index = static_cast<int>(state.character);
+    state.newRecord = state.distance > state.save.recordDistance[index];
+    if (!state.newRecord) { return; }
+    state.save.recordDistance[index] = state.distance;
+    state.save.recordLap[index] = RecordLap(state);
 }
 
 int ComputeStars(const GameState &state)
@@ -461,7 +549,8 @@ int ComputeStars(const GameState &state)
 
 void ApplyClearToSave(GameState &state)
 {
-    if (!state.resultSuccess) { return; }
+    state.newRabbitUnlock = false;
+    if (!state.resultSuccess || state.playMode != PlayMode::Story) { return; }
     SaveData &save = state.save;
     state.stars = ComputeStars(state);
     if (state.stageIndex >= PLAY_STAGE_COUNT) // 훈련장.
@@ -475,5 +564,12 @@ void ApplyClearToSave(GameState &state)
     state.newRecord = save.bestTime[index] <= 0.0f || state.time < save.bestTime[index];
     if (state.newRecord) { save.bestTime[index] = state.time; } // 더 빠를 때만 갱신.
     save.bestStars[index] = std::max(save.bestStars[index], state.stars); // 더 많을 때만 갱신.
+    int totalStars = 0;
+    for (int stars : save.bestStars) { totalStars += stars; }
+    if (!save.rabbitUnlocked && totalStars == PLAY_STAGE_COUNT * 3)
+    {
+        save.rabbitUnlocked = true;
+        state.newRabbitUnlock = true;
+    }
     state.bestTime = save.bestTime[index];
 }

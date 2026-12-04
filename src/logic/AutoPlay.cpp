@@ -1,6 +1,8 @@
 #include "logic/AutoPlay.h"
 #include "logic/Camera.h"
+#include "logic/LegLayout.h"
 #include "logic/Picking.h"
+#include "logic/RecordTests.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
 #include "logic/Tutorial.h"
@@ -81,7 +83,7 @@ void AutoPlayStep(GameState &state)
     {
         // 맞는 종류 중 사거리 안에서 가장 가까운 동물로 갈아탄다.
         int best = -1;
-        float bestDistance = JUMP_RANGE;
+        float bestDistance = JumpRange(state);
         for (const Animal &animal : state.animals)
         {
             if (animal.type != needed || animal.id == mount->id || animal.yOffset < -(SWIM_DEPTH + 0.05f)) { continue; }
@@ -139,7 +141,7 @@ static int FirstOfType(const GameState &state, AnimalType type, int exceptId)
     for (const Animal &animal : state.animals)
     {
         if (animal.type == type && animal.id != exceptId &&
-            glm::distance(animal.position, state.player.position) <= JUMP_RANGE)
+            glm::distance(animal.position, state.player.position) <= JumpRange(state))
         {
             return animal.id;
         }
@@ -314,7 +316,7 @@ static void TestPicking()
         for (const Animal &animal : state.animals)
         {
             if (animal.id == state.player.mountedAnimalId) { continue; }
-            if (glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
+            if (glm::distance(animal.position, state.player.position) > JumpRange(state)) { continue; }
             glm::vec3 center = animal.position + glm::vec3(0.0f, animal.halfSize.y, 0.0f);
             glm::vec3 screen = glm::project(center, view, projection, glm::vec4(0, 0, size[0], size[1]));
             Ray ray = ScreenRay(screen.x, static_cast<float>(size[1]) - screen.y, size[0], size[1]);
@@ -735,68 +737,6 @@ static void TestFirstMeeting()
     Check(first && opened == 1 && bot.resultSuccess, "첫 만남 안내: 스테이지 2의 불길은 처음 한 번만 멈추고 안내");
 }
 
-// 복귀와 대기 자리에 통나무의 충돌 상자가 걸리지 않는지 확인한다.
-static bool ClearAt(const TrackLegDef &leg, float x, float z, float halfX, float behind, float ahead)
-{
-    const Hazard hazard;
-    for (const LogSpawn &log : leg.logs)
-    {
-        float dz = log.z - z;
-        if (dz > -behind && dz < ahead && std::abs(log.x - x) < hazard.halfSize.x + halfX) { return false; }
-    }
-    return true;
-}
-
-static bool CheckLegLayout(const TrackLegDef &leg, float startZ, AnimalType startAnimal)
-{
-    float respawnZ = startZ;
-    AnimalType ride = startAnimal;
-    for (size_t k = 0; k <= leg.obstacles.size(); ++k)
-    {
-        if (!ClearAt(leg, 0.0f, respawnZ, 0.7f, 2.0f, 6.0f)) { return false; }
-        if (k == leg.obstacles.size()) { break; }
-
-        const ObstacleSpawn &obstacle = leg.obstacles[k];
-        float half = ObstacleHalfSize(obstacle.type).z;
-        float front = obstacle.z - half;
-        AnimalType needed = CounterAnimal(obstacle.type);
-        glm::vec3 rider(0.0f, AnimalBackHeight(ride), respawnZ + 1.5f);
-        bool reachable = ride == needed;
-        for (const AnimalSpawn &spawn : leg.animals)
-        {
-            glm::vec3 feet(spawn.x, 0.0f, spawn.z);
-            size_t segment = static_cast<size_t>(spawn.segment);
-            if (segment == k && spawn.type == needed && glm::distance(rider, feet) <= JUMP_RANGE * 0.95f)
-            {
-                reachable = true;
-            }
-            if (segment > k)
-            {
-                float dz = spawn.z - (front - 0.8f);
-                if (std::sqrt(dz * dz + 1.2f * 1.2f) <= JUMP_RANGE) { return false; }
-            }
-            if (segment <= k && !(obstacle.type == ObstacleType::Crack && spawn.type == AnimalType::Gazelle) &&
-                !(obstacle.type == ObstacleType::River && spawn.type == AnimalType::Hippo))
-            {
-                const Animal animal = MakeAnimal(0, spawn.type, spawn.x, spawn.z, spawn.speed, spawn.segment);
-                float waitZ = std::max(spawn.z, front - animal.halfSize.z - NPC_WAIT_GAP);
-                float reach = animal.halfSize.z + Hazard{}.halfSize.z;
-                if (!ClearAt(leg, spawn.x, waitZ, animal.halfSize.x, reach, reach)) { return false; }
-            }
-        }
-        if (!reachable) { return false; }
-        respawnZ = obstacle.z + half + CHECKPOINT_MARGIN;
-        ride = needed;
-    }
-    for (const AnimalSpawn &spawn : leg.animals)
-    {
-        const Animal animal = MakeAnimal(0, spawn.type, spawn.x, spawn.z, spawn.speed, spawn.segment);
-        float reach = animal.halfSize.z + Hazard{}.halfSize.z;
-        if (!ClearAt(leg, spawn.x, spawn.z, animal.halfSize.x, reach, reach)) { return false; }
-    }
-    return true;
-}
-
 static void TestLayoutRules()
 {
     bool positions = true, forkGaps = true, connected = true;
@@ -819,41 +759,9 @@ static void TestLayoutRules()
                 TrackLegDef leg = StageLegForTurn(def, legIndex, turn);
                 float startZ = incomingFork ? FORK_ENTRY_MARGIN : def.startZ;
                 AnimalType startAnimal = incomingFork ? AnimalType::Elephant : def.startAnimal;
-                bool layout = CheckLegLayout(leg, startZ, startAnimal);
-                bool gap = true;
-                for (const AnimalSpawn &animal : leg.animals)
-                {
-                    if (incomingFork && animal.z < FORK_ANIMAL_GAP) { gap = false; }
-                    if (outgoingFork && animal.z > leg.length - FORK_ANIMAL_GAP) { gap = false; }
-                }
-                if (incomingFork)
-                {
-                    for (const ObstacleSpawn &obstacle : leg.obstacles)
-                    {
-                        if (obstacle.z - ObstacleHalfSize(obstacle.type).z < FORK_SAFE_LENGTH) { gap = false; }
-                    }
-                    for (const LogSpawn &log : leg.logs)
-                    {
-                        if (log.z - Hazard{}.halfSize.z < FORK_SAFE_LENGTH) { gap = false; }
-                    }
-                    const TrackLegDef &previous = def.legs[legIndex - 1];
-                    for (const AnimalSpawn &animal : leg.animals)
-                    {
-                        if (animal.z + FORK_ANIMAL_GAP <= JUMP_RANGE) { gap = false; }
-                        for (const ObstacleSpawn &obstacle : previous.obstacles)
-                        {
-                            float front = obstacle.z - ObstacleHalfSize(obstacle.type).z;
-                            if (previous.length + animal.z - front <= JUMP_RANGE) { layout = false; }
-                        }
-                    }
-                }
-                if (outgoingFork)
-                {
-                    float returnZ = leg.length - FORK_LOOKAHEAD;
-                    const ObstacleSpawn &last = leg.obstacles.back();
-                    layout = layout && returnZ >= last.z + ObstacleHalfSize(last.type).z + CHECKPOINT_MARGIN &&
-                             ClearAt(leg, 0.0f, returnZ, 0.7f, 2.0f, 6.0f);
-                }
+                LegLayoutCheck check = CheckLegLayout(leg, startZ, startAnimal, incomingFork, outgoingFork);
+                bool layout = check.positions;
+                bool gap = check.gaps;
                 if (!layout || !gap)
                 {
                     std::cout << "    (스테이지 " << stage + 1 << ", 구간 " << legIndex + 1 << ", 방향 " << turn
@@ -1123,6 +1031,7 @@ int RunSelfTest()
     TestMirroredLegs();
     TestInputBuffer();
     TestStarsAndSave();
+    failures += RunRecordTests();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";
     return failures;
 }
