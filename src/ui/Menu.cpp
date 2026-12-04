@@ -189,24 +189,20 @@ UiRect MenuItemRect(const GameState &state, const Menu &menu, int index)
     }
 }
 
-int HitMenuItem(const GameState &state, const Menu &menu, float x, float y)
-{
-    for (int i = 0; i < menu.count; ++i)
-    {
-        if (MenuItemRect(state, menu, i).Contains(x, y)) { return i; }
-    }
-    return -1;
-}
-
 // ── 선택 움직임 ──
 // 선택된 판이 옆으로 조금 나오고 커진다. 값은 0 → 1로 지수 보간하고, 나올 때 살짝 지나쳤다 돌아오게(오버슈트) 한다.
 static float selectEase[MAX_MENU_ITEMS]{};
 static float easeTime = 0.0f;
 static int easeKey = -1;
 
+static int MenuEaseKey(const GameState &state, const Menu &menu)
+{
+    return static_cast<int>(state.mode) * 100 + (state.paused ? 50 : 0) + menu.count;
+}
+
 static void UpdateSelectEase(const GameState &state, const Menu &menu)
 {
-    int key = static_cast<int>(state.mode) * 100 + (state.paused ? 50 : 0) + menu.count;
+    int key = MenuEaseKey(state, menu);
     float now = UiTime();
     float dt = std::clamp(now - easeTime, 0.0f, 0.1f);
     easeTime = now;
@@ -237,6 +233,46 @@ static float Pop(float e)
     return e + std::sin(e * 3.14159f) * 0.18f;
 }
 
+static glm::mat4 MenuItemFrame(const GameState &state, const Menu &menu, const UiRect &r, int index, float u)
+{
+    float ease = easeKey == MenuEaseKey(state, menu) ? selectEase[index] : 0.0f;
+    float pop = Pop(ease);
+    const MenuItem &item = menu.items[index];
+    if (item.card)
+    {
+        float angle = PlankTilt(70 + index, 2.5f) * (1.0f - ease);
+        return UiPivot(r.CenterX(), r.CenterY() + pop * u * 0.018f, angle, 1.0f + 0.035f * pop);
+    }
+    if (item.action == MenuAction::SelectCharacter)
+    {
+        return UiPivot(r.CenterX(), r.CenterY() - r.h * 0.04f * pop, PlankTilt(90 + index, 3.0f), 1.0f + 0.045f * pop);
+    }
+    int seed = static_cast<int>(state.mode) * 10 + index + 3;
+    float angle = PlankTilt(seed) * (1.0f - 0.6f * ease);
+    return UiPivot(r.CenterX() + pop * u * 0.03f, r.CenterY(), angle, 1.0f + 0.07f * pop);
+}
+
+static bool MenuItemContains(const GameState &state, const Menu &menu, int index, const glm::vec4 &cursor, float u)
+{
+    UiRect r = MenuItemRect(state, menu, index);
+    // 화면의 클릭점을 판의 좌표로 옮겨, 기울고 확대된 판 위에 있는지 검사한다.
+    glm::vec4 local = glm::inverse(MenuItemFrame(state, menu, r, index, u)) * cursor;
+    return std::abs(local.x) <= r.w * 0.5f && std::abs(local.y) <= r.h * 0.5f;
+}
+
+int HitMenuItem(const GameState &state, const Menu &menu, float x, float y)
+{
+    glm::vec4 cursor(x, y, 0.0f, 1.0f);
+    float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
+    int front = state.mode == GameMode::StageSelect ? state.menuCursor : -1;
+    if (front >= 0 && front < menu.count && MenuItemContains(state, menu, front, cursor, u)) { return front; }
+    for (int i = menu.count - 1; i >= 0; --i)
+    {
+        if (i != front && MenuItemContains(state, menu, i, cursor, u)) { return i; }
+    }
+    return -1;
+}
+
 // ── 그리기 부품 ──
 static void DrawPost(float x, float top, float bottom, float u, int seed)
 {
@@ -259,10 +295,8 @@ static void DrawPostItem(const GameState &state, const Menu &menu, int index, fl
 {
     const MenuItem &item = menu.items[index];
     UiRect r = MenuItemRect(state, menu, index);
-    float pop = Pop(selectEase[index]);
     int seed = static_cast<int>(state.mode) * 10 + index + 3;
-    float angle = PlankTilt(seed) * (1.0f - 0.6f * selectEase[index]);
-    glm::mat4 frame = UiPivot(r.CenterX() + pop * u * 0.03f, r.CenterY(), angle, 1.0f + 0.07f * pop);
+    glm::mat4 frame = MenuItemFrame(state, menu, r, index, u);
     DrawPlank(frame, r.w, r.h, item.tone, seed);
     glm::vec4 ink = item.tone == WoodTone::Light ? UI_INK : UI_CREAM;
     if (item.locked) { ink.a = 0.45f; }
@@ -327,13 +361,10 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index, f
     const MenuItem &item = menu.items[index];
     UiRect r = MenuItemRect(state, menu, index);
     int stage = item.stage;
-    float pop = Pop(selectEase[index]);
     int seed = 70 + index;
     // 선택된 판은 밧줄에 매달린 채 앞으로 당겨진다: 바로 서고(기울기 0), 조금 커지고, 무게로 아래로 살짝 처진다.
     // 옆으로는 나오지 않고, 맨 나중에 그려 이웃 판 위에 놓인다(DrawStageSelect).
-    float angle = PlankTilt(seed, 2.5f) * (1.0f - selectEase[index]);
-    float sag = pop * u * 0.018f;
-    glm::mat4 card = UiPivot(r.CenterX(), r.CenterY() + sag, angle, 1.0f + 0.035f * pop);
+    glm::mat4 card = MenuItemFrame(state, menu, r, index, u);
     // 판을 매단 밧줄 두 가닥(판의 위 모서리 → 가로 밧줄).
     for (float side : {-0.32f, 0.32f})
     {
@@ -388,13 +419,12 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index, f
     }
 }
 
-static void DrawCharacterCard(const GameState &state, const Menu &menu, int index)
+static void DrawCharacterCard(const GameState &state, const Menu &menu, int index, float u)
 {
     const MenuItem &item = menu.items[index];
     UiRect r = MenuItemRect(state, menu, index);
-    float pop = Pop(selectEase[index]);
     int seed = 90 + index;
-    glm::mat4 card = UiPivot(r.CenterX(), r.CenterY() - r.h * 0.04f * pop, PlankTilt(seed, 3.0f), 1.0f + 0.045f * pop);
+    glm::mat4 card = MenuItemFrame(state, menu, r, index, u);
     DrawPlank(card, r.w, r.h, item.tone, seed, true);
     float faceX = -r.w * 0.29f, face = r.h * 0.75f;
     glm::vec4 tint = item.locked ? glm::vec4(1.0f, 1.0f, 1.0f, 0.48f) : glm::vec4(1.0f);
@@ -442,7 +472,7 @@ void DrawStageSelect(const GameState &state)
         {
             if ((i == state.menuCursor) != (pass == 1)) { continue; }
             if (menu.items[i].card) { DrawStageCard(state, menu, i, w, h, u); }
-            else if (menu.items[i].action == MenuAction::SelectCharacter) { DrawCharacterCard(state, menu, i); }
+            else if (menu.items[i].action == MenuAction::SelectCharacter) { DrawCharacterCard(state, menu, i, u); }
             else { DrawPostItem(state, menu, i, u); }
         }
     }

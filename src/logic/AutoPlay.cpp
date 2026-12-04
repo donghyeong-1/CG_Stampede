@@ -214,10 +214,19 @@ static void TestJump()
     stopped.segment = 99; // 계속 멈춰 있게 한다.
     stopped.position = behind.animals[0].position + glm::vec3(1.0f, 0.0f, -5.0f);
     behind.animals.push_back(stopped);
+    GameState invincible = behind;
     Check(StartJump(behind, 99), "점프: 뒤쪽 동물도 사거리 안이면 점프는 시작됨");
     Run(behind, 1.0f, false, [](const GameState &s) { return !s.player.isJumping; });
     Check(behind.player.hp == START_HP - 1 && behind.player.hurtCause == HurtCause::MissedJump,
           "점프: 뒤에 멈춘 먼 동물에는 닿지 못해 착지 실패");
+
+    invincible.player.invincibleLeft = INVINCIBLE_TIME;
+    bool started = StartJump(invincible, 99);
+    Run(invincible, 2.0f, false, [](const GameState &s) { return s.player.hurtCause == HurtCause::MissedJump; });
+    bool recovering = invincible.player.respawnTimer > 0.0f;
+    Run(invincible, 2.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    Check(started && recovering && invincible.player.hp == START_HP && FindAnimal(invincible, invincible.player.mountedAnimalId),
+          "무적 중 착지 실패: 체력을 보존하고 체크포인트에서 다시 탑승");
 
     GameState distant = NewGame();
     int farthest = distant.animals.back().id;
@@ -326,6 +335,21 @@ static void TestPicking()
         if (PickAnimal(state, corner) != -1) { allMatch = false; }
     }
     Check(allMatch, "피킹: 창 크기 4종에서 조준한 동물과 선택된 동물이 일치");
+
+    GameState overlap;
+    overlap.player.position = {0.0f, 1.0f, 9.0f};
+    Animal nearAnimal;
+    nearAnimal.id = 1;
+    nearAnimal.position.z = 2.0f; // 레이에는 더 가깝지만 플레이어의 사거리 밖이다.
+    Animal farAnimal = nearAnimal;
+    farAnimal.id = 2;
+    farAnimal.position.z = 7.0f;
+    overlap.animals = {farAnimal, nearAnimal};
+    Ray ray{{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    bool closest = PickAnimal(overlap, ray, false) == nearAnimal.id && PickAnimal(overlap, ray) == -1;
+    overlap.animals[1].yOffset = 1.5f; // 앞 동물이 뛰어 레이에서 벗어나면 뒤 동물이 드러난다.
+    Check(closest && PickAnimal(overlap, ray) == farAnimal.id && PickAnimal(overlap, ray, false) == farAnimal.id,
+          "피킹: 동물의 높이를 적용하고 클릭과 같은 앞 동물에만 사거리 강조 적용");
 }
 
 // 한 판을 고정 dt로 끝까지 돌린 결과: 성공 여부, 남은 체력, 피해 원인 순서.
