@@ -1004,6 +1004,12 @@ static void DrawBurntTree(const WallTree &wallTree)
     }
 }
 
+void DrawBurntTree(const glm::vec3 &base, float height, bool burning, int seed)
+{
+    WallTree wallTree{base, height, burning, seed};
+    DrawBurntTree(wallTree);
+}
+
 // ── 절벽의 빈 자리 ──
 static constexpr int MAX_WALL_GAPS = 16;
 static WallGap wallGaps[MAX_WALL_GAPS];
@@ -1244,6 +1250,30 @@ static void DrawCollapsedBlock(const glm::mat4 &world, const WallBlock &block, W
                            glm::rotate(glm::mat4(1.0f), glm::radians(tiltDeg), AXIS_Z);
         RockCube(rubble, {0.0f, 0.0f, 0.0f}, {rockW, rockH, rockZLen},
                  color * (0.86f + 0.20f * Hash(seed + i * 37 + 3040)));
+    }
+
+    // 갈림길 전후 10m(maxHeight > 0)의 카메라 쪽(+X) 낮은 뒷벽 윗면이 한 장의 평판처럼 보이지 않게 작은 돌덩이 두 개를 얹는다.
+    if (block.maxHeight > 0.0f && block.side > 0.0f)
+    {
+        const float capOffsets[2]{-1.25f, 1.35f};
+        for (int i = 0; i < 2; ++i)
+        {
+            float baseX = block.inner + (i == 0 ? 1.45f : 2.35f);
+            float baseY = i == 0 ? block.height : block.height + block.upper;
+            float stoneW = 0.85f + Hash(seed + i * 17 + 3200) * 0.45f;
+            float stoneZ = 1.05f + Hash(seed + i * 23 + 3210) * 0.55f;
+            float stoneH = style == WallStyle::Forest ? 0.18f + Hash(seed + i * 29 + 3220) * 0.12f
+                                                      : 0.28f + Hash(seed + i * 29 + 3220) * 0.20f;
+            float maxTop = std::min(CameraSideMaxY(baseX - stoneW * 0.55f, 0.30f), block.maxHeight - 0.1f);
+            float clampedH = std::min(stoneH, maxTop - baseY);
+            if (clampedH < 0.10f) { continue; }
+            float yawDeg = (Hash(seed + i * 31 + 3230) - 0.5f) * 32.0f;
+            // 오른쪽부터 적용: Y축 회전(R) → 뒷벽 윗면 자리(T).
+            glm::mat4 cap = glm::translate(world, glm::vec3(block.side * baseX, baseY + clampedH * 0.5f, centerZ + capOffsets[i])) *
+                            glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), AXIS_Y);
+            RockCube(cap, {0.0f, 0.0f, 0.0f}, {stoneW, clampedH, stoneZ},
+                     i == 0 ? WallCapColor(color) * 0.92f : WallShadeColor(color) * 1.15f);
+        }
     }
 }
 

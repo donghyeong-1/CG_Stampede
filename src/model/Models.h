@@ -72,6 +72,8 @@ struct WallReliefZone
 // zStart~zEnd가 스테이지 전체 범위(덩어리 모양의 기준)이고, 그중 visibleStart~visibleEnd에 걸친 덩어리만 그린다.
 void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style, float visibleStart,
                      float visibleEnd);
+// 그을린 나무 한 그루(밑동 위치·높이·불붙음 여부·가지 무늬 번호). 절벽과 숲 갈림길 정면 절벽이 같은 모델을 쓴다.
+void DrawBurntTree(const glm::vec3 &base, float height, bool burning, int seed);
 
 // 구역별 절벽 주제를 정한다(SetWallFireZones와 같은 방식). count == 0이면 스테이지 길이를 4등분한 기본 주제를 쓴다.
 void SetWallThemes(const WallTheme *themes, int count);

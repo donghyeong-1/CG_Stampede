@@ -1,6 +1,7 @@
 #include "model/Props.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
+#include "model/Junction.h"
 #include "render/Renderer.h"
 #include <cstdio>
 
@@ -633,6 +634,40 @@ static bool NearFork(const GameState &state, float z, float margin)
     return false;
 }
 
+// 구간 [zMin, zMax]가 갈림길 경계(구간 끝, 마지막 출구 제외) 앞뒤 margin 안에 걸치는가.
+static bool NearForkRange(const GameState &state, float zMin, float zMax, float margin)
+{
+    for (int i = 0; i + 1 < state.legCount; ++i)
+    {
+        float forkZ = state.legs[i].zEnd;
+        if (zMax > forkZ - margin && zMin < forkZ + margin) { return true; }
+    }
+    return false;
+}
+
+// 갈림길 leg(1 이상) 앞 표지판 두 장이 서는 z(Junction.cpp DrawForkSigns와 같은 식).
+static float ForkSignZ(const GameState &state, int leg)
+{
+    float zJ = state.legs[leg].zStart;
+    float z = std::max(zJ - FORK_SIGN_DISTANCE, state.legs[leg - 1].zStart + 14.0f);
+    return std::min(z, zJ - JUNCTION_CORNER - 1.0f);
+}
+
+// 구간 [zMin, zMax]가 갈림길 표지판 자리 앞뒤 margin 안에 걸치는가. 걸치면 그 표지판의 z를 hitSignZ에 돌려준다.
+static bool NearForkSignRange(const GameState &state, float zMin, float zMax, float margin, float *hitSignZ = nullptr)
+{
+    for (int leg = 1; leg < state.legCount; ++leg)
+    {
+        float signZ = ForkSignZ(state, leg);
+        if (zMax > signZ - margin && zMin < signZ + margin)
+        {
+            if (hitSignZ) { *hitSignZ = signZ; }
+            return true;
+        }
+    }
+    return false;
+}
+
 // z가 장애물 자리 ± PROP_OBSTACLE_CLEARANCE 안에 걸치는가(길가 구조물을 두지 않는 구간).
 static bool NearObstacle(const GameState &state, float zMin, float zMax)
 {
@@ -690,25 +725,76 @@ static float CheckpointZ(const GameState &state, int k)
     return passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
 }
 
+static constexpr float FORK_SIGN_AVOID_MARGIN = 6.0f; // 갈림길 표지판 앞뒤 이 거리 안에는 체크포인트 표지판을 두지 않는다.
+
+// 체크포인트 k의 표지판(signZ)과 깃대(poleZ) 자리를 정한다. 갈림길 앞뒤 JUNCTION_CORNER나 갈림길 표지판 앞뒤 6m에 걸치면
+// 달려온 쪽(-Z)으로 옮겨 보고, 직전 장애물과 겹쳐 옮길 자리가 없으면 false를 돌려줘 세우지 않는다.
+static bool ResolveCheckpointSignZ(const GameState &state, int k, float &outSignZ, float &outPoleZ)
+{
+    auto clampOnBlock = [](float candidateZ) {
+        WallShape shape = ShapeAt(candidateZ, 0);
+        // 판은 비스듬히(-50°) 서서 z로 ±1.2m에 걸치지만, 가운데에서 0.7m 넘게 떨어진 곳은 판이 턱의 앞이나 뒤로 비껴가
+        // 나무와 부딪히지 않는다. 판 가운데는 덩어리 안쪽에 두어 옆 덩어리(높이가 다른 턱)에 덜 묻히게 한다.
+        if (std::abs(shape.treeZ - candidateZ) < 0.8f) { candidateZ = shape.treeZ + 0.9f; }
+        return std::clamp(candidateZ, shape.z + 0.9f, shape.z + WALL_BLOCK_LENGTH - 0.9f);
+    };
+    auto overlapsForbidden = [&state](float signZ, float poleZ, float *hitForkSign) {
+        // 판 반폭(회전 포함 약 1.3m)과 깃대+깃발(+Z로 약 1.6m)을 모두 포함한다.
+        float zMin = signZ - 1.35f, zMax = poleZ + 1.65f;
+        if (NearForkRange(state, zMin, zMax, JUNCTION_CORNER)) { return true; }
+        return NearForkSignRange(state, zMin, zMax, FORK_SIGN_AVOID_MARGIN, hitForkSign);
+    };
+
+    float z = CheckpointZ(state, k);
+    float signZ = clampOnBlock(z + 2.3f);
+    float poleZ = signZ + 1.9f;
+    float hitForkSign = 0.0f;
+    if (!overlapsForbidden(signZ, poleZ, &hitForkSign))
+    {
+        outSignZ = signZ;
+        outPoleZ = poleZ;
+        return true;
+    }
+
+    // 달려온 쪽(-Z)으로 옮길 수 있는 가장 앞 한계: 직전 장애물 뒤(또는 출발점 뒤) 여유를 넘지 않아야 한다.
+    float minSignZ = CurrentStage(state).startZ + 1.5f;
+    if (k > 0)
+    {
+        const Obstacle &passed = state.obstacles[static_cast<size_t>(k - 1)];
+        minSignZ = passed.position.z + passed.halfSize.z + PROP_OBSTACLE_CLEARANCE + 1.5f;
+    }
+    float targetSignZ = hitForkSign > 0.0f ? (hitForkSign - FORK_SIGN_AVOID_MARGIN - 1.65f - 1.9f) : (signZ - 8.0f);
+    for (int leg = 1; leg < state.legCount; ++leg)
+    {
+        float forkZ = state.legs[leg].zStart;
+        if (signZ + 3.55f > forkZ - JUNCTION_CORNER && signZ - 1.35f < forkZ + JUNCTION_CORNER)
+        {
+            targetSignZ = std::min(targetSignZ, forkZ - JUNCTION_CORNER - 1.65f - 1.9f);
+        }
+    }
+    if (targetSignZ < minSignZ) { return false; }
+
+    float movedSignZ = clampOnBlock(targetSignZ);
+    float movedPoleZ = movedSignZ + 1.9f;
+    if (movedSignZ < minSignZ || overlapsForbidden(movedSignZ, movedPoleZ, nullptr)) { return false; }
+    outSignZ = movedSignZ;
+    outPoleZ = movedPoleZ;
+    return true;
+}
+
 static void PlaceCheckpointSigns(const GameState &state)
 {
     int count = std::min(static_cast<int>(state.obstacles.size()) + 1, MAX_SIGNS);
     for (int k = 0; k < count; ++k)
     {
-        float z = CheckpointZ(state, k);
-        Prop &prop = AddProp(PropKind::CheckpointSign, {SIGN_POLE_X, 0.0f, z + 0.6f}, k * 13 + 1); // z는 아래에서 다시 정한다.
+        flagRaise[k] = k == 0 ? 1.0f : 0.0f; // 시작 지점의 깃발은 처음부터 올라가 있다.
+        float signZ = 0.0f, poleZ = 0.0f;
+        if (!ResolveCheckpointSignZ(state, k, signZ, poleZ)) { continue; }
+        Prop &prop = AddProp(PropKind::CheckpointSign, {SIGN_POLE_X, 0.0f, poleZ}, k * 13 + 1);
         prop.index = k;
         prop.size = glm::vec3(1.0f, 1.0f, 4.0f);
-        // 표지판 판은 깃대 1.7m 앞, 건너편 절벽 턱 위.
-        float signZ = z + 2.3f;
         WallShape shape = ShapeAt(signZ, 0);
-        // 판은 비스듬히(-50°) 서서 z로 ±1.2m에 걸치지만, 가운데에서 0.7m 넘게 떨어진 곳은 판이 턱의 앞이나 뒤로 비껴가
-        // 나무와 부딪히지 않는다. 판 가운데는 덩어리 안쪽에 두어 옆 덩어리(높이가 다른 턱)에 덜 묻히게 한다.
-        if (std::abs(shape.treeZ - signZ) < 0.8f) { signZ = shape.treeZ + 0.9f; }
-        signZ = std::clamp(signZ, shape.z + 0.9f, shape.z + WALL_BLOCK_LENGTH - 0.9f);
         prop.anchor = glm::vec3(-(shape.inner + 0.55f), shape.height, signZ);
-        // 깃대는 표지판 너머(+Z)에 세운다. 카메라는 뒤(-Z)·+X 쪽에 있으므로 표지판 앞에 서면 그림을 가린다.
-        prop.position.z = signZ + 1.9f;
         if (k < static_cast<int>(state.obstacles.size()))
         {
             ObstacleType next = state.obstacles[static_cast<size_t>(k)].type;
@@ -719,7 +805,6 @@ static void PlaceCheckpointSigns(const GameState &state)
         {
             prop.picture = static_cast<int>(UiImage::Flag); // 마지막 구간: 출구.
         }
-        flagRaise[k] = k == 0 ? 1.0f : 0.0f; // 시작 지점의 깃발은 처음부터 올라가 있다.
     }
 }
 
@@ -905,7 +990,7 @@ static void FindLandmarkSpots(const GameState &state)
         }
         float inner = ShapeAt(z, 0).inner, ledgeY = ShapeAt(z, 0).height;
         glm::vec3 boxMin(-(inner + 2.6f), ledgeY, z - 3.8f), boxMax(-(inner - 0.8f), ledgeY + 6.0f, z + 3.8f); // 랜드마크 둘레.
-        if (neighbor || NearFork(state, z, FORK_SAFE_LENGTH + 4.0f) || HidesSunFromTitle(state, boxMin, boxMax)) { continue; }
+        if (neighbor || NearFork(state, z, JUNCTION_CORNER + 4.8f) || HidesSunFromTitle(state, boxMin, boxMax)) { continue; }
         chosen[landmarkCount] = segment;
         landmarkZ[landmarkCount++] = z;
     }
@@ -941,13 +1026,14 @@ static void PlaceWallProps(const GameState &state)
             float side = sideIndex == 0 ? -1.0f : 1.0f;
             int seed = index * 40 + sideIndex * 17 + 1000;
 
-            // S6 가장자리: 절벽과 바닥이 만나는 직선을 돌·흙더미로 가린다. 장애물 근처와 굴·폭포·움푹 입구는 비운다.
+            // S6 가장자리: 절벽과 바닥이 만나는 직선을 돌·흙더미로 가린다. 장애물·갈림길(JUNCTION_CORNER) 근처와 굴·폭포·움푹 입구는 비운다.
             int stoneCount = openFace ? 0 : (theme == PropTheme::Training ? 1 : 2);
             for (int i = 0; i < stoneCount; ++i)
             {
                 float z = shape.z + 1.25f + 2.5f * static_cast<float>(i) + (PropHash(seed + i) - 0.5f) * 1.2f;
                 float scale = 0.35f + 0.35f * PropHash(seed + i + 5);
-                if (NearObstacle(state, z - 1.5f, z + 1.5f)) { continue; }
+                float halfSpan = KindRadius(PropKind::EdgeStone) * scale + 0.15f;
+                if (NearObstacle(state, z - 1.5f, z + 1.5f) || NearForkRange(state, z - halfSpan, z + halfSpan, JUNCTION_CORNER)) { continue; }
                 glm::vec3 color = theme == PropTheme::Forest ? glm::vec3(0.24f, 0.2f, 0.17f) : rockColor * (0.8f + 0.2f * PropHash(seed + i + 9));
                 AddFootProp(PropKind::EdgeStone, side, shape, z, seed + i, scale, color);
             }
@@ -969,7 +1055,7 @@ static void PlaceWallProps(const GameState &state)
                     else if (roll < 0.6f) { foot = PropKind::RockPile; }
                     break;
                 case PropTheme::Forest:
-                    if (danger && !NearFork(state, footZ, FORK_SAFE_LENGTH) && roll < 0.30f) { foot = PropKind::BurningBush; }
+                    if (danger && !NearFork(state, footZ, JUNCTION_CORNER) && roll < 0.30f) { foot = PropKind::BurningBush; }
                     else if (roll < 0.3f) { foot = PropKind::Stump; }
                     else if (roll < 0.5f) { foot = PropKind::CharcoalPile; }
                     else if (roll < 0.65f) { foot = PropKind::BrokenFence; }
@@ -985,27 +1071,30 @@ static void PlaceWallProps(const GameState &state)
                     break;
                 }
             }
-            if (foot != PropKind::Count && !NearObstacle(state, footZ - 1.8f, footZ + 1.8f))
+            float footScale = foot == PropKind::Fence || foot == PropKind::BrokenFence ? 1.0f : 0.85f + 0.35f * PropHash(seed + 22);
+            float footHalfZ = foot == PropKind::Fence ? 1.85f : (foot == PropKind::BrokenFence ? 1.35f : KindRadius(foot) * footScale + 0.15f);
+            if (foot != PropKind::Count && !NearObstacle(state, footZ - 1.8f, footZ + 1.8f) &&
+                !NearForkRange(state, footZ - footHalfZ, footZ + footHalfZ, JUNCTION_CORNER))
             {
                 // 체크포인트 깃대(건너편 길가) 바로 옆은 비운다.
                 bool nearSign = false;
                 for (int k = 0; k <= static_cast<int>(state.obstacles.size()) && sideIndex == 0; ++k)
                 {
-                    if (std::abs(CheckpointZ(state, k) + 4.2f - footZ) < 2.6f) { nearSign = true; } // 깃대 z는 대략 복귀 지점 + 4.2.
+                    float sZ = 0.0f, pZ = 0.0f;
+                    if (ResolveCheckpointSignZ(state, k, sZ, pZ) && std::abs(pZ - footZ) < 2.6f) { nearSign = true; }
                 }
-                float scale = foot == PropKind::Fence || foot == PropKind::BrokenFence ? 1.0f : 0.85f + 0.35f * PropHash(seed + 22);
-                if (!nearSign) { AddFootProp(foot, side, shape, footZ, seed + 23, scale, rockColor * (0.85f + 0.15f * PropHash(seed + 24))); }
+                if (!nearSign) { AddFootProp(foot, side, shape, footZ, seed + 23, footScale, rockColor * (0.85f + 0.15f * PropHash(seed + 24))); }
                 if (meadow || (theme == PropTheme::River && foot == PropKind::Reeds)) // 물가·초원은 한 포기 더.
                 {
                     float z2 = footZ + 1.4f;
-                    if (!NearObstacle(state, z2 - 1.0f, z2 + 1.0f))
+                    if (!NearObstacle(state, z2 - 1.0f, z2 + 1.0f) && !NearForkRange(state, z2 - 0.85f, z2 + 0.85f, JUNCTION_CORNER))
                     {
                         AddFootProp(meadow ? PropKind::GrassTuft : PropKind::Cattails, side, shape, z2, seed + 25, 0.9f, rockColor);
                     }
                 }
             }
 
-            // 턱 위 자리 하나(협곡 나무와 겹치지 않게).
+            // 턱 위 자리 하나(협곡 나무와 겹치지 않게, 갈림길 JUNCTION_CORNER 안은 비운다).
             float ledgeZ = shape.z + 1.0f + 3.0f * PropHash(seed + 30);
             if (std::abs(shape.treeZ - ledgeZ) < 1.0f) { ledgeZ = shape.treeZ + (ledgeZ < shape.treeZ ? -1.1f : 1.1f); }
             ledgeZ = std::clamp(ledgeZ, shape.z + 0.7f, shape.z + WALL_BLOCK_LENGTH - 0.7f);
@@ -1031,19 +1120,27 @@ static void PlaceWallProps(const GameState &state)
             {
                 ledge = PropKind::Count; // 랜드마크·기둥·굴·폭포·무너짐 위는 비운다.
             }
-            if (ledge != PropKind::Count) { AddLedgeProp(ledge, side, shape, ledgeZ, seed + 33, 0.9f + 0.3f * PropHash(seed + 34)); }
-
-            // 건너편 큰 구조물: 협곡은 위층 꼭대기의 바위 선반, 숲은 둔덕 위 수레 잔해(랜드마크·특수 덩어리는 빼고).
-            bool landmarkBlock = sideIndex == 0 && (NearLandmark(shape.z + 2.5f) || featureWall || blockKind == WallBlockKind::Collapsed);
-            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Canyon && index % 4 == 1)
+            float ledgeScale = 0.9f + 0.3f * PropHash(seed + 34);
+            float ledgeHalfZ = KindRadius(ledge) * ledgeScale + 0.15f;
+            if (ledge != PropKind::Count && !NearForkRange(state, ledgeZ - ledgeHalfZ, ledgeZ + ledgeHalfZ, JUNCTION_CORNER))
             {
-                Prop &shelf = AddProp(PropKind::RockShelf, {-(shape.inner + 0.1f), shape.height + shape.upper - 0.35f, shape.z + 2.5f}, seed + 40);
+                AddLedgeProp(ledge, side, shape, ledgeZ, seed + 33, ledgeScale);
+            }
+
+            // 건너편 큰 구조물: 협곡은 위층 꼭대기의 바위 선반, 숲은 둔덕 위 수레 잔해(랜드마크·특수 덩어리·갈림길은 빼고).
+            float bigZ = shape.z + 2.5f;
+            bool landmarkBlock = sideIndex == 0 && (NearLandmark(bigZ) || featureWall || blockKind == WallBlockKind::Collapsed);
+            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Canyon && index % 4 == 1 &&
+                !NearForkRange(state, bigZ - 1.55f, bigZ + 1.55f, JUNCTION_CORNER))
+            {
+                Prop &shelf = AddProp(PropKind::RockShelf, {-(shape.inner + 0.1f), shape.height + shape.upper - 0.35f, bigZ}, seed + 40);
                 shelf.color = rockColor;
                 shelf.size = glm::vec3(1.0f, 1.0f, 3.0f);
             }
-            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Forest && PropHash(seed + 41) < 0.16f)
+            if (sideIndex == 0 && !landmarkBlock && theme == PropTheme::Forest && PropHash(seed + 41) < 0.16f &&
+                !NearForkRange(state, bigZ - 1.7f, bigZ + 1.7f, JUNCTION_CORNER))
             {
-                Prop &cart = AddProp(PropKind::CartWreck, {-(shape.inner + 2.8f), shape.height + shape.upper, shape.z + 2.5f}, seed + 42);
+                Prop &cart = AddProp(PropKind::CartWreck, {-(shape.inner + 2.8f), shape.height + shape.upper, bigZ}, seed + 42);
                 cart.yaw = PropHash(seed + 43) * 360.0f;
                 cart.size = glm::vec3(1.0f, 1.0f, 3.0f);
             }
@@ -1081,6 +1178,7 @@ static void PlaceLandmarks(const GameState &state)
             {
                 float side = sideIndex == 0 ? -1.0f : 1.0f;
                 float z = obstacle.position.z + (sideIndex == 0 ? -0.6f : 0.8f);
+                if (NearForkRange(state, z - 1.35f, z + 1.35f, JUNCTION_CORNER)) { continue; }
                 WallShape shape = ShapeAt(z, sideIndex);
                 Prop &bridge = AddProp(PropKind::BridgeWreck, {side * (shape.inner + 0.25f), 0.0f, z}, static_cast<int>(z * 10.0f));
                 bridge.side = side;
@@ -1215,8 +1313,11 @@ static void SetupWallThemes(const GameState &state)
         int signCount = std::min(static_cast<int>(state.obstacles.size()) + 1, MAX_SIGNS);
         for (int k = 0; k < signCount; ++k)
         {
-            float signZ = CheckpointZ(state, k) + 2.3f;
-            addRelief(signZ - 1.5f, signZ + 2.3f, k == 0 ? WallBlockKind::Basic : WallBlockKind::Collapsed, true);
+            float signZ = 0.0f, poleZ = 0.0f;
+            if (ResolveCheckpointSignZ(state, k, signZ, poleZ))
+            {
+                addRelief(signZ - 1.5f, poleZ + 0.6f, k == 0 ? WallBlockKind::Basic : WallBlockKind::Collapsed, true);
+            }
         }
     }
     // 2) 본 스테이지는 장애물 직후(복귀 지점 주변 5m)를 무너짐, 직전(5m)을 좁은 목으로 둔다.
@@ -1302,14 +1403,14 @@ void AppendPropFireSpots(const GameState &state, std::vector<FireSpot> &spots)
             FireSpot spot;
             spot.position = prop.position + glm::vec3(0.2f, 2.6f, -2.2f); // 고목 줄기 틈의 큰 불.
             spot.scale = 1.6f;
-            spots.push_back(spot);
+            if (!NearFork(state, spot.position.z, JUNCTION_CORNER)) { spots.push_back(spot); }
             continue;
         }
         if (prop.kind != PropKind::BurningBush) { continue; }
         FireSpot spot;
         spot.position = prop.position + glm::vec3(0.0f, 0.35f * prop.scale, 0.0f);
         spot.scale = 0.55f * prop.scale;
-        spots.push_back(spot);
+        if (!NearFork(state, spot.position.z, JUNCTION_CORNER)) { spots.push_back(spot); }
     }
 }
 
@@ -1442,7 +1543,7 @@ int RunPropTest()
         float calmLength = lengths[0], dangerLength = lengths[1], otherLength = std::max(lengths[2], 1.0f);
 
         int kindCount[PROP_KIND_COUNT]{};
-        int laneViolations = 0, cameraViolations = 0, obstacleViolations = 0, exempt = 0;
+        int laneViolations = 0, cameraViolations = 0, obstacleViolations = 0, forkPropViolations = 0, exempt = 0;
         size_t boxCount = 0;
         recordBoxes = true;
         for (int i = 0; i < propCount; ++i)
@@ -1457,6 +1558,7 @@ int RunPropTest()
             }
             boxCount += recordedBoxes.size() / 15;
             bool laneExempt = prop.kind == PropKind::ExitFlags; // 출구: 판이 끝나는 자리라 카메라가 그 아래를 지나지 않는다.
+            bool forkExempt = prop.kind == PropKind::Plateau || prop.kind == PropKind::Backdrop || prop.kind == PropKind::ExitFlags;
             for (const PropBox &box : recordedBoxes)
             {
                 bool lowEnough = box.min.y < PROP_OVERHEAD_MIN_HEIGHT;
@@ -1487,6 +1589,30 @@ int RunPropTest()
                         std::printf("    장애물 주변: %s z %.1f (z %.2f~%.2f)\n", PROP_KIND_NAMES[static_cast<int>(prop.kind)],
                                     prop.position.z, box.min.z, box.max.z);
                     }
+                }
+                if (!forkExempt && NearForkRange(state, box.min.z, box.max.z, JUNCTION_CORNER))
+                {
+                    if (forkPropViolations++ < 3)
+                    {
+                        std::printf("    갈림길 구조물: %s z %.1f (z %.2f~%.2f)\n", PROP_KIND_NAMES[static_cast<int>(prop.kind)],
+                                    prop.position.z, box.min.z, box.max.z);
+                    }
+                }
+                if (prop.kind == PropKind::CheckpointSign && NearForkSignRange(state, box.min.z, box.max.z, FORK_SIGN_AVOID_MARGIN))
+                {
+                    if (forkPropViolations++ < 3)
+                    {
+                        std::printf("    갈림길 표지판 겹침: %s z %.1f (z %.2f~%.2f)\n", PROP_KIND_NAMES[static_cast<int>(prop.kind)],
+                                    prop.position.z, box.min.z, box.max.z);
+                    }
+                }
+            }
+            if ((prop.kind == PropKind::BurningBush || prop.kind == PropKind::BurningGiant) &&
+                NearFork(state, prop.position.z, JUNCTION_CORNER))
+            {
+                if (forkPropViolations++ < 3)
+                {
+                    std::printf("    갈림길 구조물 불: %s z %.1f\n", PROP_KIND_NAMES[static_cast<int>(prop.kind)], prop.position.z);
                 }
             }
         }
@@ -1558,8 +1684,8 @@ int RunPropTest()
         recordBoxes = false;
         recordedBoxes.clear();
 
-        int violations = laneViolations + cameraViolations + obstacleViolations + propOverflow + sightBlocks + cameraClips +
-                         rockBlocks + forkHeightViolations;
+        int violations = laneViolations + cameraViolations + obstacleViolations + forkPropViolations + propOverflow + sightBlocks +
+                         cameraClips + rockBlocks + forkHeightViolations;
         totalViolations += violations;
         std::printf("스테이지 %d %s: 구조물 %d개, 상자 %zu개, 한 화면 최대 %zu개(z %.0f), 벽 상자 %zu개(나무 %zu개), 벽 불 %zu → %zu곳(구조물 불 포함)\n",
                     stageIndex, STAGES[stageIndex].name, propCount, boxCount, worstBoxes, worstZ, wallRocks.size(), wallTrees.size(),
@@ -1579,10 +1705,10 @@ int RunPropTest()
         {
             if (kindCount[k] > 0) { std::printf("%s %d  ", PROP_KIND_NAMES[k], kindCount[k]); }
         }
-        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 갈림길 높이 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d(절벽 나무 포함)"
+        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 갈림길 구조물 %d, 갈림길 높이 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d(절벽 나무 포함)"
                     " (출구 예외 상자 %d, 참고: 절벽 덩어리가 시선을 가린 횟수 %d)\n",
-                    laneViolations, cameraViolations, obstacleViolations, forkHeightViolations, propOverflow, cameraClips, sightBlocks,
-                    exempt, rockBlocks);
+                    laneViolations, cameraViolations, obstacleViolations, forkPropViolations, forkHeightViolations, propOverflow, cameraClips,
+                    sightBlocks, exempt, rockBlocks);
     }
     std::printf(totalViolations == 0 ? "PROPTEST OK (0 violations)\n" : "PROPTEST FAILED (%d violations)\n", totalViolations);
     return totalViolations;
