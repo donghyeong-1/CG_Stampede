@@ -87,6 +87,7 @@ struct WatchState
     bool valid = false; // 스테이지를 새로 만들면 false(첫 갱신은 비교하지 않는다).
     int lap = 0, leg = 0;
     float distance = 0.0f;
+    int score = 0;
 };
 static WatchState watched;
 
@@ -102,6 +103,7 @@ static WatchState Watch()
     now.lap = gameState.lap;
     now.leg = gameState.legIndex;
     now.distance = RecordDistance(gameState);
+    now.score = gameState.score;
     now.valid = true;
     return now;
 }
@@ -220,8 +222,8 @@ static void FinishResult()
     gameState.newRecord = false;
     if (gameState.playMode == PlayMode::Record)
     {
-        ApplyRecordToSave(gameState);
-        if (gameState.newRecord && saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+        bool changed = ApplyRecordToSave(gameState); // 새 기록은 점수로, 가장 먼 거리는 따로.
+        if (changed && saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
         return;
     }
     if (!gameState.resultSuccess) { return; }
@@ -320,8 +322,8 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     if (screen == "record-intro") { return; }
     StartPlaying();
     int index = static_cast<int>(gameState.character);
-    float &best = gameState.save.recordDistance[index];
-    best = 836.0f;
+    gameState.save.recordDistance[index] = 836.0f;
+    gameState.save.recordScore[index] = 950; // 순위는 점수로 매긴다.
     if (screen == "record-lap")
     {
         // 출구 바로 앞부터 실제 바퀴 전환 경로를 실행한다.
@@ -334,8 +336,13 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     }
     if (screen == "record-result" || screen == "record-result-best")
     {
+        // 예시: record-result는 745m·아기 3·묘기 35점 = 870점(최고 950점 아래), -best는 912m·아기 4·묘기 60점 = 1092점(새 기록).
+        bool best = screen == "record-result-best";
         gameState.lap = 2;
-        gameState.distance = screen == "record-result-best" ? 912.0f : 745.0f;
+        gameState.distance = best ? 912.0f : 745.0f;
+        gameState.rescueCount = best ? 4 : 3;
+        gameState.trickScore = best ? 60 : 35;
+        gameState.trickCount = best ? 4 : 2;
         gameState.player.hp = 0;
         gameState.player.hurtCause = HurtCause::Fork;
         SetMode(GameMode::Result);
@@ -465,6 +472,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     saveEnabled = !options.verification && !autoPlay && options.screen.empty() && !options.record && !options.character;
     autoStage = options.stage >= 0 ? options.stage : 0;
     SetAutoPlayPath(options.path.c_str()); // 봇이 갈림길에서 고를 방향(비어 있으면 탄 동물에 맞는 쪽).
+    SetAutoPlayTricks(options.tricks);
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     RefreshMousePosition(window);
@@ -552,6 +560,8 @@ void KeyCallback(GLFWwindow *window, int key, int, int action, int)
         }
         if (key == GLFW_KEY_R) { RestartStage(); }
         if (key == GLFW_KEY_SPACE) { UseAbility(gameState); }
+        if (key == GLFW_KEY_Q) { StartTrick(gameState, Trick::Tumble); } // 묘기: Q 덤블링, E 춤(플레이 중에만. 타이틀·결과의 Q는 종료).
+        if (key == GLFW_KEY_E) { StartTrick(gameState, Trick::Dance); }
         if (key == GLFW_KEY_K) { ApplyHurt(gameState, HurtCause::MissedJump); } // 디버그: 피해·복귀·실패 전환 확인.
         break;
     case GameMode::Result:
@@ -671,8 +681,8 @@ static void UpdatePlaying(float dt)
     Sfx sound = Sfx::Count; // 한 프레임에 여러 일이 겹치면 뒤에 검사한 것(더 중요한 것)이 이긴다.
     bool record = gameState.playMode == PlayMode::Record;
     int character = static_cast<int>(gameState.character);
-    float bestDistance = gameState.save.recordDistance[character];
-    bool ranked = record && bestDistance > 0.0f && before.distance <= bestDistance && now.distance > bestDistance;
+    int bestScore = gameState.save.recordScore[character]; // 기록 모드의 순위는 점수로 매긴다.
+    bool ranked = record && bestScore > 0 && before.score <= bestScore && now.score > bestScore;
     if (now.leg > before.leg) { sound = Sfx::Land; }
 
     if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
@@ -739,7 +749,7 @@ static void UpdatePlaying(float dt)
     {
         FinishResult();
         if (autoPlay) { std::cout << "result " << (gameState.resultSuccess ? "success" : "fail") << " " << gameState.time << "s hp " << gameState.player.hp << std::endl; }
-        if (record) { sound = gameState.newRecord && bestDistance == 0.0f ? Sfx::Clear : Sfx::Land; }
+        if (record) { sound = gameState.newRecord && bestScore == 0 ? Sfx::Clear : Sfx::Land; }
         else { sound = gameState.resultSuccess ? (gameState.newRabbitUnlock ? Sfx::Start : Sfx::Clear) : Sfx::Fail; }
         if (traceRun)
         {

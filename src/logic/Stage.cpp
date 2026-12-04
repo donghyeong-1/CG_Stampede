@@ -457,6 +457,8 @@ static void SpawnHerdAt(GameState &state, int checkpoint, AnimalType mountType, 
     player.abilityCooldownLeft = 0.0f;
     player.respawnTimer = 0.0f;
     player.hurtCause = HurtCause::None;
+    player.trick = Trick::None;
+    player.trickLeft = 0.0f;
     player.checkpoint = checkpoint;
     player.position = RiderPosition(state.animals[0]);
     ClearInputBuffer(state);
@@ -635,7 +637,7 @@ bool IsNewRecord(const GameState &state)
 {
     if (state.playMode == PlayMode::Record)
     {
-        return state.newRecord || state.distance > state.save.recordDistance[static_cast<int>(state.character)];
+        return state.newRecord || ComputeScore(state) > state.save.recordScore[static_cast<int>(state.character)];
     }
     return state.newRecord;
 }
@@ -645,14 +647,21 @@ bool RecordModeUnlocked(const SaveData &save)
     return save.unlockedStages >= 2 || save.bestTime[0] > 0.0f;
 }
 
-void ApplyRecordToSave(GameState &state)
+bool ApplyRecordToSave(GameState &state)
 {
-    if (state.playMode != PlayMode::Record || state.mode != GameMode::Result) { return; }
+    if (state.playMode != PlayMode::Record || state.mode != GameMode::Result) { return false; }
+    // 순위는 점수로 매긴다(새 기록 = 점수). 가장 먼 거리와 그때의 바퀴는 따로 더 좋을 때만 남긴다(2판 저장의 거리 기록을 지키기 위해).
     int index = static_cast<int>(state.character);
-    state.newRecord = state.distance > state.save.recordDistance[index];
-    if (!state.newRecord) { return; }
-    state.save.recordDistance[index] = state.distance;
-    state.save.recordLap[index] = RecordLap(state);
+    state.score = ComputeScore(state);
+    state.newRecord = state.score > state.save.recordScore[index];
+    if (state.newRecord) { state.save.recordScore[index] = state.score; }
+    bool farther = state.distance > state.save.recordDistance[index];
+    if (farther)
+    {
+        state.save.recordDistance[index] = state.distance;
+        state.save.recordLap[index] = RecordLap(state);
+    }
+    return state.newRecord || farther;
 }
 
 int CountBits(int mask)

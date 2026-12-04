@@ -62,6 +62,7 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //                          키보드 초점을 가져가지 않는다(작업 중인 주 모니터를 가리지 않게). 모니터가 하나뿐이면 그대로 띄운다.
 //   --path <경로>           자동 플레이가 갈림길 3번에서 고를 방향(예: LRL. L = 왼쪽, R = 오른쪽). easy면 늘 쉬운 길, hard면 늘 험한 길
 //                          (험한 길에서는 아기 쪽으로 붙어 구한다). 없으면 탄 동물에 맞는 쪽.
+//   --tricks               자동 플레이가 앞쪽이 안전할 때 묘기(덤블링·춤)를 한다(검증용. 없으면 묘기를 쓰지 않는다).
 //                          --testlegs는 같은 뜻의 옛 이름이다(규칙 쪽 구간이 들어오기 전의 화면 검증용 옵션이었다).
 //   --tracktest            창 없이 꺾이는 길을 검사한다: 구간 행렬, 꺾인 구간의 피킹(왼쪽·오른쪽), 꺾는 동안 카메라가 바위 속에
 //                          들어가거나 탄 동물이 가려지는지(실패 수가 종료 코드).
@@ -135,6 +136,7 @@ int main(int argc, char **argv)
             options.screen = argv[++i];
         }
         if ((arg == "--path" || arg == "--testlegs") && i + 1 < argc) { options.path = argv[++i]; }
+        if (arg == "--tricks") { options.tricks = true; }
         if (arg == "--tracktest") { return RunTrackTest(); }
         if (arg == "--window" && i + 2 < argc)
         {
