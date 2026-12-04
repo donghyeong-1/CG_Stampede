@@ -33,13 +33,6 @@ std::string RabbitRescueText(const SaveData &save)
     return std::to_string(SavedRescueTotal(save)) + " / " + std::to_string(PLAY_STAGE_COUNT * BABIES_PER_STAGE);
 }
 
-int BabyFaceImage(AnimalType type, bool smile)
-{
-    // 그림 순서: 종류마다 우는 얼굴, 웃는 얼굴(BabyGazelleCry, BabyGazelleSmile, BabyBisonCry, …).
-    int first = static_cast<int>(UiImage::BabyGazelleCry);
-    return first + std::clamp(static_cast<int>(type), 0, ANIMAL_TYPE_COUNT - 1) * 2 + (smile ? 1 : 0);
-}
-
 int CharacterImage(Character character, bool oops)
 {
     if (character == Character::Rabbit) { return static_cast<int>(oops ? UiImage::RabbitOops : UiImage::Rabbit); }

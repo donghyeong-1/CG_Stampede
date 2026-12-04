@@ -28,7 +28,7 @@ struct LogSpawn
 // 험한 길의 아기 동물 하나(구간 안의 z, 길가의 x).
 struct BabySpawn
 {
-    AnimalType type;
+    BabyKind kind;
     float x, z;
 };
 
@@ -52,7 +52,7 @@ struct TrackLegDef
     std::vector<LogSpawn> hardLogs;        // 험한 쪽에만 더 놓는 통나무.
     std::vector<OncomerSpawn> oncomers;    // 험한 쪽에만 나오는 마주 달려오는 동물.
     bool hasBaby = false;                  // 험한 쪽 길가에 아기가 있다.
-    BabySpawn baby{AnimalType::Gazelle, 0.0f, 0.0f};
+    BabySpawn baby{BabyKind::Gazelle, 0.0f, 0.0f};
 };
 
 // 스테이지 한 판의 배치와 분위기. 규칙(src/logic)은 길이·장애물·동물·통나무를, 화면은 색·텍스처를 읽는다.
@@ -158,7 +158,7 @@ int SavedRescueTotal(const SaveData &save);
 int RescuedMask(const GameState &state);
 // 본 스테이지 stageIndex의 갈림길 fork(0부터)를 지난 험한 길에 있는 아기의 종류를 type에 쓴다. 아기가 없으면 false.
 // 판을 만들기 전의 화면(스테이지 선택 카드)이 스테이지 정의에서 읽는다. 규칙은 쓰지 않는다.
-bool StageBabyType(int stageIndex, int fork, AnimalType &type);
+bool StageBabyKind(int stageIndex, int fork, BabyKind &kind);
 
 // 클리어 결과를 state.save에 반영한다: 다음 스테이지 열기, 최고 기록은 더 빠를 때만 갱신, 구한 아기는 비트를 켜기만 한다
 // (9마리가 모이면 토끼가 열린다). 훈련장 클리어면 tutorialDone. 실패한 판은 아무것도 남기지 않는다.

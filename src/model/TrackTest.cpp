@@ -305,7 +305,7 @@ static void TestTurnRate()
     Check(std::abs(yaw[0] - yaw[1]) < 1.0e-3f && turned > 0.93f, "카메라: 방향 보간이 프레임 속도와 무관하고 0.4초에 93% 넘게 돈다");
 }
 
-// 등에 탄 아기의 마름모 자리(V5): 네 동물 × 아기 네 종 × 세 자리에서, 아기 상자를 그리지 않고 기록해
+// 등에 탄 아기의 마름모 자리(V5): 네 동물 × 아기 아홉 종 × 세 자리에서, 아기 상자를 그리지 않고 기록해
 // ① 가장 낮은 점(발)이 등 윗면 높이에 닿고(뜨지 않고 파묻히지 않음) ② 발 근처(등 위 0.1m 안)의 모든 꼭짓점이 등 윗면
 // 사각형(|x| ≤ 반폭, z ≥ 뒤 끝) 안에 있는지 본다. 웃는 아기가 통통 뛰는 동작의 바닥(time = 0)에서 잰다.
 static void TestBackSeats()
@@ -318,7 +318,7 @@ static void TestBackSeats()
         const BackSeats seats = BackSeatsFor(types[m]);
         const float backY = AnimalBackHeight(types[m]);
         float worstFloat = 0.0f, worstOut = 0.0f;
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b < BABY_KIND_COUNT; ++b)
         {
             for (int slot = 0; slot < 3; ++slot)
             {
@@ -327,7 +327,7 @@ static void TestBackSeats()
                 glm::mat4 model = glm::translate(glm::mat4(1.0f), seat) * glm::scale(glm::mat4(1.0f), glm::vec3(seats.scale));
                 std::vector<glm::mat4> boxes;
                 SetBabyBoxRecorder(&boxes);
-                DrawBaby(model, types[b], true, 0.0f);
+                DrawBaby(model, static_cast<BabyKind>(b), true, 0.0f);
                 SetBabyBoxRecorder(nullptr);
                 float minY = 1.0e9f;
                 std::vector<glm::vec3> corners;
@@ -356,6 +356,24 @@ static void TestBackSeats()
                     std::max(worstOut, 0.0f), seats.scale);
     }
     Check(bad == 0, "등에 탄 아기: 네 동물 모두 마름모 세 자리의 발이 등 윗면에 닿고 등 밖으로 나가지 않는다");
+
+    // 아기 9종(V6)의 상자 수: 우는 모습·웃는 모습 모두 마리당 25개 이하(지금 4종과 같은 수준).
+    int most = 0;
+    bool within = true;
+    for (int b = 0; b < BABY_KIND_COUNT; ++b)
+    {
+        for (bool happy : {false, true})
+        {
+            std::vector<glm::mat4> boxes;
+            SetBabyBoxRecorder(&boxes);
+            DrawBaby(glm::mat4(1.0f), static_cast<BabyKind>(b), happy, 0.3f);
+            SetBabyBoxRecorder(nullptr);
+            most = std::max(most, static_cast<int>(boxes.size()));
+            within = within && !boxes.empty() && boxes.size() <= 25;
+        }
+    }
+    std::printf("    아기 9종 상자 수 최대 %d개\n", most);
+    Check(within, "아기 9종: 마리당 상자 25개 이하(우는 모습·웃는 모습)");
 }
 
 int RunTrackTest()

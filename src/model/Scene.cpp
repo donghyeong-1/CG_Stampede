@@ -478,7 +478,7 @@ static void DrawTitleDiorama(float time)
         glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.85f, deckY, 2.45f)) *
                              glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
                              glm::scale(glm::mat4(1.0f), glm::vec3(1.6f));
-        DrawBaby(gazelleM, AnimalType::Gazelle, false, time);
+        DrawBaby(gazelleM, BabyKind::Gazelle, false, time);
 
         // 원숭이: 얼굴이 카메라 쪽을 보게 하고 아기 쪽으로 살짝 돌려 달래듯 끄덕인다.
         float pat = std::sin(time * 4.5f) * 6.0f;
@@ -507,21 +507,21 @@ static void DrawTitleDiorama(float time)
         glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.8f, deckY, 2.5f)) *
                            glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
                            glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
-        DrawBaby(bisonM, AnimalType::Bison, true, time + 1.8f);
+        DrawBaby(bisonM, BabyKind::Bison, true, time + 1.8f);
 
         // 아기 하마: 들소 오른쪽 앞줄(원숭이 무리와 0.5m 넘게 떨어진다).
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
         glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 2.65f)) *
                            glm::rotate(glm::mat4(1.0f), glm::radians(175.0f), axisY) *
                            glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
-        DrawBaby(hippoM, AnimalType::Hippo, true, time + 1.1f);
+        DrawBaby(hippoM, BabyKind::Hippo, true, time + 1.1f);
 
         // 아기 코끼리: 토끼와 들소 사이 뒤쪽의 한 단 높은 자리에서 웃으며 통통 뛴다.
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 뒤 단 위 자리(T).
         glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(1.3f, deckY + 0.5f, 3.9f)) *
                               glm::rotate(glm::mat4(1.0f), glm::radians(185.0f), axisY) *
                               glm::scale(glm::mat4(1.0f), glm::vec3(1.4f));
-        DrawBaby(elephantM, AnimalType::Elephant, true, time + 0.4f);
+        DrawBaby(elephantM, BabyKind::Elephant, true, time + 0.4f);
     }
 }
 
@@ -685,20 +685,20 @@ void DrawWorld(const GameState &state, float time, bool decorations)
             if (showcaseViewIndex == 7)
             {
                 preview.babyCount = 2;
-                preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 10.2f}, false, -1.0f};
-                preview.babies[1] = {AnimalType::Elephant, 0, 0, {2.4f, 0.0f, 9.6f}, false, -1.0f};
+                preview.babies[0] = {BabyKind::Gazelle, 0, 0, {-2.4f, 0.0f, 10.2f}, false, -1.0f};
+                preview.babies[1] = {BabyKind::Elephant, 0, 0, {2.4f, 0.0f, 9.6f}, false, -1.0f};
             }
             else if (showcaseViewIndex == 8)
             {
                 preview.babyCount = 1;
-                preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
+                preview.babies[0] = {BabyKind::Gazelle, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
             }
             else
             {
                 preview.babyCount = 3;
-                preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
-                preview.babies[1] = {AnimalType::Bison, 0, 0, {-2.4f, 0.0f, 9.5f}, true, 2.0f};
-                preview.babies[2] = {AnimalType::Hippo, 0, 0, {-2.4f, 0.0f, 10.0f}, true, 3.0f};
+                preview.babies[0] = {BabyKind::Lion, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
+                preview.babies[1] = {BabyKind::Zebra, 0, 0, {-2.4f, 0.0f, 9.5f}, true, 2.0f};
+                preview.babies[2] = {BabyKind::Meerkat, 0, 0, {-2.4f, 0.0f, 10.0f}, true, 3.0f};
             }
             DrawBabies(preview, time);
         }
@@ -738,7 +738,7 @@ void DrawWorld(const GameState &state, float time, bool decorations)
                 animal.waiting = false;
                 preview.animals.push_back(animal);
             }
-            const AnimalType babyTypes[3]{AnimalType::Elephant, AnimalType::Hippo, AnimalType::Gazelle};
+            const BabyKind babyTypes[3]{BabyKind::Giraffe, BabyKind::Rhino, BabyKind::Meerkat};
             for (const Animal &animal : preview.animals)
             {
                 SetWorldBase(AnimalDrawBase(preview, animal)); // DrawBabies와 같은 구간 행렬.
@@ -755,16 +755,16 @@ void DrawWorld(const GameState &state, float time, bool decorations)
                 DrawBabies(preview, time);
             }
         }
-        // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
+        // 전시 장면(--showcase): 아기 9종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다(0.62m 간격).
         if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
         {
             SetWorldBase(glm::mat4(1.0f));
-            const float xs[ANIMAL_TYPE_COUNT]{1.5f, 0.5f, -0.5f, -1.5f};
-            for (int i = 0; i < ANIMAL_TYPE_COUNT; ++i)
+            for (int i = 0; i < BABY_KIND_COUNT; ++i)
             {
-                AnimalType type = static_cast<AnimalType>(i);
-                DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(xs[i], 0.0f, 5.0f)), type, false, time);
-                DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(xs[i], 0.0f, 1.5f)), type, true, time);
+                BabyKind kind = static_cast<BabyKind>(i);
+                float x = 2.48f - 0.62f * static_cast<float>(i);
+                DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 5.0f)), kind, false, time);
+                DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 1.5f)), kind, true, time);
             }
         }
     }
@@ -867,13 +867,13 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
         eye = glm::vec3(1.2f, 2.0f, 24.0f);
         target = glm::vec3(3.0f, 0.8f, 20.8f);
         break;
-    case 5: // 아기 동물 4종 우는 모습(앞줄 z=5.0, +Z를 향함) 정면 가까이.
-        eye = glm::vec3(0.0f, 1.05f, 7.8f);
-        target = glm::vec3(0.0f, 0.36f, 5.0f);
+    case 5: // 아기 동물 9종 우는 모습(앞줄 z=5.0, +Z를 향함) 정면.
+        eye = glm::vec3(0.0f, 1.3f, 9.4f);
+        target = glm::vec3(0.0f, 0.4f, 5.0f);
         break;
-    case 6: // 아기 동물 4종 웃는 모습(뒷줄 z=1.5, +Z를 향함) 정면 가까이.
-        eye = glm::vec3(0.0f, 1.15f, 4.3f);
-        target = glm::vec3(0.0f, 0.42f, 1.5f);
+    case 6: // 아기 동물 9종 웃는 모습(뒷줄 z=1.5, +Z를 향함) 정면.
+        eye = glm::vec3(0.0f, 1.4f, 5.9f);
+        target = glm::vec3(0.0f, 0.45f, 1.5f);
         break;
     case 7: // 길가에서 우는 아기(눈물방울 발광 표시 포함) 플레이어 접근 시점.
         eye = glm::vec3(0.8f, 3.2f, 4.5f);

@@ -563,7 +563,7 @@ static void DrawCliffBaby(const Prop &prop, float time)
         PropCube(base, {0.0f, -0.08f, 0.0f}, {1.15f, 0.16f, 1.15f}, prop.color * 1.12f);
     }
     const glm::mat4 model = PropModel(prop);
-    AnimalType type = static_cast<AnimalType>(std::clamp(prop.index, 0, ANIMAL_TYPE_COUNT - 1));
+    BabyKind type = static_cast<BabyKind>(std::clamp(prop.index, 0, BABY_KIND_COUNT - 1));
     float phase = time + static_cast<float>(prop.seed % 11) * 0.43f;
     if (recordBoxes)
     {
@@ -1443,7 +1443,7 @@ static void PlaceCliffBabies(const GameState &state)
             baby.side = -1.0f;
             baby.ledge = pedestal;
             baby.color = rockColor * 0.92f;
-            baby.index = (static_cast<int>(theme) + placed) % ANIMAL_TYPE_COUNT;
+            baby.index = (static_cast<int>(theme) + placed) % BABY_KIND_COUNT; // 아홉 종을 돌려 쓴다(난수를 쓰지 않는다).
             baby.size = glm::vec3(1.2f, 1.0f, 1.2f);
             placedZ[placed++] = z;
         }

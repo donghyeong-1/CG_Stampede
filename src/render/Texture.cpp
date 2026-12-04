@@ -37,6 +37,8 @@ static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
     "baby_elephant_cry.png", "baby_elephant_smile.png", "baby_hippo_cry.png", "baby_hippo_smile.png",
     "bubble.png",
     "aim_ring.png", "aim_ring_thin.png", "sign_danger.png", "sign_safe.png",
+    "baby_lion_cry.png", "baby_lion_smile.png", "baby_zebra_cry.png", "baby_zebra_smile.png", "baby_giraffe_cry.png",
+    "baby_giraffe_smile.png", "baby_rhino_cry.png", "baby_rhino_smile.png", "baby_meerkat_cry.png", "baby_meerkat_smile.png",
 };
 
 static const char *FLOOR_TEXTURE_FILES[FLOOR_TEXTURE_COUNT]{
