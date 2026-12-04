@@ -8,7 +8,7 @@
 
 constexpr float JUNCTION_HALF = CANYON_HALF_WIDTH + 0.7f; // 갈림길 가운데 네모의 반폭(= 바닥 반폭).
 constexpr float JUNCTION_CORNER = 13.5f; // 안쪽 모퉁이 바위가 덮는 거리(갈림길 가운데에서). 두 구간의 절벽이 겹쳐 지워지는 자리를 메운다.
-constexpr float JUNCTION_LOW_HEIGHT = 4.0f; // 카메라가 꺾으며 지나가는 모퉁이·정면 앞턱의 최대 높이(카메라 눈높이 약 9.3m 아래).
+constexpr float JUNCTION_LOW_HEIGHT = 4.0f; // 카메라가 꺾으며 지나가는 정면 앞턱의 최대 높이(카메라 눈높이 약 9.3m 아래). 모퉁이는 1.9~3.2m.
 constexpr float FORK_SIGN_DISTANCE = 20.0f; // 표지판을 세우는 자리: 갈림길 이만큼 앞.
 
 // 갈림길 leg(1 이상, legs[leg].zStart 지점)의 바위들: 정면 절벽, 쐐기 바위, 안쪽 모퉁이 두 곳.
@@ -19,9 +19,7 @@ void DrawForkSigns(const GameState &state, int leg);
 // 부모는 그 미리 보기 길의 행렬(BranchMatrix)이고 좌표는 그 구간의 규칙 좌표다.
 void DrawBranchBlock(const GameState &state, int leg);
 
-// [병합 때 연결할 곳] 갈림길 leg에서 왼쪽 길·오른쪽 길의 첫 장애물 종류. 없으면 false.
-// 지금은 규칙 쪽 조회 함수가 아직 없어 임시 값이다: 왼쪽 = 다음 구간의 첫 장애물, 오른쪽 = 그것을 맞바꾼 종류
-// (균열 ↔ 바위, 불길 ↔ 강). 규칙 쪽(Codex)의 조회 함수가 들어오면 이 함수 몸통만 그것으로 바꾼다.
+// 갈림길 leg에서 왼쪽 길·오른쪽 길의 첫 장애물 종류(규칙 쪽 NextForkObstacle). 다음 갈림길이 아니거나 없으면 false.
 bool ForkFirstObstacles(const GameState &state, int leg, ObstacleType &left, ObstacleType &right);
 
 // 갈림길마다 양쪽 절벽을 비울 자리(zJ ± JUNCTION_HALF). 스테이지를 만들 때 SetWallGaps에 넘긴다. 채운 개수를 돌려준다.

@@ -1,6 +1,7 @@
 #include "ui/WorldGuides.h"
 #include "logic/Camera.h"
 #include "logic/Simulation.h"
+#include "logic/Stage.h"
 #include "logic/Tutorial.h"
 #include "model/Scene.h"
 #include "model/Track.h"
@@ -231,7 +232,8 @@ void DrawMinimapWorld(const GameState &state, float time, const Light &light)
     BeginViewport(x, y, width, height); // 이 영역만 지우고 그린다.
     Light minimapLight = light;
     minimapLight.fogMax = 0.0f; // 위에서 내려다보는 미니맵은 바닥까지 30m라 안개를 끈다(숲의 짙은 안개가 길을 덮지 않게).
-    BeginScene(view, projection, eye, minimapLight, WorldSkyColor(state));
+    // 미니맵은 위에서 보므로 길 밖의 빈 곳(갈림길 정면 절벽 너머 등)이 하늘색으로 뚫려 보이지 않게 어두운 바위색으로 지운다.
+    BeginScene(view, projection, eye, minimapLight, CurrentStage(state).wallColor * 0.45f);
     DrawWorld(state, time, false); // 미니맵에서는 장식을 그리지 않는다.
     DrawTransparentObjects();
     EndViewport(state.framebufferWidth, state.framebufferHeight);

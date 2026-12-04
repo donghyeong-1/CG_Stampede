@@ -25,6 +25,7 @@
 | 타이틀 배경 카메라 | `src/core/Game.cpp:UpdateMenuCamera` | 좌표계2 8쪽 | 실습15:552(`sin`), 실습20(추적 카메라) | 타이틀·스테이지 선택에서 추적점을 `(1.6·sin 0.35t, 0, 3 − 3·cos 0.12t)`만큼 옮겨 `FollowCamera`로 따라가게 해 화면이 천천히 앞뒤·좌우로 흔들린다 | 인트로에 들어가면 `ResetCamera`로 제자리 |
 | 튜토리얼 건너뛰기 | `src/ui/Menu.cpp:CurrentMenu`, `src/core/Game.cpp:ActivateMenuItem`(`MenuAction::SkipTutorial`) | — | 실습24:81 | 훈련장(`stageIndex == TUTORIAL_STAGE`)의 일시정지 메뉴에만 항목을 넣는다. 고르면 `save.tutorialDone = true`, 저장 파일에 쓰고(검증 실행 중에는 쓰지 않는다) 스테이지 선택으로 | — |
 | 리소스 경로 | `src/core/Platform.cpp:AssetPath` | — | 실습14 `AssetPath` | 실행 파일 폴더 → 작업 폴더 순으로 셰이더·텍스처를 찾는다 | 실습의 `__FILE__` 폴더 후보는 뺐다(빌드 후 복사로 실행 파일 옆에 항상 있다) |
+| 꺾이는 길 검증 옵션 | `src/main.cpp:main`(`--path`, `--testlegs`, `--tracktest`), `src/core/Game.cpp:InitGame`(`SetAutoPlayPath`), `UpdatePlaying`(구간이 바뀐 순간 `BuildStageWorld`), `SnapCamera` | — | 실습14 main(명령줄 처리) | `--path LRL`은 봇이 갈림길에서 고를 방향, `--tracktest`는 창 없이 구간 행렬·피킹·카메라 관통/가림을 검사해 실패 수를 종료 코드로 돌려준다. 갈림길을 지나 `legIndex`가 바뀐 순간 고른 길의 장애물로 바닥 빈 자리·구조물을 다시 만든다 | 복귀·재시작처럼 한 프레임에 3m 넘게 옮겨 가면 카메라를 보간 없이 바로 옮긴다(`SnapCamera`) |
 
 ## 2. 셰이더·버퍼·텍스처·조명 (`shaders/`, `src/render/`)
 
@@ -56,6 +57,8 @@
 | 출구의 빛기둥 | `src/model/Sky.cpp:DrawExitLight` → `DrawTransparentQuad(…, lit = false, fogged = false)` | 텍스처 29~30쪽, 조명 14~19쪽 | 실습26(`useLighting`), 실습31 | 출구 뒤 2.5~12m에 세로 빛 그림 네 겹, 조명·안개 없이 반투명으로 겹친다(±8% 맥동) | 안개를 끄는 항목(설명 문서) |
 | 물 평면(텍스처 + 블렌딩 + UV 이동) | `src/model/Models.cpp:DrawRiver` → `src/render/Renderer.cpp:DrawTransparentQuad`, `DrawQuadItem` | 텍스처 13·14·29~30쪽 | 실습30(텍스처), 실습31(블렌딩), 실습26(`GL_DYNAMIC_DRAW`) | 네 꼭짓점의 UV = 월드 (x, z) / 3 + (시간 × 0.25, 0). 매 프레임 정점 6개를 동적 버퍼에 `glBufferData(GL_DYNAMIC_DRAW)`로 다시 올려 무늬가 흐르게 하고, `alpha = 0.62`로 강바닥과 잠긴 하마가 비친다 | 반투명 목록에 "텍스처 사각형"을 넣을 수 있게 넓혔다(`IMPLEMENTATION_NOTES.md` "반투명 텍스처 사각형") |
 | 스스로 빛나는 반투명(불길 판) | `src/render/Renderer.cpp:DrawTransparentCube(…, lit = false)` | 조명 14~19쪽, 텍스처 29~30쪽 | 실습26(`useLighting`), 실습31 | 반투명 목록 항목마다 `useLighting`을 따로 저장해 불길 판은 조명 없이 색 그대로, 블렌딩으로 뒤가 비친다 | — |
+| 구간 행렬(꺾이는 길의 부모 행렬) | `src/render/Renderer.cpp:SetWorldBase`, `DrawWorldCube`, `DrawFloor`, `DrawTransparentCube`, `DrawTransparentQuad`, `src/model/Track.cpp:LegMatrix`, `PivotTurn` | 좌표계1 2·25~27쪽 | 실습19:429-462(몸체 → 포탑 → 포신), 실습14 `Around`(T(p)·R·T(-p)) | 최종 모델 = 구간 행렬 · parent · T · S. 구간 k의 행렬 = 구간 k-1의 행렬 · T(갈림길) · R_y(∓90°) · T(-갈림길). 모델 코드는 곧은 길(규칙 좌표)로 그리고 렌더러가 앞에 곱한다. 법선은 셰이더의 `transpose(inverse(model))`가 그대로 돌린다 | 반투명 목록은 넣는 순간의 구간 행렬을 곱해 월드로 기억하고, 먼 것부터의 정렬은 월드 거리로 한다. UI·하늘 배경에는 곱하지 않는다 |
+| 바닥 묶음(구간별 바닥) | `src/render/Renderer.cpp:BuildFloor`, `DrawFloor(texture, group)`, `src/model/Scene.cpp:BuildStageWorld` | 텍스처 13·14쪽, GLSL2 31쪽 | 실습30(`Face{first, count}`) | 바닥 조각에 묶음 번호를 붙여 VBO에 묶음 순서로 올리고 묶음마다 `{first, count}`를 기억한다. 구간 k는 [zStart + 4.7, zEnd + 4.7), 갈림길 가운데 네모는 앞 구간이 깐다(갈림길을 중심으로 돌려도 제자리). 고르지 않은 쪽 길의 앞부분은 따로 묶음 | 묶음마다 구간 행렬로 `glDrawArrays` 한 번 |
 
 ## 3. 모델·모션·효과 (`src/model/`, `src/fx/`)
 
@@ -88,6 +91,10 @@
 | 풀·갈대·부들 흔들림 | `src/model/Props.cpp:StemModel`, `DrawReeds`, `DrawGrassTuft` | 좌표계1 25~27쪽 | 실습15:552(`sin(phase)`), 실습23(피벗 회전) | 줄기 = 구조물 × `T(밑동) · R(기울기 + 6°·sin(1.7t + φ) + 2°·sin(2.9t + 1.7φ), Z)` 뒤에 줄기 육면체, 부들 이삭은 같은 행렬의 끝에 붙인다 | 줄기마다 위상 φ를 달리해 한꺼번에 같이 흔들리지 않는다 |
 | 지층 줄무늬 절벽 | `src/model/Models.cpp:DrawCanyonWalls` | 좌표계1 2쪽 | 실습19 | 협곡 아래층 한 덩어리를 몸통 + 햇볕에 바랜 윗띠 + 안쪽 면에서 6cm 튀어나온 어두운 줄로 나눠 그린다. 줄 높이는 덩어리 번호의 `Hash`로 정해 층마다 다르다 | 덩어리 모양은 예전처럼 번호로만 정해지고, 보이는 구간만 그린다 |
 | 랜드마크(바위 문·타는 고목·큰 바위와 기운 나무) | `src/model/Props.cpp:DrawRockTower`, `DrawBurningGiant`, `DrawLeaningTree`, `FindLandmarkSpots` | 좌표계1 25~27쪽 | 실습19 | 스테이지마다 3곳, 구간 가운데의 건너편 턱 위. 바위 문 = 기둥 둘 + 얹힌 돌, 고목 = 줄기 → `T(줄기 높이) · R(각, 축)` 가지 셋, 기운 나무 = 밑동 × `R(10°, X) · R(−16°, Z)` 뒤에 줄기·수관. 길 방향으로 7m 길게 늘여 화면에 머무는 시간을 늘렸다 | 길 위를 가로지르던 바위 아치·쓰러진 나무(11m 이상이라 플레이 화면에 안 보였다)를 대신한다 |
+| 구간별 그리기와 거르기 | `src/model/Scene.cpp:DrawWorld`, `CollectLegViews`, `MakeLegClip`, `src/render/Renderer.cpp:WorldClipAllows` | 좌표계2 13·14쪽(시야) | 실습19 | 지금 구간과 앞뒤 구간의 가까운 부분만, 구간마다 `SetWorldBase(LegMatrix)` → 바닥·절벽·구조물. 상자 가운데가 그 구간의 z 범위 밖이거나 다른 구간의 길 띠(다른 구간의 역행렬로 옮긴 좌표 \|x\| < 10m) 안이면 그리지 않는다. 동물·장애물·통나무는 물체 하나를 한 행렬로(그 물체의 구간) | 거르기는 수업 밖(설명 문서 "구간별 그리기와 길 띠 거르기") |
+| 갈림길 모양 | `src/model/Junction.cpp:DrawJunction`, `DrawForkSigns`, `DrawBranchBlock`, `JunctionWallGaps` | 좌표계1 2·25~27쪽, 텍스처 13·14·29~30쪽 | 실습19, 실습31 | 앞 구간의 규칙 좌표로 정면 절벽(낮은 앞턱 + 높은 단), 계단식 쐐기 바위, 안쪽 모퉁이 바위, 표지판(동물 그림·화살표 텍스처 사각형), 고르지 않은 길 15m 끝의 낙석 더미 + 안개색 반투명 판 세 겹 | 갈림길 양옆 절벽은 `SetWallGaps`로 비운다 |
+| 탑승 동물의 꺾는 연출 | `src/model/Track.cpp:UpdateTurnBlend`, `AnimalDrawBase`, `PlayerDrawBase` | 좌표계1 25~27쪽 | 실습14 `Around`, 실습17(`glm::mix`) | 구간이 바뀐 순간의 옛 월드 자리·방향 차이를 기억했다가 0.3초 동안 smoothstep으로 0까지 줄인다: 부모 = T(남은 거리) · T(p) · R_y(남은 각) · T(-p) · 구간 행렬 | 규칙 좌표는 그대로(그리기·피킹에만 쓴다) |
+| 효과 조각·그림자·불빛의 구간 | `src/fx/Particles.cpp:SetParticleLeg`, `DrawParticles(state)`, `src/model/Shadows.cpp:DrawBlob`, `src/model/Sky.cpp:ChooseFireLights` | 조명 14~19쪽 | 실습29, 실습26 | 조각은 생긴 구간 번호를 갖고 그 구간 행렬로 그린다. 그림자는 해 방향을 구간 회전의 역(전치)으로 구간 좌표로 바꿔 민다. 불빛 위치는 구간 행렬로 월드로 옮겨 셰이더에 넘긴다 | — |
 
 ## 4. HUD·화면 전환 (`src/ui/`)
 

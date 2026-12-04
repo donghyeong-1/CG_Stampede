@@ -36,7 +36,6 @@ static float panelTime = 0.0f;   // 튜토리얼 안내 패널이 떠 있은 시
 static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
-static std::string testLegPath;  // --testlegs: 갈림길 3번의 방향("LRL"). 비어 있으면 규칙이 정한 구간 그대로.
 
 // ── 저장 파일 ──
 // 형식(글자 파일, 줄마다 이름과 값. '#'으로 시작하는 줄은 주석):
@@ -182,6 +181,7 @@ static bool PlayerInRiver()
 struct WatchState
 {
     PlayerState player;
+    int legIndex = 0;
     int brokenRocks = 0, brokenLogs = 0, outFires = 0;
     bool inRiver = false;
     bool valid = false; // 스테이지를 새로 만들면 false(첫 갱신은 비교하지 않는다).
@@ -192,6 +192,7 @@ static WatchState Watch()
 {
     WatchState now;
     now.player = gameState.player;
+    now.legIndex = gameState.legIndex;
     now.brokenRocks = ConsumedObstacles(ObstacleType::Rock);
     now.brokenLogs = BrokenLogs();
     now.outFires = ConsumedObstacles(ObstacleType::FireWall);
@@ -207,34 +208,6 @@ static glm::vec3 CameraTarget()
     glm::vec3 target = gameState.player.position;
     target.y = baseHeight + (std::max(target.y, 0.0f) - baseHeight) * 0.25f;
     return target;
-}
-
-// --testlegs: 지금 스테이지를 같은 길이의 구간 4개로 나눠 state.legs를 덮어쓴다. 갈림길 방향은 아직 정하지 않고(turn = 0),
-// 플레이어가 갈림길에 닿는 순간 RevealTestTurns가 정한다(규칙 쪽이 "닿는 순간의 좌우 위치"로 정하는 것과 같은 때).
-// 규칙은 곧은 길 그대로 돈다. 구간 경계가 장애물·동물 위에 걸려도 그리기 검증용이라 상관없다.
-static void ApplyTestLegs()
-{
-    if (testLegPath.empty()) { return; }
-    const float length = gameState.stageLength;
-    gameState.legCount = MAX_LEGS;
-    for (int leg = 0; leg < MAX_LEGS; ++leg)
-    {
-        gameState.legs[leg] = TrackLeg{length * static_cast<float>(leg) / MAX_LEGS, length * static_cast<float>(leg + 1) / MAX_LEGS, 0};
-    }
-    gameState.legIndex = 0;
-}
-
-static void RevealTestTurns()
-{
-    if (testLegPath.empty()) { return; }
-    float z = gameState.player.position.z;
-    for (int leg = 1; leg < gameState.legCount; ++leg)
-    {
-        if (gameState.legs[leg].turn != 0 || z < gameState.legs[leg].zStart) { continue; }
-        char turn = leg - 1 < static_cast<int>(testLegPath.size()) ? testLegPath[static_cast<size_t>(leg - 1)] : 'L';
-        gameState.legs[leg].turn = (turn == 'R' || turn == 'r') ? 1 : -1;
-    }
-    gameState.legIndex = LegOf(gameState, z);
 }
 
 // 카메라가 따라갈 월드 점(규칙 좌표의 추적점을 탄 동물의 구간 행렬로 옮긴 것)과 방향각.
@@ -254,7 +227,6 @@ static void SnapCamera()
 static void ResetStage(int stageIndex)
 {
     BuildStage(gameState, stageIndex); // 훈련장이면 튜토리얼 상태를 켜고 첫 안내 패널을 연다.
-    ApplyTestLegs();
     BuildStageWorld(gameState);
     ClearParticles();
     ResetTurnBlend();
@@ -310,6 +282,7 @@ static void RestartStage()
 static void TogglePause()
 {
     gameState.paused = !gameState.paused;
+    ClearInputBuffer(gameState); // 멈추기 전에 눌러 둔 Space·클릭이 풀린 뒤에 실행되지 않게.
     gameState.menuCursor = 0;
     PlaySfx(Sfx::Pause);
 }
@@ -432,7 +405,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     autoPlay = options.autoPlay;
     saveEnabled = !autoPlay && options.screen.empty();
     autoStage = options.stage >= 0 ? options.stage : 0;
-    testLegPath = options.testLegs;
+    SetAutoPlayPath(options.path.c_str()); // 봇이 갈림길에서 고를 방향(비어 있으면 탄 동물에 맞는 쪽).
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     if (!autoPlay) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
@@ -613,10 +586,17 @@ static void UpdatePlaying(float dt)
     const WatchState before = watched;
 
     StepSimulation(gameState, dt);
-    RevealTestTurns();
 
     const WatchState now = Watch();
     watched = now;
+    // 갈림길을 지나 구간이 바뀐 순간: 규칙이 고른 길의 장애물로 바꿔 놓았으므로 바닥의 빈 자리(균열·강)와 구조물·불 위치를
+    // 다시 만든다(효과 조각은 지우지 않는다).
+    if (now.legIndex != before.legIndex)
+    {
+        BuildStageWorld(gameState);
+        // 검증 실행(자동 플레이)에서는 갈림길을 지난 시각을 알려 화면 찍을 때를 맞추게 한다.
+        if (autoPlay) { std::cout << "fork " << gameState.legIndex << " turn " << gameState.legs[gameState.legIndex].turn << " at " << elapsed << "s" << std::endl; }
+    }
     const PlayerState &player = gameState.player;
     const Animal *mount = FindAnimal(gameState, player.mountedAnimalId);
     bool steady = player.respawnTimer <= 0.0f && before.player.respawnTimer <= 0.0f; // 피해·복귀 순간이 아니다.
@@ -662,6 +642,7 @@ static void UpdatePlaying(float dt)
     {
         sound = gameState.resultSuccess ? Sfx::Clear : Sfx::Fail;
         FinishResult();
+        if (autoPlay) { std::cout << "result " << (gameState.resultSuccess ? "success" : "fail") << " " << gameState.time << "s hp " << gameState.player.hp << std::endl; }
     }
     PlaySfx(sound);
 

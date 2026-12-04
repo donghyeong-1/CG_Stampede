@@ -11,8 +11,7 @@ struct LaunchOptions
     bool autoPlay = false; // --autoplay: 스스로 메뉴를 넘기고 플레이한다. 소리를 끄고 저장하지 않는다.
     int stage = -1;        // --stage: 시작할 스테이지(STAGES 인덱스). -1이면 지정 안 함.
     std::string screen;    // --screen: 바로 띄울 화면(title, select, intro, play, pause, result, fail, tutorial).
-    std::string testLegs;  // --testlegs: 화면 검증용 꺾이는 길(예: "LRL"). 스테이지를 같은 길이의 구간 4개로 나누고
-                           // 갈림길 3번의 방향을 정한다. 규칙은 곧은 길 그대로 돈다(plan_v3.md 3장 화면 작업의 검증용).
+    std::string path;      // --path(또는 --testlegs): 자동 플레이가 갈림길 3번에서 고를 방향(예: "LRL"). 비우면 탄 동물에 맞는 쪽.
 };
 
 // 셰이더·버퍼·텍스처를 만든 뒤 한 번 호출한다. 저장 파일을 읽고 타이틀 화면(또는 옵션의 화면)으로 둔다.

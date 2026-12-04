@@ -158,13 +158,14 @@ static void SceneRockInverses(const GameState &state, const std::vector<glm::mat
     }
 }
 
-// 탄 동물을 갈림길 앞 22m부터 뒤 22m까지 7m/s로 달리게 하며 매 프레임 카메라를 검사한다. 위반 프레임 수를 돌려준다.
-static int SweepJunction(int stageIndex, int turn, float x, int &frames)
+// 실제 스테이지의 갈림길 junction에서, 탄 동물을 갈림길 앞 22m부터 뒤 22m까지 7m/s로 달리게 하며 매 프레임 카메라를 검사한다. 위반 프레임 수를 돌려준다.
+static int SweepJunction(int stageIndex, int junction, int turn, float x, int &frames)
 {
     GameState state;
-    BuildStage(state, stageIndex);
-    const int undecided[3]{0, 0, 0};
-    SplitLegs(state, undecided);
+    BuildStage(state, stageIndex); // 규칙 쪽이 정한 실제 구간(갈림길은 아직 정하지 않은 상태).
+    if (junction >= state.legCount) { return 0; }
+    for (int k = 1; k < junction; ++k) { state.legs[k].turn = k % 2 == 1 ? -1 : 1; } // 앞의 갈림길은 이미 지났다(왼쪽·오른쪽 번갈아).
+    state.legIndex = junction - 1;
     // 절벽 모양(덩어리·빈 자리)을 이 스테이지 기준으로 정한다(BuildStageWorld와 같은 순서, 바닥 정점은 만들지 않는다).
     WallGap gaps[MAX_LEGS * 2];
     SetWallGaps(gaps, JunctionWallGaps(state, gaps, MAX_LEGS * 2));
@@ -174,7 +175,7 @@ static int SweepJunction(int stageIndex, int turn, float x, int &frames)
     CanyonWallBoxes(rocks, trees);
     rocks.insert(rocks.end(), trees.begin(), trees.end());
 
-    const float zJ = state.legs[1].zStart, speed = 7.0f, dt = 1.0f / 60.0f;
+    const float zJ = state.legs[junction].zStart, speed = 7.0f, dt = 1.0f / 60.0f;
     state.animals.clear();
     state.animals.push_back(MakeAnimal(0, AnimalType::Bison, x, zJ - 22.0f, speed, 0));
     state.player.mountedAnimalId = 0;
@@ -196,7 +197,13 @@ static int SweepJunction(int stageIndex, int turn, float x, int &frames)
     {
         mount.position.z = z;
         state.player.position = RiderPosition(mount);
-        if (state.legs[1].turn == 0 && z >= zJ) { state.legs[1].turn = turn; } // 갈림길에 닿는 순간 정한다.
+        if (state.legs[junction].turn == 0 && z >= zJ)
+        {
+            // 갈림길에 닿는 순간 정한다. 규칙(EnterNextLeg)처럼 탄 동물의 x를 새 길의 가운데로 맞춘다.
+            state.legs[junction].turn = turn;
+            state.legIndex = junction;
+            mount.position.x = 0.0f;
+        }
         UpdateTurnBlend(state, dt);
         FollowCamera(followPoint(), dt, PlayerLegYaw(state));
         SceneRockInverses(state, rocks, inverses);
@@ -211,7 +218,7 @@ static int SweepJunction(int stageIndex, int turn, float x, int &frames)
         {
             if (bad < 3)
             {
-                std::printf("    stage %d turn %+d x %.1f z %.2f: %s eye(%.2f, %.2f, %.2f)\n", stageIndex + 1, turn, x, z,
+                std::printf("    stage %d fork %d turn %+d x %.1f z %.2f: %s eye(%.2f, %.2f, %.2f)\n", stageIndex + 1, junction, turn, x, z,
                             inside ? "camera inside rock" : "rider hidden", eye.x, eye.y, eye.z);
             }
             ++bad;
@@ -230,11 +237,14 @@ static void TestCameraSweep()
         {
             // 규칙은 닿는 순간 왼쪽 절반(x > 0)이면 왼쪽으로 꺾는다. 그 쪽 절반의 세 자리에서 지나간다.
             float side = turn < 0 ? 1.0f : -1.0f;
-            for (float x : {0.8f, 2.0f, 3.2f})
+            for (int junction = 1; junction < MAX_LEGS; ++junction)
             {
-                int frames = 0;
-                totalBad += SweepJunction(stage, turn, side * x, frames);
-                totalFrames += frames;
+                for (float x : {0.8f, 2.0f, 3.2f})
+                {
+                    int frames = 0;
+                    totalBad += SweepJunction(stage, junction, turn, side * x, frames);
+                    totalFrames += frames;
+                }
             }
         }
     }

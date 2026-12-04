@@ -47,24 +47,39 @@ static void BuildJunctionRocks(const GameState &state, int leg)
     //    카메라는 꺾은 뒤에도 길의 왼쪽 뒤 위(구간 좌표로 x + 4, 높이 9.3, z - 9)에 있으므로 월드로는 zJ + 8보다 앞으로
     //    나오지 않는다. 높은 단은 zJ + 10.5부터 세운다.
     const float frontZ = zJ + h - 0.2f;
-    RockSlab(-17.0f, -6.0f, frontZ, zJ + 10.5f, 3.4f, rock * 0.95f);
-    RockSlab(-6.0f, 6.0f, frontZ, zJ + 10.5f, 3.0f, rock);
-    RockSlab(6.0f, 17.0f, frontZ, zJ + 10.5f, 2.6f, rock * 1.05f);
+    RockSlab(-17.0f, -6.0f, frontZ, zJ + 10.5f, 3.8f, rock * 0.95f);
+    RockSlab(-6.0f, 6.0f, frontZ, zJ + 10.5f, JUNCTION_LOW_HEIGHT, rock);
+    RockSlab(6.0f, 17.0f, frontZ, zJ + 10.5f, 3.4f, rock * 1.05f);
     RockSlab(-19.0f, -5.0f, zJ + 10.5f, zJ + 17.0f, 10.0f, rock * 0.9f);
     RockSlab(-5.0f, 5.5f, zJ + 10.5f, zJ + 17.0f, 12.5f, rock * 0.97f);
     RockSlab(5.5f, 19.0f, zJ + 10.5f, zJ + 17.0f, 8.5f, rock * 0.92f);
     RockSlab(-3.0f, 3.5f, zJ + 9.0f, zJ + 10.5f, 6.0f, rock * 0.85f); // 높은 단 아래의 무너진 턱.
 
-    // 2) 쐐기 바위: 길 가운데로 끝이 향하는 계단식 쐐기. 끝(zJ + 0.4)이 규칙의 판정 폭(|x| < 0.6) 정도이고 뒤로 갈수록 넓고 높다.
+    // 2) 쐐기 바위: 길 가운데로 끝이 향하는 계단식 쐐기. 끝(zJ + 1.1)이 규칙의 판정 폭(|x| < 0.6) 정도이고 뒤로 갈수록 넓고 높다.
+    //    꺾은 탑승 동물은 갈림길 가운데(zJ)에서 옆으로 나가므로(규칙이 x를 새 길 가운데로 맞춘다) 끝을 1m 넘게 띄운다.
     const glm::vec3 wedge = rock * 0.78f;
     for (int i = 0; i < 5; ++i)
     {
         float t = static_cast<float>(i);
-        float width = 0.7f + t * 0.75f, height = 1.5f + t * 0.5f, z = zJ + 0.85f + t * 0.8f;
+        float width = 0.7f + t * 0.75f, height = 1.5f + t * 0.5f, z = zJ + 1.55f + t * 0.7f;
         RockBox(glm::mat4(1.0f), {0.0f, (height - GROUND_DEPTH) * 0.5f, z}, {width, height + GROUND_DEPTH, 0.9f},
                 i % 2 == 0 ? wedge : wedge * 1.08f);
     }
-    RockBox(glm::mat4(1.0f), {0.0f, 3.55f, zJ + 3.2f}, {1.2f, 0.5f, 2.2f}, glm::mix(wedge, glm::vec3(0.85f, 0.75f, 0.6f), 0.2f));
+    RockBox(glm::mat4(1.0f), {0.0f, 3.55f, zJ + 3.7f}, {1.2f, 0.5f, 1.8f}, glm::mix(wedge, glm::vec3(0.85f, 0.75f, 0.6f), 0.2f));
+    // 쐐기 앞면 아래의 숯불 띠(스스로 빛남): 밤에도 "가운데는 막혔다"가 먼저 읽히게 하는 빛 표시(level-design: 되돌릴 수 없는
+    // 선택은 벽이 아니라 빛·랜드마크로 미리 알린다). 기록 중(검증)에는 빛 띠를 상자로 세지 않는다.
+    if (!boxRecord)
+    {
+        const glm::vec3 ember(1.0f, 0.45f, 0.12f);
+        DrawGlowCube(glm::mat4(1.0f), {0.0f, 0.12f, zJ + 1.05f}, {0.8f, 0.16f, 0.12f}, ember);
+        for (float side : {-1.0f, 1.0f})
+        {
+            // 쐐기의 양옆 계단 아래를 따라 뒤로 이어지는 띠(오른쪽부터 적용: Y축으로 비스듬히 돌리고 → 자리로).
+            glm::mat4 edge = glm::translate(glm::mat4(1.0f), glm::vec3(side * 1.1f, 0.1f, zJ + 2.6f)) *
+                             glm::rotate(glm::mat4(1.0f), side * glm::radians(25.0f), AXIS_Y);
+            DrawGlowCube(edge, glm::vec3(0.0f), {0.12f, 0.14f, 3.2f}, ember * 0.9f);
+        }
+    }
 
     // 3) 안쪽 모퉁이(들어오는 길의 양옆 × 옆으로 열린 길의 앞쪽): 두 구간의 절벽이 서로의 길 띠에 걸려 지워지는 자리를
     //    낮은 바위로 메운다. 카메라가 꺾으며 이 위를 지나가므로 JUNCTION_LOW_HEIGHT 아래로 둔다.
@@ -72,9 +87,9 @@ static void BuildJunctionRocks(const GameState &state, int leg)
     {
         float inner = CANYON_HALF_WIDTH + 0.15f;
         float x0 = side > 0.0f ? inner : -JUNCTION_CORNER, x1 = side > 0.0f ? JUNCTION_CORNER : -inner;
-        RockSlab(x0, x1, zJ - JUNCTION_CORNER, zJ - h + 0.2f, 2.6f, rock * (side > 0.0f ? 1.02f : 0.94f));
+        RockSlab(x0, x1, zJ - JUNCTION_CORNER, zJ - h + 0.2f, 1.9f, rock * (side > 0.0f ? 1.02f : 0.94f));
         float u0 = side > 0.0f ? 8.5f : -JUNCTION_CORNER, u1 = side > 0.0f ? JUNCTION_CORNER : -8.5f;
-        RockSlab(u0, u1, zJ - JUNCTION_CORNER, zJ - 8.5f, JUNCTION_LOW_HEIGHT, rock * 0.9f); // 길에서 먼 쪽만 한 단 더.
+        RockSlab(u0, u1, zJ - JUNCTION_CORNER, zJ - 8.5f, 3.2f, rock * 0.9f); // 길에서 먼 쪽만 한 단 더.
     }
 }
 
@@ -91,30 +106,11 @@ void JunctionBoxes(const GameState &state, int leg, std::vector<glm::mat4> &boxe
 }
 
 // ── 표지판 ──
-static ObstacleType SwappedObstacle(ObstacleType type)
-{
-    switch (type)
-    {
-    case ObstacleType::Crack: return ObstacleType::Rock;
-    case ObstacleType::Rock: return ObstacleType::Crack;
-    case ObstacleType::FireWall: return ObstacleType::River;
-    case ObstacleType::River: return ObstacleType::FireWall;
-    }
-    return type;
-}
-
 bool ForkFirstObstacles(const GameState &state, int leg, ObstacleType &left, ObstacleType &right)
 {
-    if (leg < 1 || leg >= state.legCount) { return false; }
-    for (const Obstacle &obstacle : state.obstacles)
-    {
-        if (obstacle.position.z < state.legs[leg].zStart) { continue; }
-        // 임시: 규칙 쪽의 조회 함수가 들어오면 바꾼다(Junction.h 설명).
-        left = obstacle.type;
-        right = SwappedObstacle(obstacle.type);
-        return true;
-    }
-    return false;
+    // 규칙 쪽 조회 함수(NextForkObstacle)는 지금 구간 다음의 갈림길만 알려 준다. 그 갈림길이 아니면 그리지 않는다.
+    if (leg != CurrentLegIndex(state) + 1) { return false; }
+    return NextForkObstacle(state, -1, left) && NextForkObstacle(state, 1, right);
 }
 
 // 판 앞면(-Z 쪽)에 붙이는 그림. parent 좌표계의 xy 평면(z = front). -Z에서 볼 때 화면 왼쪽이 +X이므로
@@ -181,11 +177,12 @@ void DrawBranchBlock(const GameState &state, int leg)
         RockBox(glm::mat4(1.0f), {x, 0.2f, zEnd - 1.6f - 0.5f * static_cast<float>(i % 2)}, {0.6f, 0.5f, 0.6f}, rock * 0.8f);
     }
     // 흙먼지 안개: 지평선(안개) 색의 반투명 판 세 겹(먼 것부터 그려지도록 반투명 목록에 넣는다).
-    glm::vec3 haze = WorldSkyColor(state);
+    // 안개색에 바위색을 조금 섞어(밝은 새벽 하늘에서 하얀 벽처럼 빛나지 않게) 뒤로 갈수록 진하게 겹친다.
+    glm::vec3 haze = glm::mix(WorldSkyColor(state), rock, 0.35f);
     for (int i = 0; i < 3; ++i)
     {
-        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 2.6f, zEnd - 1.2f - 1.3f * static_cast<float>(i)}, {12.0f, 5.6f, 0.5f}, haze,
-                            0.32f, false);
+        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 2.4f, zEnd - 1.2f - 1.3f * static_cast<float>(i)}, {12.0f, 5.2f, 0.5f}, haze,
+                            0.18f + 0.06f * static_cast<float>(2 - i), false);
     }
 }
 
