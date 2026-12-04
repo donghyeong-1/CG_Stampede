@@ -33,7 +33,12 @@ extern GLuint skyTextures[SKY_IMAGE_COUNT];
 inline GLuint SkyTexture(SkyImage image) { return skyTextures[static_cast<int>(image)]; }
 
 // 월드 상자(절벽·동물·장애물) 질감(assets/textures/world/*.png, 반복·mipmap). 순서는 WORLD_TEXTURE_FILES와 같다.
-enum class WorldTexture { WallCanyon, WallForest, WallRiver, Count };
+enum class WorldTexture
+{
+    WallCanyon, WallForest, WallRiver,
+    CoatGazelle, CoatBison, CoatElephant, CoatHippo,
+    RockObstacle, LogBark, Count
+};
 constexpr int WORLD_TEXTURE_COUNT = static_cast<int>(WorldTexture::Count);
 extern GLuint worldTextures[WORLD_TEXTURE_COUNT];
 inline GLuint GetWorldTexture(WorldTexture tex) { return worldTextures[static_cast<int>(tex)]; }

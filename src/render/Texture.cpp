@@ -14,6 +14,12 @@ static const char *WORLD_TEXTURE_FILES[WORLD_TEXTURE_COUNT]{
     "assets/textures/world/wall_canyon.png",
     "assets/textures/world/wall_forest.png",
     "assets/textures/world/wall_river.png",
+    "assets/textures/world/coat_gazelle.png",
+    "assets/textures/world/coat_bison.png",
+    "assets/textures/world/coat_elephant.png",
+    "assets/textures/world/coat_hippo.png",
+    "assets/textures/world/rock_obstacle.png",
+    "assets/textures/world/log_bark.png",
 };
 
 static const char *SKY_IMAGE_FILES[SKY_IMAGE_COUNT]{

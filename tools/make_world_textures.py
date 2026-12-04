@@ -197,11 +197,116 @@ def make_wall_river(size=512, seed=303):
     save_tex(normalize_multiply(arr, 224.0), "wall_river.png")
 
 
+def make_coat_gazelle(size=256, seed=401):
+    """가젤 몸통 털: 가로로 흐르는 짧은 털결과 옆구리 부드러운 투톤 띠."""
+    rng = np.random.default_rng(seed)
+    y = np.linspace(0.0, 1.0, size, endpoint=False)[:, None]
+    # 옆구리를 따라 흐르는 완만한 밝기 띠 + 가로로 긴 부드러운 털 결
+    fur_broad = (tile_value_noise(size, size, 12, 4, rng) - 0.5) * 0.11
+    fur_fine = (tile_value_noise(size, size, 28, 8, rng) - 0.5) * 0.06
+    stripe = np.sin(y * 2.0 * np.pi * 2.0) * 0.055
+    shade = 0.96 + fur_broad + fur_fine + stripe
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 236 * shade
+    arr[:, :, 1] = 230 * shade
+    arr[:, :, 2] = 220 * shade
+    save_tex(normalize_multiply(arr, 232.0), "coat_gazelle.png")
+
+
+def make_coat_bison(size=256, seed=402):
+    """들소 곱슬 털: 뭉실뭉실한 곱슬 털 덩어리(밤 대비 보존을 위해 높은 평균 밝기 유지)."""
+    rng = np.random.default_rng(seed)
+    wx = (tile_value_noise(size, size, 6, 6, rng) - 0.5) * 0.55
+    wy = (tile_value_noise(size, size, 6, 6, rng) - 0.5) * 0.55
+    edge, c_tone = tile_voronoi(size, size, 7, 7, rng, jitter=0.82, warp_y=wy, warp_x=wx)
+    tuft = smoothstep(edge / 0.16)
+    curl = 0.89 + 0.11 * tuft + (c_tone - 0.5) * 0.09
+    soft = (tile_value_noise(size, size, 14, 14, rng) - 0.5) * 0.045
+    shade = curl + soft
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 236 * shade
+    arr[:, :, 1] = 234 * shade
+    arr[:, :, 2] = 230 * shade
+    save_tex(normalize_multiply(arr, 236.0), "coat_bison.png")
+
+
+def make_coat_elephant(size=256, seed=403):
+    """코끼리 주름 가죽: 격자 느낌 없이 완만하게 휘어진 유기적 주름선과 매트한 가죽 패치."""
+    rng = np.random.default_rng(seed)
+    # 큼직하고 납작한(가로로 긴) 불규칙 보로노이 + 완만한 주름 띠로 자연스러운 가죽 주름 표현
+    wx = (tile_value_noise(size, size, 4, 4, rng) - 0.5) * 0.50
+    wy = (tile_value_noise(size, size, 4, 4, rng) - 0.5) * 0.35
+    edge, c_tone = tile_voronoi(size, size, 6, 3, rng, jitter=0.78, warp_y=wy, warp_x=wx)
+    wrinkle = 1.0 - (1.0 - smoothstep(edge / 0.085)) * 0.16
+    # 가죽 표면의 넓은 명암 얼룩
+    skin = 0.94 + (c_tone - 0.5) * 0.07 + (tile_value_noise(size, size, 5, 5, rng) - 0.5) * 0.08
+    shade = skin * wrinkle
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 230 * shade
+    arr[:, :, 1] = 230 * shade
+    arr[:, :, 2] = 232 * shade
+    save_tex(normalize_multiply(arr, 232.0), "coat_elephant.png")
+
+
+def make_coat_hippo(size=256, seed=404):
+    """하마 매끈한 가죽: 낮은 대비의 부드럽고 촉촉한 넓은 피부 얼룩."""
+    rng = np.random.default_rng(seed)
+    mottle = (tile_value_noise(size, size, 4, 4, rng) - 0.5) * 0.08 + (tile_value_noise(size, size, 8, 8, rng) - 0.5) * 0.04
+    sheen = smoothstep((tile_value_noise(size, size, 3, 3, rng) - 0.62) * 3.0) * 0.05
+    shade = 0.98 + mottle + sheen
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 236 * shade
+    arr[:, :, 1] = 234 * shade
+    arr[:, :, 2] = 238 * shade
+    save_tex(normalize_multiply(arr, 238.0), "coat_hippo.png")
+
+
+def make_rock_obstacle(size=256, seed=405):
+    """바위 장벽: 큼직한 각진 돌덩이 면과 굵은 균열 금."""
+    rng = np.random.default_rng(seed)
+    wx = (tile_value_noise(size, size, 4, 4, rng) - 0.5) * 0.35
+    wy = (tile_value_noise(size, size, 4, 4, rng) - 0.5) * 0.35
+    edge, c_tone = tile_voronoi(size, size, 4, 4, rng, jitter=0.78, warp_y=wy, warp_x=wx)
+    crack = 1.0 - (1.0 - smoothstep(edge / 0.065)) * 0.28
+    rim = smoothstep(np.clip(1.0 - np.abs(edge - 0.09) / 0.05, 0.0, 1.0)) * 0.05
+    facet = 0.90 + c_tone * 0.18 + (tile_value_noise(size, size, 8, 8, rng) - 0.5) * 0.05
+    shade = (facet + rim) * crack
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 228 * shade
+    arr[:, :, 1] = 228 * shade
+    arr[:, :, 2] = 230 * shade
+    save_tex(normalize_multiply(arr, 230.0), "rock_obstacle.png")
+
+
+def make_log_bark(size=256, seed=406):
+    """통나무 껍질과 숯: 가로로 긴 나무결 홈과 그을린 숯 자국(밤 대비 유지)."""
+    rng = np.random.default_rng(seed)
+    y = np.linspace(0.0, 1.0, size, endpoint=False)[:, None]
+    wob = (tile_value_noise(size, size, 3, 6, rng) - 0.5) * 0.06
+    ridges = np.abs(np.sin((y + wob) * np.pi * 8.0))
+    groove = 1.0 - (1.0 - smoothstep(ridges / 0.24)) * 0.22
+    fiber = (tile_value_noise(size, size, 16, 4, rng) - 0.5) * 0.10
+    char = smoothstep((tile_value_noise(size, size, 4, 6, rng) - 0.62) * 2.8) * 0.14
+    shade = (0.98 + fiber - char) * groove
+    arr = np.zeros((size, size, 3), dtype=float)
+    arr[:, :, 0] = 234 * shade
+    arr[:, :, 1] = 226 * shade
+    arr[:, :, 2] = 216 * shade
+    save_tex(normalize_multiply(arr, 230.0), "log_bark.png")
+
+
 def main():
     print("== Generating procedural wall textures ==")
     make_wall_canyon()
     make_wall_forest()
     make_wall_river()
+    print("== Generating procedural animal & obstacle textures ==")
+    make_coat_gazelle()
+    make_coat_bison()
+    make_coat_elephant()
+    make_coat_hippo()
+    make_rock_obstacle()
+    make_log_bark()
 
 
 if __name__ == "__main__":

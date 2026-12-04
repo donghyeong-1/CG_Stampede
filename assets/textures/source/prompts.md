@@ -20,3 +20,9 @@
 - 도구: Antigravity `image-generator`
 - 요청 요약: 평면 탑다운 블록·손그림 양식의 젖은 강기슭 풀과 진흙. 채도 낮은 올리브 숲풀(`#3B582C~#496634`)과 부드러운 젖은 진흙 얼룩(`#544634`), 낮은 대비, 세밀한 잡음 금지.
 - 후처리: 512×512 리사이즈, 16% 폭 십자 이음매 혼합(경계 오차 `1.0/1.1 → 0.6/0.5`), 평균 휘도 `73.0`(기존 `72.5`), 대비 `0.88`.
+
+## C·D. 절벽 3종 및 동물·장애물 6종 (서버 503으로 절차적 스크립트 대체)
+- 확인 결과: 바닥 3종 생성 후 절벽 생성을 시도했으나 `image-generator`의 `gemini-3.1-flash-image` 서버에서 용량 부족(`HTTP 503: UNAVAILABLE`)이 4회 연속 발생했고, 외부 API 키가 없으며 Codex CLI는 사용 금지 조건이었다.
+- 대체 제작: 계획된 대체 절차에 따라 `tools/make_world_textures.py`로 사방 이음매 없는(periodic) 블록·손그림 스타일 질감 9종을 제작해 `assets/textures/world/`에 저장했다(`objectColor` 곱셈용 평균 휘도 `224~238/255`).
+  - 절벽 3종(512×512): `wall_canyon.png`(붉은 사암 지층), `wall_forest.png`(숯빛 각진 암반), `wall_river.png`(이끼 낀 젖은 바위)
+  - 동물·장애물 6종(256×256): `coat_gazelle.png`(털결·옆구리 띠), `coat_bison.png`(곱슬 털), `coat_elephant.png`(유기적 주름 가죽), `coat_hippo.png`(매끈한 가죽), `rock_obstacle.png`(바위 금), `log_bark.png`(통나무 나무결과 숯)

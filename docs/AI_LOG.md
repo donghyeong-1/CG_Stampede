@@ -78,3 +78,22 @@
 - **검증 결과**:
   - Release 전체 재빌드·Debug 빌드 경고 0, `--selftest` 57개 및 `--savetest` 통과, 콜백 → `WatchState` 비교 → `PlaySfx` 호출 경로를 코드로 확인했다.
   - **기록에 없음 / 미검증**: 실제 사람이 키보드·마우스를 눌러 스피커로 효과음을 직접 듣는 테스트는 기록 시점(2026-12-04)까지 아직 수행하지 못해, 최종 제출 전 사람 손 플레이 점검 항목(`docs/PROGRESS.md` "다음 할 일")으로 남겨 두었다.
+
+---
+
+## 사례 6. 이미지 생성 질감(바닥 3종)과 절차적 후처리·월드 크기 비례 UV 적용
+
+- **날짜 및 근거**: 2026-12-04 · `plan_v4.md` 1장·2.7, `assets/textures/source/prompts.md`, `tools/make_tileable.py`, `tools/make_world_textures.py`, `docs/visual/textures/`.
+- **사용 도구**: Antigravity (Gemini 4 Neon High) 및 내장 이미지 생성 도구 `image-generator`(`gemini-3-pro-image` / `gemini-3.1-flash-image`).
+  - 외부 API 키(OpenAI·Gemini·xAI 등)는 미설정 상태였고, 로컬 Codex CLI는 사용자 지시(크레딧·한도 사용 금지)로 사용하지 않았다.
+  - 바닥 3종(`ground.bmp`, `ground_ash.bmp`, `ground_grass.bmp`)은 `image-generator`로 실제 생성했다. 이후 절벽·모델 단계에서 `gemini-3.1-flash-image` 서버 용량 부족(`HTTP 503: UNAVAILABLE`)이 4회 연속 발생해, 절벽 3종과 동물·장애물 6종은 계획된 대체 절차에 따라 `tools/make_world_textures.py`의 절차적 무늬(주기적 보로노이·다중 옥타브 값 잡음)로 제작했다.
+- **요청 요약**: 프로젝트명·학교·개인정보를 배제하고 질감 형태만 묘사해 "원근·그림자·물체 없는 평면 탑다운(orthographic) 사방 타일링 질감, 블록·손그림 양식의 단순하고 큼직한 면, 낮은 대비"로 갈라진 붉은 흙·잿빛 숲 바닥(숯불 금)·젖은 풀과 진흙 3종을 생성했다.
+- **채택·수정 판단**:
+  - **채택**: 생성된 바닥 3종은 기존 직선 보로노이 바닥보다 훨씬 자연스럽고 손그림 블록 양식과 어울려 모두 채택했다(`assets/textures/source/ground_*_src.jpg` 보관).
+  - **손본 것(후처리)**: `tools/make_tileable.py`로 512×512 24비트 BMP로 변환하고, 미세하게 어긋난 경계는 half-shift + 중앙 십자 smoothstep 혼합으로 사방 이음매를 제거했다(경계 오차 `1.1~3.9 → 0.5~1.9`). 또한 바닥 위 동물·장애물이 묻히지 않도록 평균 휘도를 기존 기준의 ±10% 이내(흙 `120.2 → 120.0`, 재 `81.8 → 84.1`, 풀 `72.5 → 73.0`)로 맞추고 대비를 낮췄다.
+  - **버리고 다시 만든 것**: 모델 텍스처 중 코끼리 가죽(`coat_elephant.png`)의 초안은 가로·세로 사인파가 교차해 실제 화면에서 코끼리 등 위가 격자무늬처럼 보였다. 가로·세로 사인파 방식을 버리고 가로로 긴 주기적 보로노이 주름선으로 교체해 자연스러운 가죽 주름으로 바꿨다.
+  - **렌더링·스위치**: `shaders/vertex.glsl`에 `texScale` uniform 1개만 추가해 상자 크기마다 텍스처가 늘어나지 않고 월드 크기 비례로 반복되게 했으며, `Config.h` 끝에 `USE_WALL_TEXTURES`·`USE_MODEL_TEXTURES` 스위치를 둬 언제든 단색으로 되돌릴 수 있게 했다.
+- **검증 결과**:
+  - Release·Debug 빌드 경고 0, `--selftest` 실패 0, `--savetest build/savetest.txt` 통과, `--proptest` 위반 0, `--tracktest` 통과.
+  - 2×2 타일 미리보기 시트와 스테이지 1·2·3 자동 플레이·갈림길·밤 스테이지(들소·통나무)·전시 장면(`--showcase`) 전후 화면을 직접 열어 이음매 없음과 가독성 유지를 확인했다(`docs/visual/textures/`).
+  - `--fps`(25초, 수직 동기 끔): 스테이지 1 `0.923ms·1,290번 → 0.950ms·1,284번`, 스테이지 2 `1.017ms·1,559번 → 1.018ms·1,561번`(예산 2.85ms·4,700번 이내), 스테이지 3 `0.957ms·1,383번 → 0.947ms·1,382번`.

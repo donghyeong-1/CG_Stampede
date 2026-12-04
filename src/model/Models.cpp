@@ -34,6 +34,14 @@ static void DrawLeg(const glm::mat4 &parent, const glm::vec3 &pivot, float lengt
     DrawCube(LegModel(parent, pivot, angleDeg), {0, -length * 0.5f, 0}, {thickness, length, thickness}, color);
 }
 
+// 모델(동물 몸통·장애물) 텍스처 상자: USE_MODEL_TEXTURES가 꺼지면 일반 단색 상자로 그린다.
+static void ModelCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color,
+                      WorldTexture texture, float tileMeters)
+{
+    if (USE_MODEL_TEXTURES) { DrawTexturedCube(parent, position, size, color, GetWorldTexture(texture), tileMeters); }
+    else { DrawCube(parent, position, size, color); }
+}
+
 // ── 동물 ──
 // 동물 전체 좌표계: 발바닥 중심으로 옮기고, 들소가 돌진 중이면 머리를 숙인다.
 static glm::mat4 AnimalModel(const Animal &animal, bool boosted)
@@ -78,7 +86,7 @@ static void DrawGazelle(const Animal &animal, bool boosted, float legPhase, floa
     const glm::vec3 cream = Highlight({0.95f, 0.9f, 0.8f}, highlight), horn = Highlight({0.2f, 0.16f, 0.14f}, highlight);
     const glm::mat4 body = AnimalModel(animal, boosted);
 
-    DrawCube(body, {0, GAZELLE_BODY_Y, 0}, {GAZELLE_BODY_W, GAZELLE_BODY_H, GAZELLE_BODY_D}, coat);
+    ModelCube(body, {0, GAZELLE_BODY_Y, 0}, {GAZELLE_BODY_W, GAZELLE_BODY_H, GAZELLE_BODY_D}, coat, WorldTexture::CoatGazelle, 0.9f);
     for (float side : {-1.0f, 1.0f}) // 옆구리의 짙은 줄무늬.
     {
         DrawCube(body, {side * 0.28f, GAZELLE_BODY_Y - 0.08f, 0}, {0.02f, 0.12f, 1.0f}, dark);
@@ -122,12 +130,13 @@ static void DrawBison(const Animal &animal, bool boosted, float legPhase, float 
 
     const float bellyBand = 0.18f, backBand = 0.24f, sideBand = BISON_BODY_H - bellyBand - backBand;
     const float bodyBottom = BISON_BODY_Y - BISON_BODY_H * 0.5f;
-    DrawCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {BISON_BODY_W, bellyBand, BISON_BODY_D}, dark);
-    DrawCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {BISON_BODY_W, sideBand, BISON_BODY_D}, coat);
-    DrawCube(body, {0, BISON_BODY_Y + BISON_BODY_H * 0.5f - backBand * 0.5f, 0}, {BISON_BODY_W, backBand, BISON_BODY_D}, backTop);
+    ModelCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {BISON_BODY_W, bellyBand, BISON_BODY_D}, dark, WorldTexture::CoatBison, 0.85f);
+    ModelCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {BISON_BODY_W, sideBand, BISON_BODY_D}, coat, WorldTexture::CoatBison, 0.85f);
+    ModelCube(body, {0, BISON_BODY_Y + BISON_BODY_H * 0.5f - backBand * 0.5f, 0}, {BISON_BODY_W, backBand, BISON_BODY_D}, backTop,
+              WorldTexture::CoatBison, 0.85f);
     // 어깨 혹(전체 높이 0.50 유지): 아래 갈기 0.34 + 윗면 밝은 띠 0.16.
-    DrawCube(body, {0, BISON_BODY_Y + 0.37f, 0.52f}, {0.92f, 0.34f, 0.86f}, mane);
-    DrawCube(body, {0, BISON_BODY_Y + 0.62f, 0.52f}, {0.92f, 0.16f, 0.86f}, humpTop);
+    ModelCube(body, {0, BISON_BODY_Y + 0.37f, 0.52f}, {0.92f, 0.34f, 0.86f}, mane, WorldTexture::CoatBison, 0.85f);
+    ModelCube(body, {0, BISON_BODY_Y + 0.62f, 0.52f}, {0.92f, 0.16f, 0.86f}, humpTop, WorldTexture::CoatBison, 0.85f);
     DrawCube(body, {0, BISON_BODY_Y - 0.05f, 1.05f}, {0.62f, 0.62f, 0.5f}, mane);  // 낮고 큰 머리.
     DrawCube(body, {0, BISON_BODY_Y + 0.24f, 1.05f}, {0.56f, 0.08f, 0.44f}, humpTop); // 정수리 밝은 띠.
     DrawCube(body, {0, BISON_BODY_Y - 0.42f, 1.12f}, {0.24f, 0.24f, 0.2f}, dark);  // 턱수염.
@@ -222,9 +231,12 @@ static void DrawElephant(const Animal &animal, float legPhase, float highlight)
 
     const float backBand = 0.3f, bellyBand = 0.2f, sideBand = ELEPHANT_BODY_H - backBand - bellyBand;
     const float bodyBottom = ELEPHANT_BODY_Y - ELEPHANT_BODY_H * 0.5f;
-    DrawCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {ELEPHANT_BODY_W, bellyBand, ELEPHANT_BODY_D}, belly);
-    DrawCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {ELEPHANT_BODY_W, sideBand, ELEPHANT_BODY_D}, skin);
-    DrawCube(body, {0, ELEPHANT_BODY_Y + ELEPHANT_BODY_H * 0.5f - backBand * 0.5f, 0}, {ELEPHANT_BODY_W, backBand, ELEPHANT_BODY_D}, top);
+    ModelCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {ELEPHANT_BODY_W, bellyBand, ELEPHANT_BODY_D}, belly,
+              WorldTexture::CoatElephant, 1.15f);
+    ModelCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {ELEPHANT_BODY_W, sideBand, ELEPHANT_BODY_D}, skin,
+              WorldTexture::CoatElephant, 1.15f);
+    ModelCube(body, {0, ELEPHANT_BODY_Y + ELEPHANT_BODY_H * 0.5f - backBand * 0.5f, 0}, {ELEPHANT_BODY_W, backBand, ELEPHANT_BODY_D}, top,
+              WorldTexture::CoatElephant, 1.15f);
     DrawCube(body, {0, ELEPHANT_BODY_Y + 0.1f, -1.18f}, {1.2f, 0.85f, 0.08f}, dark); // 엉덩이(뒷면을 둥글게 보이게).
 
     const glm::mat4 head = ElephantHeadModel(animal);
@@ -289,8 +301,8 @@ static void DrawHippo(const Animal &animal, float legPhase, float highlight)
     const glm::vec3 tooth = Highlight({0.95f, 0.93f, 0.85f}, highlight), black(0.06f, 0.05f, 0.06f);
     const glm::mat4 body = AnimalModel(animal, false);
 
-    DrawCube(body, {0, HIPPO_BODY_Y, 0}, {HIPPO_BODY_W, HIPPO_BODY_H, HIPPO_BODY_D}, skin);
-    DrawCube(body, {0, HIPPO_BODY_Y + 0.45f, 0}, {1.1f, 0.1f, 1.8f}, skin);  // 등 덮개: 통처럼 둥글게, 윗면 = 1.2.
+    ModelCube(body, {0, HIPPO_BODY_Y, 0}, {HIPPO_BODY_W, HIPPO_BODY_H, HIPPO_BODY_D}, skin, WorldTexture::CoatHippo, 1.1f);
+    ModelCube(body, {0, HIPPO_BODY_Y + 0.45f, 0}, {1.1f, 0.1f, 1.8f}, skin, WorldTexture::CoatHippo, 1.1f);  // 등 덮개: 통처럼 둥글게, 윗면 = 1.2.
     DrawCube(body, {0, HIPPO_BODY_Y - 0.42f, 0}, {1.1f, 0.06f, 1.8f}, belly); // 분홍빛 배.
     DrawCube(body, {0, HIPPO_BODY_Y + 0.1f, -1.08f}, {0.08f, 0.18f, 0.08f}, dark); // 짧은 꼬리.
 
@@ -400,7 +412,7 @@ void DrawRockWall(const Obstacle &obstacle, float time)
         // 오른쪽부터 적용: X축으로 굴리고(spin) → Y축으로 비틀고(yaw) → 바위 자리로 옮긴다.
         glm::mat4 block = glm::translate(glm::mat4(1.0f), center) * glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y) *
                           glm::rotate(glm::mat4(1.0f), glm::radians(spin), AXIS_X);
-        DrawCube(block, {0, 0, 0}, size, {gray, gray * 0.97f, gray * 1.05f});
+        ModelCube(block, {0, 0, 0}, size, {gray, gray * 0.97f, gray * 1.05f}, WorldTexture::RockObstacle, 1.6f);
     }
 }
 
@@ -1555,7 +1567,7 @@ void DrawBurningLog(const Hazard &hazard, float time)
     const glm::vec3 bark(0.22f, 0.13f, 0.08f), cut(0.80f, 0.64f, 0.42f);
     glm::vec3 size = hazard.halfSize * 2.0f;
     const glm::mat4 base = glm::translate(glm::mat4(1.0f), hazard.position);
-    DrawCube(base, {0, hazard.halfSize.y, 0}, size, bark);
+    ModelCube(base, {0, hazard.halfSize.y, 0}, size, bark, WorldTexture::LogBark, 1.1f);
     for (float side : {-1.0f, 1.0f}) // 양 끝의 밝은 단면(어두운 바닥에서도 통나무 폭이 또렷이 보인다).
     {
         DrawCube(base, {side * (hazard.halfSize.x + 0.03f), hazard.halfSize.y, 0}, {0.06f, size.y * 0.84f, size.z * 0.84f}, cut);
@@ -1610,7 +1622,7 @@ void DrawFireWall(const Obstacle &obstacle, float time, float stateTime)
         // 오른쪽부터 적용: Y축으로 12도 엇갈리게(R) → 더미 위로 올린다(T).
         glm::mat4 log = base * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.42f, side * 0.15f)) *
                         glm::rotate(glm::mat4(1.0f), glm::radians(side * 6.0f), AXIS_Y);
-        DrawCube(log, {0, 0, 0}, {width * 0.95f, 0.26f, 0.26f}, bark);
+        ModelCube(log, {0, 0, 0}, {width * 0.95f, 0.26f, 0.26f}, bark, WorldTexture::LogBark, 1.1f);
     }
     // 숯불: 타는 동안은 스스로 빛나고, 다 꺼지면 회색 재로 남는다.
     for (int i = 0; i < 7; ++i)
