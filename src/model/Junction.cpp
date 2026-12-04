@@ -252,80 +252,125 @@ static bool ForkBabySaved(const GameState &state, const Baby &baby)
     return ((state.save.rescued[state.stageIndex] >> (baby.leg - 1)) & 1) != 0;
 }
 
-// 험한 쪽 표지(기둥 하나): 위 = 위험 판(노란 세모 안 달려드는 들소), 가운데 = 그 길 아기의 얼굴 판(위아래로 살짝 흔들림),
-// 아래 = 길 쪽을 가리키는 화살표 판. 판은 붉은 기가 도는 짙은 나무. 판 면과 그림은 조명 없이 그려 밤에도 읽힌다.
-static void DrawHardSign(const GameState &state, const glm::mat4 &sign, float side, const Baby *baby, int leg)
+// ── 벽에 건 표지판(사용자 지시 V5) ──
+// 갈림길 정면 앞턱의 앞면(다가오는 플레이어를 마주 보는 벽)에, 쐐기 바위의 왼쪽(+X)에는 왼쪽 길의 표지, 오른쪽(-X)에는
+// 오른쪽 길의 표지를 건다(각자 자기 길 입구 쪽). 판은 옛 길가 표지판의 약 2.2배.
+// 높이: 플레이 카메라는 눈높이 약 9.3m에서 32° 내려다보고 세로 시야가 45°라 화면 위 가장자리가 수평 아래 약 10°다. 그래서
+// 갈림길 벽(카메라에서 수평으로 9 + 거리 + 4.5m)의 높이 3.4m 아래만 20m 앞에서 보이고, 35m 앞에서는 벽 자체가 화면 밖이다.
+// 판을 벽면 아래쪽(SIGN_BOTTOM ~ 약 3.2m)에 걸어 약 20m 앞부터 판 전체가 보이게 한다. 판은 길 가운데(쐐기 바위)에서
+// 비켜 있어 달리는 동물·쐐기 바위에 가리지 않는다(카메라가 위에서 보므로 앞의 동물은 판보다 화면 아래에 놓인다).
+// 기둥 대신 판 뒤 벽에 붙은 세로 받침 둘 + 위 가로대, 그리고 가로대에서 앞턱 윗면의 말뚝으로 넘어가는 밧줄 두 가닥으로 건다.
+static constexpr float SIGN_BOTTOM = 0.45f;  // 판 아랫변의 높이(m).
+static constexpr float SIGN_CENTER_X = 3.5f; // 폭 2.9m 판 가운데의 |x|(안쪽 끝 2.05m = 쐐기 바위 반폭 1.85m 밖. 넓은 판은 바깥쪽으로 늘린다).
+static constexpr float SIGN_WALL_GAP = 0.3f; // 판 좌표계의 원점(판 앞면 바로 뒤)에서 벽면까지(받침이 그 사이에 낀다).
+
+// 판 하나 뒤의 받침: 벽에 붙은 세로 받침 둘(바닥부터 판 위까지), 판 위 가로대, 가로대에서 앞턱 윗면(ledgeTop)의 말뚝으로 넘어가는 밧줄 둘.
+// sign 좌표계: 원점 = 판 가운데 아래의 바닥(y = 0), 판 앞면은 z = 0 근처에서 -Z를 보고 벽면은 z = SIGN_WALL_GAP.
+static void SignBacking(const glm::mat4 &sign, float width, float top, float ledgeTop)
 {
-    const glm::vec3 post(0.34f, 0.20f, 0.15f), board(0.50f, 0.24f, 0.18f), trim(0.34f, 0.15f, 0.11f);
-    DrawCube(sign, {0.0f, 1.7f, 0.08f}, {0.16f, 3.4f, 0.16f}, post);
-    // 위험 판.
-    DrawCube(sign, {0.0f, 2.85f, 0.03f}, {1.3f, 1.2f, 0.1f}, trim);
-    DrawGlowCube(sign, {0.0f, 2.85f, 0.0f}, {1.18f, 1.08f, 0.1f}, board * 0.9f);
-    SignPicture(sign, 0.0f, 2.86f, 1.08f, UiTexture(UiImage::SignDanger), false);
-    // 아기 얼굴 판: 위아래로 살짝 흔들려 눈길을 끈다. 저장에 구해 둔 아기면 웃는 얼굴(기록 모드는 늘 우는 얼굴).
+    const glm::vec3 beam(0.36f, 0.25f, 0.16f), rope(0.62f, 0.54f, 0.38f);
+    for (float x : {-width * 0.32f, width * 0.32f})
+    {
+        DrawCube(sign, {x, (top + 0.2f) * 0.5f, 0.2f}, {0.2f, top + 0.2f, 0.18f}, beam); // 벽에 붙은 세로 받침.
+        // 밧줄: 가로대 위(높이 top + 0.22)에서 벽 너머 뒤(+Z)로 1.6m 들어간 앞턱 윗면의 말뚝까지.
+        // 오른쪽부터 적용: 가늘고 긴 상자(S) → X축으로 기울여 뒤 아래(또는 위)로 향하게(R) → 밧줄 가운데 자리로(T).
+        const float y0 = top + 0.22f, z0 = 0.15f, y1 = ledgeTop + 0.25f, z1 = SIGN_WALL_GAP + 1.6f;
+        const float length = std::sqrt((z1 - z0) * (z1 - z0) + (y1 - y0) * (y1 - y0)), pitch = std::atan2(y0 - y1, z1 - z0);
+        glm::mat4 r = glm::translate(glm::mat4(1.0f), glm::vec3(x, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f)) *
+                      glm::rotate(glm::mat4(1.0f), pitch, glm::vec3(1.0f, 0.0f, 0.0f));
+        DrawCube(sign * r, glm::vec3(0.0f), {0.07f, 0.07f, length}, rope);
+        DrawCube(sign, {x, ledgeTop + 0.15f, z1}, {0.16f, 0.4f, 0.16f}, beam); // 말뚝(아래쪽은 앞턱 속).
+    }
+    DrawCube(sign, {0.0f, top + 0.1f, 0.12f}, {width + 0.3f, 0.2f, 0.2f}, beam); // 판 위 가로대.
+}
+
+// 판 하나: 테두리(조명 받는 짙은 나무) + 판 면(조명 없이) + 그림(조명 없이). sign 좌표계의 x = cx, 아랫변 = SIGN_BOTTOM + lift.
+static void SignBoard(const glm::mat4 &sign, float cx, float lift, float width, float height, const glm::vec3 &board,
+                      const glm::vec3 &trim, GLuint picture, float pictureSize)
+{
+    float cy = SIGN_BOTTOM + lift + height * 0.5f;
+    DrawCube(sign, {cx, cy, 0.05f}, {width, height, 0.1f}, trim);
+    DrawGlowCube(sign, {cx, cy, 0.0f}, {width - 0.26f, height - 0.24f, 0.1f}, board);
+    if (pictureSize > 0.0f) { SignPicture(sign, cx, cy, pictureSize, picture, false); }
+}
+
+// 험한 쪽 표지: 넓은 판 하나에 안쪽(쐐기 바위 쪽) = 위험 그림(노란 세모 안 달려드는 들소), 바깥쪽(길 입구 쪽) = 그 길 아기의 얼굴
+// 패(크림색, 위아래로 살짝 흔들림). 따로 떨어진 판이면 바깥 판이 화면 위 구석의 HUD 판에 가려 한 판으로 모았다.
+// 판은 붉은 기가 도는 짙은 나무. 판 면과 그림은 조명 없이 그려 밤에도 읽힌다.
+static void DrawHardSign(const GameState &state, const glm::mat4 &sign, float side, const Baby *baby, int leg, float ledgeTop)
+{
+    const glm::vec3 board(0.50f, 0.24f, 0.18f), trim(0.34f, 0.15f, 0.11f);
+    const float width = baby ? 4.5f : 2.9f, height = 2.6f;
+    // 판 가운데를 바깥쪽으로 밀어 안쪽 끝이 쐐기 바위 밖(|x| 2.05m)에 오게 한다.
+    const float shift = side * (width - 2.9f) * 0.5f;
+    // 오른쪽부터 적용: 판 가운데 자리로 옆으로 옮긴다(T) → 표지판 좌표계.
+    glm::mat4 plate = sign * glm::translate(glm::mat4(1.0f), glm::vec3(shift, 0.0f, 0.0f));
+    SignBacking(plate, width, SIGN_BOTTOM + height, ledgeTop);
+    SignBoard(plate, 0.0f, 0.0f, width, height, board * 0.9f, trim, 0, 0.0f);
+    const float cy = SIGN_BOTTOM + height * 0.5f;
+    const float dangerX = baby ? -side * (width * 0.5f - 1.4f) : 0.0f;
+    SignPicture(plate, dangerX, cy, 2.2f, UiTexture(UiImage::SignDanger), false);
+    // 아기 얼굴 패: 저장에 구해 둔 아기면 웃는 얼굴(기록 모드는 늘 우는 얼굴).
     if (baby)
     {
-        float bob = 0.06f * std::sin(state.time * 4.0f + static_cast<float>(leg));
-        // 오른쪽부터 적용: 흔들림만큼 위아래로 옮긴다(T) → 표지판 좌표계.
-        glm::mat4 face = sign * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bob, 0.0f));
-        DrawCube(face, {0.0f, 1.72f, 0.03f}, {1.0f, 0.95f, 0.1f}, trim);
-        DrawGlowCube(face, {0.0f, 1.72f, 0.0f}, {0.9f, 0.85f, 0.1f}, glm::vec3(0.93f, 0.86f, 0.72f));
+        float bob = 0.05f * std::sin(state.time * 4.0f + static_cast<float>(leg));
+        float faceX = side * (width * 0.5f - 1.08f);
+        // 오른쪽부터 적용: 흔들림만큼 위아래로 옮긴다(T) → 판 좌표계.
+        glm::mat4 face = plate * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bob, -0.05f));
+        DrawGlowCube(face, {faceX, cy, 0.0f}, {1.85f, 1.85f, 0.06f}, glm::vec3(0.93f, 0.86f, 0.72f));
         bool happy = ForkBabySaved(state, *baby);
         int image = static_cast<int>(UiImage::BabyGazelleCry) + static_cast<int>(baby->type) * 2 + (happy ? 1 : 0);
-        SignPicture(face, 0.0f, 1.72f, 0.84f, uiTextures[image], false);
+        SignPicture(face, faceX, cy, 1.7f, uiTextures[image], false);
     }
-    // 화살표 판(왼쪽 길 판은 화살표를 뒤집어 왼쪽을 가리킨다).
-    DrawCube(sign, {0.0f, 0.9f, 0.03f}, {0.9f, 0.46f, 0.1f}, trim);
-    DrawGlowCube(sign, {0.0f, 0.9f, 0.0f}, {0.8f, 0.36f, 0.1f}, board * 0.9f);
-    SignPicture(sign, 0.0f, 0.9f, 0.42f, UiTexture(UiImage::Arrow), side > 0.0f);
 }
 
-// 쉬운 쪽 표지(기둥 둘): 풀빛 판에 안전 그림(해·완만한 언덕·굽은 길·새싹), 아래에 화살표 판.
-static void DrawEasySign(const glm::mat4 &sign, float side)
+// 쉬운 쪽 표지: 풀빛 판에 안전 그림(해·완만한 언덕·굽은 길·새싹).
+static void DrawEasySign(const glm::mat4 &sign, float ledgeTop)
 {
-    const glm::vec3 post(0.40f, 0.29f, 0.19f), board(0.42f, 0.62f, 0.30f), trim(0.27f, 0.42f, 0.18f);
-    for (float x : {-0.55f, 0.55f}) { DrawCube(sign, {x, 1.25f, 0.08f}, {0.13f, 2.5f, 0.13f}, post); }
-    DrawCube(sign, {0.0f, 2.05f, 0.03f}, {1.4f, 1.3f, 0.1f}, trim);
-    DrawGlowCube(sign, {0.0f, 2.05f, 0.0f}, {1.28f, 1.18f, 0.1f}, board * 0.9f);
-    SignPicture(sign, 0.0f, 2.05f, 1.14f, UiTexture(UiImage::SignSafe), false);
-    DrawCube(sign, {0.0f, 0.95f, 0.03f}, {0.9f, 0.46f, 0.1f}, trim);
-    DrawGlowCube(sign, {0.0f, 0.95f, 0.0f}, {0.8f, 0.36f, 0.1f}, board * 0.9f);
-    SignPicture(sign, 0.0f, 0.95f, 0.42f, UiTexture(UiImage::Arrow), side > 0.0f);
+    const glm::vec3 board(0.42f, 0.62f, 0.30f), trim(0.27f, 0.42f, 0.18f);
+    SignBacking(sign, 3.0f, SIGN_BOTTOM + 2.8f, ledgeTop);
+    SignBoard(sign, 0.0f, 0.0f, 3.0f, 2.8f, board * 0.9f, trim, UiTexture(UiImage::SignSafe), 2.5f);
 }
 
-void DrawForkSigns(const GameState &state, int leg)
+// 험한 쪽이 없는 갈림길: 그 길의 첫 장애물에 맞는 동물 그림 + 길 쪽 화살표(왼쪽 판은 화살표를 뒤집는다).
+static void DrawAnimalSign(const glm::mat4 &sign, float side, ObstacleType type, float ledgeTop)
 {
-    ObstacleType types[2];
-    if (!ForkFirstObstacles(state, leg, types[0], types[1])) { return; }
-    const float zJ = state.legs[leg].zStart;
-    // 갈림길 20m 앞. 구간이 짧으면 앞 갈림길의 모퉁이 바위에 걸리지 않게 앞 구간 시작 + 14m보다 뒤에 둔다.
-    float z = std::max(zJ - FORK_SIGN_DISTANCE, state.legs[leg - 1].zStart + 14.0f);
-    z = std::min(z, zJ - JUNCTION_CORNER - 1.0f);
-    const glm::vec3 wood(0.62f, 0.46f, 0.30f), woodDark(0.40f, 0.29f, 0.19f), plank(0.74f, 0.58f, 0.40f);
+    const glm::vec3 plank(0.74f, 0.58f, 0.40f), trim(0.40f, 0.29f, 0.19f);
+    SignBacking(sign, 3.4f, SIGN_BOTTOM + 2.3f, ledgeTop);
+    int animal = static_cast<int>(UiImage::AnimalGazelle) + static_cast<int>(CounterAnimal(type));
+    SignBoard(sign, 0.0f, 0.0f, 3.4f, 2.3f, plank * 0.9f, trim, 0, 0.0f); // 그림은 아래에서 두 장(동물, 화살표).
+    float cy = SIGN_BOTTOM + 1.15f;
+    SignPicture(sign, -side * 0.5f, cy, 1.9f, uiTextures[animal], false);
+    SignPicture(sign, side * 1.15f, cy, 0.95f, UiTexture(UiImage::Arrow), side > 0.0f);
+}
+
+void DrawForkSigns(const GameState &state, int leg, float sink)
+{
+    if (leg < 1 || leg >= state.legCount) { return; }
     const int hard = leg < MAX_LEGS ? state.hardTurn[leg] : 0;
+    ObstacleType types[2]{};
+    // 험한 쪽이 없는 갈림길은 첫 장애물 그림이 필요하고, 그 조회는 다가가는 갈림길만 된다(꺾은 뒤에는 그리지 않는다).
+    if (hard == 0 && !ForkFirstObstacles(state, leg, types[0], types[1])) { return; }
+    const float zJ = state.legs[leg].zStart;
+    const float frontZ = zJ + JUNCTION_HALF - 0.2f; // 정면 앞턱의 앞면(BuildJunctionRocks의 frontZ).
+    // 밧줄을 묶는 앞턱 윗면의 높이(BuildJunctionRocks의 가운데 앞턱 첫 단과 같은 값).
+    const bool forest = JunctionWallStyle(state) == WallStyle::Forest;
+    const float ledgeTop = forest ? 1.85f : 2.65f;
     const Baby *baby = ForkBaby(state, leg);
     for (int i = 0; i < 2; ++i)
     {
-        // i = 0: 왼쪽 길(+X 길가), i = 1: 오른쪽 길(-X 길가). 판은 다가오는 쪽(-Z)을 보되 길 가운데로 20° 돌린다.
+        // i = 0: 왼쪽 길(+X 쪽 벽), i = 1: 오른쪽 길(-X 쪽 벽). 판은 다가오는 쪽(-Z)을 본다.
         float side = i == 0 ? 1.0f : -1.0f;
-        // 오른쪽부터 적용: Y축으로 돌리고(R) → 길가 자리로 옮긴다(T).
-        glm::mat4 sign = glm::translate(glm::mat4(1.0f), glm::vec3(side * 3.75f, 0.0f, z)) *
-                         glm::rotate(glm::mat4(1.0f), glm::radians(side * 20.0f), AXIS_Y);
+        // 오른쪽부터 적용: 꺾은 뒤 가라앉힘(아래로 sink)까지 더해 벽면 앞 자리로 옮긴다(T).
+        glm::mat4 sign = glm::translate(glm::mat4(1.0f), glm::vec3(side * SIGN_CENTER_X, -sink, frontZ - SIGN_WALL_GAP));
         // 험한 쪽이 정해진 갈림길(state.hardTurn: -1 왼쪽 = +X 판, +1 오른쪽 = -X 판): 위험 / 안전 표지(사용자 지시).
         if (hard != 0)
         {
-            if (side == -static_cast<float>(hard)) { DrawHardSign(state, sign, side, baby, leg); }
-            else { DrawEasySign(sign, side); }
+            if (side == -static_cast<float>(hard)) { DrawHardSign(state, sign, side, baby, leg, ledgeTop); }
+            else { DrawEasySign(sign, ledgeTop); }
             continue;
         }
-        // 험한 쪽이 없는 갈림길: 그 길의 첫 장애물에 맞는 동물 + 길 쪽을 가리키는 화살표(왼쪽 판은 화살표를 뒤집는다).
-        for (float x : {-0.6f, 0.6f}) { DrawCube(sign, {x, 1.0f, 0.06f}, {0.13f, 2.0f, 0.13f}, woodDark); }
-        DrawCube(sign, {0.0f, 1.55f, 0.0f}, {1.75f, 1.05f, 0.09f}, plank);
-        DrawCube(sign, {0.0f, 2.12f, 0.0f}, {1.85f, 0.1f, 0.12f}, wood); // 윗테.
-        int animal = static_cast<int>(UiImage::AnimalGazelle) + static_cast<int>(CounterAnimal(types[i]));
-        float arrowX = side * 0.55f, pictureX = -side * 0.25f;
-        SignPicture(sign, pictureX, 1.55f, 0.95f, uiTextures[animal], false);
-        SignPicture(sign, arrowX, 1.55f, 0.5f, UiTexture(UiImage::Arrow), side > 0.0f);
+        DrawAnimalSign(sign, side, types[i], ledgeTop);
     }
 }
 

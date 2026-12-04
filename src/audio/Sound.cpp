@@ -46,6 +46,25 @@ struct Clip
 };
 static Clip clips[static_cast<int>(Sfx::Count)];
 
+// ── 배경 음악 ──
+// 파일 이름(assets/sounds/music_<이름>.wav). 순서는 enum class Music과 같다. 합성 대신은 없다(없으면 조용히).
+static const char *MUSIC_FILES[static_cast<int>(Music::Count)]{"music_menu", "music_stage1", "music_stage2", "music_stage3"};
+static constexpr float MUSIC_GAIN = 0.22f;     // 음악의 기본 크기(효과음 0.5~0.85보다 낮게, 파일 최대 진폭 0.8 × 0.22 ≈ 0.18).
+static constexpr float MUSIC_FADE_TIME = 0.6f; // 곡을 바꿀 때 겹쳐 넘어가는 시간(초).
+static Clip musicClips[static_cast<int>(Music::Count)];
+
+// 음악 자리 하나(덱). 곡을 바꾸면 지금 덱은 줄이고(fadeTarget 0) 다른 덱에 새 곡을 처음부터 올린다(fadeTarget 1).
+struct MusicDeck
+{
+    const Clip *clip = nullptr;
+    double position = 0.0; // 표본 위치(끝에 닿으면 처음으로).
+    float fade = 0.0f;     // 0 ~ 1. 표본마다 1 / (MUSIC_FADE_TIME × 표본율)씩 fadeTarget 쪽으로 옮긴다.
+    float fadeTarget = 0.0f;
+};
+static MusicDeck musicDecks[2];
+static int currentMusic = -1;               // 지금 커지고 있거나 나고 있는 곡(Music 번호), 없으면 -1.
+static float musicTarget = 1.0f, musicLevel = 1.0f; // 음악 크기 배율(SetMusicLevel)과 섞개가 따라가는 값.
+
 // 지금 나는 소리 하나.
 struct Voice
 {
@@ -202,9 +221,9 @@ static bool LoadWav(const std::filesystem::path &path, std::vector<float> &out)
 }
 
 // 실행 파일 폴더(텍스처와 같은 방식) 또는 작업 폴더의 assets/sounds/<이름>.wav. 없으면 빈 경로(알림 없이).
-static std::filesystem::path SoundPath(Sfx sfx)
+static std::filesystem::path SoundPath(const char *name)
 {
-    std::string relative = std::string("assets/sounds/") + SOUND_FILES[static_cast<int>(sfx)] + ".wav";
+    std::string relative = std::string("assets/sounds/") + name + ".wav";
     const std::filesystem::path paths[]{ExecutableFolder() / relative, std::filesystem::path(relative)};
     for (const auto &path : paths)
     {
@@ -220,13 +239,29 @@ static const Clip &GetClip(Sfx sfx)
     Clip &clip = clips[static_cast<int>(sfx)];
     if (clip.loaded) { return clip; }
     clip.loaded = true;
-    std::filesystem::path path = SoundPath(sfx);
+    std::filesystem::path path = SoundPath(SOUND_FILES[static_cast<int>(sfx)]);
     if (!path.empty() && LoadWav(path, clip.samples)) { clip.source = SoundSource::File; }
     else
     {
         if (!path.empty()) { std::cerr << "sound: " << path.string() << " 형식이 맞지 않아 합성 소리로 대신한다\n"; }
         clip.samples = Synthesize(sfx);
         clip.source = clip.samples.empty() ? SoundSource::None : SoundSource::Synth;
+    }
+    return clip;
+}
+
+// 음악 파일을 처음 쓸 때 한 번 불러온다(주 스레드에서만). 없거나 형식이 맞지 않으면 빈 소리(음악 없이 넘어간다).
+static const Clip &GetMusicClip(Music music)
+{
+    Clip &clip = musicClips[static_cast<int>(music)];
+    if (clip.loaded) { return clip; }
+    clip.loaded = true;
+    std::filesystem::path path = SoundPath(MUSIC_FILES[static_cast<int>(music)]);
+    if (!path.empty() && LoadWav(path, clip.samples)) { clip.source = SoundSource::File; }
+    else
+    {
+        if (!path.empty()) { std::cerr << "sound: " << path.string() << " 형식이 맞지 않아 음악 없이 진행한다\n"; }
+        clip.samples.clear();
     }
     return clip;
 }
@@ -269,6 +304,25 @@ static void MixBlock(short *out, int count)
             size_t at = static_cast<size_t>(ambiencePosition) % s.size();
             sum += s[at] * ambienceLevel * SOUND_GAINS[static_cast<int>(Sfx::Ambience)];
             ambiencePosition = static_cast<double>((at + 1) % s.size());
+        }
+        // 음악: 크기 배율을 목표 쪽으로 천천히(약 0.3초) 옮기고, 덱마다 겹쳐 넘어가는 비율(fade)을 일정하게 옮긴다.
+        // 두 곡은 서로 다른 소리라 겹치는 동안 크기 합이 줄지 않도록 sin(fade × 90°)로 더한다(같은 힘 크로스페이드).
+        musicLevel += (musicTarget - musicLevel) * 0.00015f;
+        const float fadeStep = 1.0f / (MUSIC_FADE_TIME * RATE);
+        for (MusicDeck &deck : musicDecks)
+        {
+            if (!deck.clip) { continue; }
+            if (deck.fade < deck.fadeTarget) { deck.fade = std::min(deck.fadeTarget, deck.fade + fadeStep); }
+            else if (deck.fade > deck.fadeTarget) { deck.fade = std::max(deck.fadeTarget, deck.fade - fadeStep); }
+            if (deck.fade <= 0.0f && deck.fadeTarget <= 0.0f)
+            {
+                deck.clip = nullptr; // 다 줄어든 곡은 내려놓는다.
+                continue;
+            }
+            const std::vector<float> &s = deck.clip->samples;
+            size_t at = static_cast<size_t>(deck.position) % s.size();
+            sum += s[at] * std::sin(deck.fade * 1.5707963f) * musicLevel * MUSIC_GAIN;
+            deck.position = static_cast<double>((at + 1) % s.size());
         }
         float mixed = sum * MASTER;
         peakBeforeClip = std::max(peakBeforeClip, std::abs(mixed));
@@ -421,6 +475,51 @@ void SetAmbienceLevel(float level)
     ambienceTarget = std::clamp(level, 0.0f, 1.0f);
 }
 
+// 곡 바꾸기(mixLock을 잡은 채로 부른다): 지금 곡이 있는 덱은 줄이고, 다른 덱(비었거나 줄어드는 중인 덱)에 새 곡을 처음부터 올린다.
+// 새 곡이 이미 줄어드는 중인 덱에 있으면(되돌아온 경우) 그 덱을 다시 올린다.
+static void SwitchMusic(int music, const Clip *clip)
+{
+    if (music == currentMusic) { return; }
+    currentMusic = music;
+    MusicDeck *rising = nullptr;
+    for (MusicDeck &deck : musicDecks)
+    {
+        if (deck.clip == clip && clip) { rising = &deck; }
+        else { deck.fadeTarget = 0.0f; }
+    }
+    if (!clip) { return; }
+    if (!rising)
+    {
+        // 빈 덱을 쓰고, 둘 다 차 있으면 더 작은(더 많이 줄어든) 덱을 끊고 쓴다.
+        rising = !musicDecks[0].clip ? &musicDecks[0] : !musicDecks[1].clip ? &musicDecks[1]
+                 : (musicDecks[0].fade <= musicDecks[1].fade ? &musicDecks[0] : &musicDecks[1]);
+        *rising = MusicDeck{clip, 0.0, 0.0f, 0.0f};
+    }
+    rising->fadeTarget = 1.0f;
+}
+
+void PlayMusic(Music music)
+{
+    if (muted || music == Music::Count) { return; }
+    const Clip &clip = GetMusicClip(music);
+    if (clip.samples.size() < 2)
+    {
+        std::lock_guard<std::mutex> guard(mixLock);
+        SwitchMusic(static_cast<int>(music), nullptr); // 파일이 없는 곡: 앞 곡만 줄이고 조용히.
+        return;
+    }
+    if (!OpenDevice()) { return; }
+    std::lock_guard<std::mutex> guard(mixLock);
+    SwitchMusic(static_cast<int>(music), &clip);
+}
+
+void SetMusicLevel(float level)
+{
+    if (muted) { return; }
+    std::lock_guard<std::mutex> guard(mixLock);
+    musicTarget = std::clamp(level, 0.0f, 1.0f);
+}
+
 void SetSoundMuted(bool value)
 {
     muted = value;
@@ -428,6 +527,8 @@ void SetSoundMuted(bool value)
     std::lock_guard<std::mutex> guard(mixLock);
     for (Voice &voice : voices) { voice.active = false; }
     ambienceTarget = 0.0f;
+    for (MusicDeck &deck : musicDecks) { deck = MusicDeck{}; }
+    currentMusic = -1;
 }
 
 void ShutdownSound()
@@ -471,7 +572,31 @@ int RunSoundTest()
     }
     std::printf("파일 %d, 합성 %d, 없음 %d (없음은 알림이며 실패가 아니다)\n", files, synths, missing);
 
-    // 1) 장치 없이 섞기만: 있는 소리를 모두 한꺼번에(가장 나쁜 겹침) + 주변음, 2초 분량.
+    // 배경 음악: 파일에서 읽었는지, 길이·최대 진폭, 기본 크기(MUSIC_GAIN)를 곱한 값, 반복 이음매(끝 → 처음)의 표본 차.
+    int musicFiles = 0;
+    for (int i = 0; i < static_cast<int>(Music::Count); ++i)
+    {
+        const Clip &clip = GetMusicClip(static_cast<Music>(i));
+        float peak = 0.0f;
+        bool finite = true;
+        for (float sample : clip.samples)
+        {
+            finite = finite && std::isfinite(sample);
+            peak = std::max(peak, std::abs(sample));
+        }
+        float seam = clip.samples.size() >= 2 ? std::abs(clip.samples.back() - clip.samples.front()) : 0.0f;
+        float scaled = peak * MUSIC_GAIN * MASTER;
+        std::printf("%-12s %-4s %7.2f %7.3f %7.3f  이음매 차 %.3f\n", MUSIC_FILES[i], SourceName(clip.source),
+                    static_cast<double>(clip.samples.size()) / RATE, static_cast<double>(peak), static_cast<double>(scaled),
+                    static_cast<double>(seam));
+        if (!finite || scaled > 1.0f) { ++failures; }
+        musicFiles += clip.source == SoundSource::File ? 1 : 0;
+    }
+    std::printf("음악 파일 %d / %d (없는 곡은 음악 없이 넘어간다)\n", musicFiles, static_cast<int>(Music::Count));
+
+    // 1) 장치 없이 섞기만: 있는 소리를 모두 한꺼번에(가장 나쁜 겹침) + 주변음 + 음악, 2초 분량.
+    //    음악은 스테이지 1 곡으로 시작해 0.7초에 메뉴 곡으로 바꿔, 두 곡이 겹쳐 넘어가는 동안까지 함께 섞는다.
+    int crossfadeBlocks = 0;
     {
         std::lock_guard<std::mutex> guard(mixLock);
         for (int i = 0; i < static_cast<int>(Sfx::Count); ++i)
@@ -483,12 +608,26 @@ int RunSoundTest()
             ambienceClip = &clips[static_cast<int>(Sfx::Ambience)];
             ambienceTarget = ambienceLevel = 1.0f;
         }
+        const Clip &first = musicClips[static_cast<int>(Music::Stage1)], &second = musicClips[static_cast<int>(Music::Menu)];
+        musicTarget = musicLevel = 1.0f;
+        if (first.samples.size() >= 2) { SwitchMusic(static_cast<int>(Music::Stage1), &first); }
         short block[BUFFER_SAMPLES];
-        for (int n = 0; n < SAMPLE_RATE * 2 / BUFFER_SAMPLES; ++n) { MixBlock(block, BUFFER_SAMPLES); }
+        const int blocks = SAMPLE_RATE * 2 / BUFFER_SAMPLES, switchAt = static_cast<int>(0.7f * RATE) / BUFFER_SAMPLES;
+        for (int n = 0; n < blocks; ++n)
+        {
+            if (n == switchAt && second.samples.size() >= 2) { SwitchMusic(static_cast<int>(Music::Menu), &second); }
+            MixBlock(block, BUFFER_SAMPLES);
+            if (musicDecks[0].clip && musicDecks[1].clip) { ++crossfadeBlocks; } // 두 곡이 함께 나는 블록.
+        }
+        for (MusicDeck &deck : musicDecks) { deck = MusicDeck{}; }
+        currentMusic = -1;
     }
-    std::printf("섞기(동시 %d개 + 주변음, 2초): 누르기 전 최대 %.3f, 1을 넘은 표본 %llu개, 내보낸 최대 %.3f\n", MAX_VOICES,
+    std::printf("섞기(동시 %d개 + 주변음 + 음악, 2초): 누르기 전 최대 %.3f, 1을 넘은 표본 %llu개, 내보낸 최대 %.3f\n", MAX_VOICES,
                 static_cast<double>(peakBeforeClip), overflowSamples, static_cast<double>(peakOutput));
+    std::printf("음악 크로스페이드: 두 곡이 함께 난 시간 %.2f초(목표 %.1f초)\n",
+                static_cast<double>(crossfadeBlocks * BUFFER_SAMPLES) / RATE, static_cast<double>(MUSIC_FADE_TIME));
     if (peakOutput > 1.0f) { ++failures; }
+    if (musicFiles >= 2 && std::abs(static_cast<float>(crossfadeBlocks * BUFFER_SAMPLES) / RATE - MUSIC_FADE_TIME) > 0.05f) { ++failures; }
 
     // 발굽 10번을 한꺼번에: 발굽 자리는 MAX_HOOVES개를 넘지 않는다.
     {
@@ -513,6 +652,8 @@ int RunSoundTest()
         {
             if (i != static_cast<int>(Sfx::Ambience) && clips[i].samples.size() >= 2) { StartVoice(clips[i], SOUND_GAINS[i], 1.0f); }
         }
+        const Clip &music = musicClips[static_cast<int>(Music::Stage2)];
+        if (music.samples.size() >= 2) { SwitchMusic(static_cast<int>(Music::Stage2), &music); }
     }
     if (OpenDevice())
     {

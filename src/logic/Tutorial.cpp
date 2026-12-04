@@ -239,7 +239,7 @@ const char *PanelText(const GameState &state)
 {
     switch (state.tutorial.hint)
     {
-    case FORK_HINT: return "길이 갈라져! 우는 소리가 나는 쪽이 험한 길이야.";
+    case FORK_HINT: return "길이 갈라져! 들소 표지판 쪽이 위험한 길이야."; // 갈림길 벽의 위험 판(들소)이 걸린 쪽.
     case static_cast<int>(ObstacleType::FireWall):
         return "불길은 코끼리가 꺼 줘! 갈아타고 불길 앞에서 Space 눌러.";
     case static_cast<int>(ObstacleType::River):

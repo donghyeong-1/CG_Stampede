@@ -9,15 +9,18 @@
 constexpr float JUNCTION_HALF = CANYON_HALF_WIDTH + 0.7f; // 갈림길 가운데 네모의 반폭(= 바닥 반폭).
 constexpr float JUNCTION_CORNER = 13.5f; // 안쪽 모퉁이 바위가 덮는 거리(갈림길 가운데에서). 두 구간의 절벽이 겹쳐 지워지는 자리를 메운다.
 constexpr float JUNCTION_LOW_HEIGHT = 4.0f; // 카메라가 꺾으며 지나가는 정면 앞턱의 최대 높이(카메라 눈높이 약 9.3m 아래). 모퉁이는 1.9~3.2m.
-constexpr float FORK_SIGN_DISTANCE = 20.0f; // 표지판을 세우는 자리: 갈림길 이만큼 앞.
+// 옛 길가 표지판 자리(갈림길 이만큼 앞). 표지판은 이제 갈림길 정면 앞턱에 걸지만(V5), 구조물(Props.cpp)은 이 자리를 계속 비워 둔다.
+constexpr float FORK_SIGN_DISTANCE = 20.0f;
 // 갈림길 양쪽 길(아직 고르지 않았거나 고르지 않은 쪽)을 실제 구간과 같은 모습(바닥·절벽)으로 미리 그리는 길이(m).
 // 넘는 순간 고른 쪽이 그대로 이어지도록 낙석 더미로 막지 않고, 끝만 흙먼지 안개로 가린다(Config.h의 BRANCH_PREVIEW_LENGTH 대신).
 constexpr float BRANCH_VIEW_LENGTH = 35.0f;
 
 // 갈림길 leg(1 이상, legs[leg].zStart 지점)의 바위들: 정면 절벽, 쐐기 바위, 안쪽 모퉁이 두 곳.
 void DrawJunction(const GameState &state, int leg);
-// 갈림길 앞 표지판 두 장(왼쪽 길가 = +X, 오른쪽 길가 = -X). 판에는 그 길의 첫 장애물에 맞는 동물 그림과 화살표.
-void DrawForkSigns(const GameState &state, int leg);
+// 갈림길 정면 앞턱(다가오는 쪽을 보는 벽)에 건 표지판 두 장: 쐐기 바위의 왼쪽(+X) = 왼쪽 길, 오른쪽(-X) = 오른쪽 길.
+// 험한 쪽은 위험 판(들소) + 아기 얼굴 판, 쉬운 쪽은 안전 판. 험한 쪽이 없는 갈림길은 첫 장애물에 맞는 동물 그림과 화살표.
+// sink: 꺾은 뒤 지나온 구간과 함께 가라앉히는 깊이(m, 0이면 제자리).
+void DrawForkSigns(const GameState &state, int leg, float sink);
 // 고르지 않은 쪽(또는 아직 고르지 않은) 길의 미리 보기 끝(갈림길에서 BRANCH_VIEW_LENGTH)을 가리는 흙먼지 안개.
 // 부모는 그 미리 보기 길의 행렬(BranchMatrix)이고 좌표는 그 구간의 규칙 좌표다.
 void DrawBranchBlock(const GameState &state, int leg);

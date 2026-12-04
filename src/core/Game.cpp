@@ -1042,6 +1042,45 @@ static void UpdateWindowTitle()
     }
 }
 
+// 지금 스테이지의 곡: 훈련장 = 스테이지 1 곡, 그 밖에는 바닥·하늘과 같은 기준(CurrentStage의 바닥 텍스처 번호 = 분위기:
+// 0 협곡, 1 잿빛 숲, 2 강기슭). 기록 모드는 CurrentStage가 그 바퀴의 스테이지를 주므로 바퀴가 바뀌면 그 분위기의 곡으로 넘어간다.
+static Music StageMusic()
+{
+    if (gameState.playMode != PlayMode::Record && gameState.stageIndex == TUTORIAL_STAGE) { return Music::Stage1; }
+    int mood = std::clamp(CurrentStage(gameState).floorTexture, 0, 2);
+    return static_cast<Music>(static_cast<int>(Music::Stage1) + mood);
+}
+
+// 배경 음악 고르기(매 프레임): 타이틀·스테이지 선택 = 메뉴 곡, 인트로·플레이 = 스테이지 곡, 결과 = 잠깐 스테이지 곡을 줄였다가
+// 메뉴 곡으로. 일시정지 중과 안내 종이가 떠 있을 때는 더 작게. 같은 곡이면 섞개가 그대로 이어 간다.
+static void UpdateMusic()
+{
+    static constexpr float RESULT_MUSIC_DELAY = 1.6f; // 결과 화면의 성공·실패 소리가 지나간 뒤 메뉴 곡으로 넘어가는 시각(초).
+    Music music = Music::Menu;
+    float level = 1.0f;
+    switch (gameState.mode)
+    {
+    case GameMode::Title:
+    case GameMode::StageSelect: break;
+    case GameMode::Intro: music = StageMusic(); break;
+    case GameMode::Playing:
+        music = StageMusic();
+        if (gameState.paused) { level = 0.4f; }
+        else if (gameState.tutorial.panelOpen) { level = 0.55f; }
+        break;
+    case GameMode::Result:
+        if (screenTime < RESULT_MUSIC_DELAY)
+        {
+            music = StageMusic();
+            level = 0.3f;
+        }
+        else { level = 0.8f; }
+        break;
+    }
+    PlayMusic(music);
+    SetMusicLevel(level);
+}
+
 void Update(float dt)
 {
     elapsed += dt;
@@ -1082,6 +1121,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Playing) { ambience = gameState.paused ? 0.0f : 1.0f; }
     if (gameState.mode == GameMode::Intro) { ambience = 1.0f; }
     SetAmbienceLevel(ambience);
+    if (showcaseView < 0) { UpdateMusic(); } // 전시 장면(검증용 고정 화면)에는 음악을 틀지 않는다.
     UpdateWindowTitle();
 }
 

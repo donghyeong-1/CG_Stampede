@@ -18,8 +18,17 @@ void PlaySfx(Sfx sfx, float gain = 1.0f, float pitch = 1.0f);
 void PlayHoof(int animal);
 // 주변음(불 타는 소리 + 바람, 반복)의 크기: 0이면 멈춘다(일시정지), 1이면 플레이 중의 크기. 섞개가 부드럽게 옮겨 간다.
 void SetAmbienceLevel(float level);
+
+// 배경 음악(assets/sounds/music_<이름>.wav, 끝에서 처음으로 이어 반복). 순서는 Sound.cpp의 MUSIC_FILES와 같다.
+enum class Music { Menu, Stage1, Stage2, Stage3, Count };
+// 곡을 바꾼다(같은 곡이면 그대로 이어 간다). 바뀌면 약 0.6초 동안 앞 곡은 줄고 새 곡은 처음부터 커진다(크로스페이드).
+// 파일이 없으면 음악 없이 조용히 넘어간다.
+void PlayMusic(Music music);
+// 음악 크기 배율(1 = 기본, 일시정지·안내 종이·결과 화면에서는 낮춘다). 섞개가 약 0.3초에 걸쳐 부드럽게 옮겨 간다.
+void SetMusicLevel(float level);
 void SetSoundMuted(bool muted);
 // 프로그램을 끝낼 때 한 번: 섞개 스레드를 멈추고 장치를 닫는다.
 void ShutdownSound();
-// --soundtest: 창 없이 모든 소리를 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 섞개를 소리 없이 2초 돌려 닫는다. 실패 수를 반환.
+// --soundtest: 창 없이 모든 소리와 음악을 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 효과음 전부 + 주변음 + 음악
+// (곡을 바꾸는 크로스페이드 포함)을 함께 섞어 넘치지 않는지 본 뒤, 섞개를 소리 없이 2초 돌려 닫는다. 실패 수를 반환.
 int RunSoundTest();

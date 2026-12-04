@@ -419,6 +419,28 @@ static void DrawGlowHeart(const glm::mat4 &parent, const glm::vec3 &position, fl
     BabyGlowCube(tip, glm::vec3(0.0f), {0.56f, 0.56f, 0.38f}, pink);
 }
 
+// 탄 동물 종류별 등 윗면(Models.cpp의 몸통 상자 값)과 그 안에 맞춘 마름모 자리.
+// 등 윗면: 가젤 폭 0.55 × 길이 1.3, 들소 1.0 × 1.8(앞쪽 z > 0.09는 혹), 코끼리 1.4 × 2.3, 하마 덮개 1.1 × 1.8.
+// 원숭이는 등 가운데(z = 0)에 앉으므로 아기 자리는 z < 0 쪽만 쓴다. 아기 발(크기 1에서 |x| ≤ 0.12, |z| ≤ 0.16)이 등 안에
+// 들어오도록 간격을 정하고, 등이 좁고 짧은 가젤은 아기를 작게 한다(--tracktest가 네 동물 × 아기 네 종 × 세 자리를 검사).
+BackSeats BackSeatsFor(AnimalType type)
+{
+    switch (type)
+    {
+    case AnimalType::Gazelle: return {0.14f, 0.32f, 0.50f, 0.54f, 0.275f, -0.65f};
+    case AnimalType::Elephant: return {0.34f, 0.50f, 0.90f, 0.78f, 0.70f, -1.15f};
+    case AnimalType::Hippo: return {0.28f, 0.42f, 0.70f, 0.72f, 0.55f, -0.90f};
+    default: return {0.26f, 0.42f, 0.72f, 0.70f, 0.50f, -0.90f}; // 들소.
+    }
+}
+
+glm::vec3 BackSeatOffset(const BackSeats &seats, int slot)
+{
+    if (slot == 0) { return {seats.sideX, 0.0f, -seats.midBack}; }  // 가운데 왼쪽(+X).
+    if (slot == 1) { return {-seats.sideX, 0.0f, -seats.midBack}; } // 가운데 오른쪽(-X).
+    return {0.0f, 0.0f, -seats.rearBack};                           // 뒤 꼭짓점.
+}
+
 void DrawBabies(const GameState &state, float time)
 {
     const int count = std::clamp(state.babyCount, 0, BABIES_PER_STAGE);
@@ -471,29 +493,27 @@ void DrawBabies(const GameState &state, float time)
     const Animal *mount = player.isJumping ? nullptr : FindAnimal(state, player.mountedAnimalId);
     const glm::mat4 rideBase = mount ? AnimalDrawBase(state, *mount) : PlayerDrawBase(state);
     const glm::vec3 anchor = mount ? RiderPosition(*mount) : player.position;
-    // 자리: 원숭이(토끼)에서 firstBack만큼 떨어진 뒤쪽부터 seatStep 간격. 등이 넓은 동물(들소·코끼리·하마)은
-    // 좌우로 stagger만큼 어긋나게 앉혀 앞뒤 간격을 줄이고, 등이 좁은 가젤은 한 줄로 앉힌다.
-    float firstBack = 0.72f, seatStep = 0.42f, stagger = 0.0f;
-    if (mount)
+    // 마름모 대형(사용자 지시 V5): 앞 꼭짓점 = 원숭이(토끼, 지금 자리), 가운데 왼쪽·오른쪽 = 첫째·둘째, 뒤 꼭짓점 = 셋째.
+    // 점프 중에는 뛰어갈 동물의 대형 그대로 원숭이를 따라간다(착지 순간 자리가 튀지 않게).
+    const Animal *formationAnimal = mount ? mount : FindAnimal(state, player.jumpTargetId);
+    const BackSeats seats = BackSeatsFor(formationAnimal ? formationAnimal->type : AnimalType::Bison);
+    // 들소 돌진은 몸을 앞으로 6° 숙여 그린다(Models.cpp AnimalModel). 등에 앉은 아기도 같은 기울기로 따라간다.
+    glm::mat4 tilt(1.0f);
+    if (mount && mount->type == AnimalType::Bison && player.abilityActive)
     {
-        switch (mount->type)
-        {
-        case AnimalType::Gazelle: firstBack = 0.56f; seatStep = 0.3f; stagger = 0.0f; break;
-        case AnimalType::Bison: firstBack = 0.74f; seatStep = 0.36f; stagger = 0.17f; break;
-        case AnimalType::Elephant: firstBack = 0.8f; seatStep = 0.42f; stagger = 0.27f; break;
-        case AnimalType::Hippo: firstBack = 0.76f; seatStep = 0.4f; stagger = 0.24f; break;
-        }
+        glm::vec3 pivot = mount->position + glm::vec3(0.0f, mount->yOffset, 0.0f);
+        // 오른쪽부터 적용: 동물 중심으로 옮겨(T) → X축으로 6° 숙이고(R) → 제자리로(T).
+        tilt = glm::translate(glm::mat4(1.0f), pivot) * glm::rotate(glm::mat4(1.0f), glm::radians(6.0f), AXIS_X) *
+               glm::translate(glm::mat4(1.0f), -pivot);
     }
-    const float seatScale = mount && mount->type == AnimalType::Gazelle ? 0.62f : 0.73f; // 지난 0.56의 1.3배(가젤은 등이 좁아 조금 작게).
+    const float seatScale = seats.scale;
 
     SetWorldBase(rideBase);
     const glm::mat4 invRideBase = glm::inverse(rideBase);
     for (int slot = 0; slot < rescuedCount; ++slot)
     {
         const Baby &baby = state.babies[rescuedOrder[slot]];
-        float side = slot == 1 ? 1.0f : (slot == 2 ? -1.0f : 0.0f);
-        glm::vec3 seatPos = anchor + glm::vec3(side * stagger, mount ? 0.0f : -0.04f * static_cast<float>(slot + 1),
-                                               -(firstBack + seatStep * static_cast<float>(slot)));
+        glm::vec3 seatPos = glm::vec3(tilt * glm::vec4(anchor + BackSeatOffset(seats, slot), 1.0f));
 
         float dtRescue = state.time - baby.rescueTime;
         bool justRescued = baby.rescueTime >= 0.0f && dtRescue >= 0.0f;

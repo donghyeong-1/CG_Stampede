@@ -2,6 +2,7 @@
 #include "logic/Camera.h"
 #include "logic/Picking.h"
 #include "logic/Stage.h"
+#include "model/Babies.h"
 #include "model/Junction.h"
 #include "model/Scene.h"
 #include "model/Track.h"
@@ -304,6 +305,59 @@ static void TestTurnRate()
     Check(std::abs(yaw[0] - yaw[1]) < 1.0e-3f && turned > 0.93f, "카메라: 방향 보간이 프레임 속도와 무관하고 0.4초에 93% 넘게 돈다");
 }
 
+// 등에 탄 아기의 마름모 자리(V5): 네 동물 × 아기 네 종 × 세 자리에서, 아기 상자를 그리지 않고 기록해
+// ① 가장 낮은 점(발)이 등 윗면 높이에 닿고(뜨지 않고 파묻히지 않음) ② 발 근처(등 위 0.1m 안)의 모든 꼭짓점이 등 윗면
+// 사각형(|x| ≤ 반폭, z ≥ 뒤 끝) 안에 있는지 본다. 웃는 아기가 통통 뛰는 동작의 바닥(time = 0)에서 잰다.
+static void TestBackSeats()
+{
+    const AnimalType types[4]{AnimalType::Gazelle, AnimalType::Bison, AnimalType::Elephant, AnimalType::Hippo};
+    const char *names[4]{"가젤", "들소", "코끼리", "하마"};
+    int bad = 0;
+    for (int m = 0; m < 4; ++m)
+    {
+        const BackSeats seats = BackSeatsFor(types[m]);
+        const float backY = AnimalBackHeight(types[m]);
+        float worstFloat = 0.0f, worstOut = 0.0f;
+        for (int b = 0; b < 4; ++b)
+        {
+            for (int slot = 0; slot < 3; ++slot)
+            {
+                glm::vec3 seat = BackSeatOffset(seats, slot) + glm::vec3(0.0f, backY, 0.0f);
+                // 오른쪽부터 적용: 등에 앉는 크기(S) → 자리(T). DrawBabies의 등 자리 행렬과 같은 꼴.
+                glm::mat4 model = glm::translate(glm::mat4(1.0f), seat) * glm::scale(glm::mat4(1.0f), glm::vec3(seats.scale));
+                std::vector<glm::mat4> boxes;
+                SetBabyBoxRecorder(&boxes);
+                DrawBaby(model, types[b], true, 0.0f);
+                SetBabyBoxRecorder(nullptr);
+                float minY = 1.0e9f;
+                std::vector<glm::vec3> corners;
+                for (const glm::mat4 &box : boxes)
+                {
+                    for (int c = 0; c < 8; ++c)
+                    {
+                        glm::vec3 local((c & 1) ? 0.5f : -0.5f, (c & 2) ? 0.5f : -0.5f, (c & 4) ? 0.5f : -0.5f);
+                        corners.push_back(glm::vec3(box * glm::vec4(local, 1.0f)));
+                        minY = std::min(minY, corners.back().y);
+                    }
+                }
+                float lift = minY - backY;
+                float out = 0.0f;
+                for (const glm::vec3 &c : corners)
+                {
+                    if (c.y > backY + 0.1f) { continue; }
+                    out = std::max(out, std::max(std::abs(c.x) - seats.halfWidth, seats.backEnd - c.z));
+                }
+                worstFloat = std::max(worstFloat, std::abs(lift));
+                worstOut = std::max(worstOut, out);
+                if (lift > 0.06f || lift < -0.04f || out > 0.0f) { ++bad; }
+            }
+        }
+        std::printf("    %s 등: 발 높이 차 최대 %.3fm, 등 밖으로 나간 거리 최대 %.3fm (아기 크기 %.2f)\n", names[m], worstFloat,
+                    std::max(worstOut, 0.0f), seats.scale);
+    }
+    Check(bad == 0, "등에 탄 아기: 네 동물 모두 마름모 세 자리의 발이 등 윗면에 닿고 등 밖으로 나가지 않는다");
+}
+
 int RunTrackTest()
 {
     failures = 0;
@@ -311,6 +365,7 @@ int RunTrackTest()
     TestPicking();
     TestTurnRate();
     TestCameraSweep();
+    TestBackSeats();
     ResetCamera(glm::vec3(0.0f), 0.0f);
     std::printf("%s (%d failed)\n", failures == 0 ? "TRACKTEST OK" : "TRACKTEST FAILED", failures);
     return failures;
