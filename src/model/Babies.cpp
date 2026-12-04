@@ -380,7 +380,7 @@ void DrawBabies(const GameState &state, float time)
         glm::mat4 model = glm::translate(glm::mat4(1.0f), baby.position) *
                           glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y);
         DrawBaby(model, baby.type, false, time + static_cast<float>(i) * 0.7f);
-        DrawTearBeacon(baby.position, time + static_cast<float>(i) * 1.1f);
+        if (!baby.missed) { DrawTearBeacon(baby.position, time + static_cast<float>(i) * 1.1f); }
     }
 
     // 2) 구한 아기: 구한 순서대로 정렬해 탄 동물 등(원숭이·토끼 뒤)에 한 줄로 앉아 웃는다(최대 3마리).

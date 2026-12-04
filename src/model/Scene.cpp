@@ -320,7 +320,9 @@ static void DrawOncomers(const GameState &state, float time, bool decorations)
     for (size_t i = 0; i < count; ++i)
     {
         const Oncomer &oncomer = state.oncomers[i];
+        if (oncomer.passed && !oncomer.active) { continue; }
         if (!oncomer.active) { oncomerActiveStart[i] = -1.0f; }
+        else if (oncomer.activeTime >= 0.0f) { oncomerActiveStart[i] = oncomer.activeTime; }
         else if (oncomerActiveStart[i] < 0.0f || state.time < oncomerActiveStart[i]) { oncomerActiveStart[i] = state.time; }
 
         // 지나간 뒤에도 화면 뒤로 사라질 때까지 그린다.
