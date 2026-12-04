@@ -23,7 +23,7 @@ void CloseTutorialPanel(GameState &state);
 // 체력은 줄지 않는다(ApplyHurt가 튜토리얼에서는 체력을 건드리지 않는다).
 void RestartTutorialStep(GameState &state);
 
-// 본 스테이지: 다음 장애물이 처음 보는 종류(불길 장벽·강)이고 HINT_DISTANCE 안에 들어오면
+// 첫 갈림길 또는 처음 보는 장애물(불길 장벽·강)이 안내 거리 안에 들어오면
 // state.hintsShown에 비트를 켜고 패널을 한 번 띄운다. 튜토리얼에서는 하지 않는다(StepSimulation이 부른다).
 void CheckFirstMeeting(GameState &state);
 
@@ -31,7 +31,7 @@ void CheckFirstMeeting(GameState &state);
 const char *TutorialTitle(TutorialStep step);
 const char *TutorialText(TutorialStep step);
 
-// 지금 떠 있는 패널의 제목·문구: 첫 만남 안내(state.tutorial.hint ≥ 0)면 그 장애물 안내, 아니면 튜토리얼 단계 안내.
+// 지금 떠 있는 패널의 제목·문구: 첫 만남 안내(state.tutorial.hint ≥ 0) 또는 튜토리얼 단계 안내.
 const char *PanelTitle(const GameState &state);
 const char *PanelText(const GameState &state);
 

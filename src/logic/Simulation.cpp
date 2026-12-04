@@ -102,12 +102,15 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
         animal.yOffset -= FALL_SPEED * dt;
         return;
     }
-    if (animal.segment > state.player.checkpoint) // 아직 플레이어가 오지 않은 구간: 제자리 대기.
+    const TrackLeg &leg = state.legs[state.legIndex];
+    bool waitingAtEntry = state.legIndex > 0 && state.player.position.z < leg.zStart + FORK_ENTRY_MARGIN;
+    if (animal.segment > state.player.checkpoint || waitingAtEntry) // 아직 플레이어가 오지 않은 구간: 제자리 대기.
     {
         animal.waiting = true;
         return;
     }
-    const float endZ = state.stageLength + 6.0f;
+    float endZ = state.stageLength + 6.0f;
+    if (state.legIndex + 1 < state.legCount) { endZ = std::max(animal.position.z, leg.zEnd - FORK_ANIMAL_GAP); }
     bool swimming = InRiver(state, animal); // 강에 들어갈 수 있는 것은 하마뿐이다(다른 동물은 강 앞에서 멈춘다).
     float speed = animal.speed;
     if (swimming) { speed *= RIVER_SPEED_SCALE; }
@@ -201,7 +204,7 @@ static void UpdateJump(GameState &state, float dt)
     }
     player.mountedAnimalId = target->id;
     player.jumpTargetId = -1;
-    target->segment = 0; // 한 번 탄 동물은 내린 뒤에도 계속 달린다.
+    target->segment = state.legEntryCheckpoint; // 한 번 탄 동물은 내린 뒤에도 그 구간에서 계속 달린다.
     target->waiting = false;
     player.position = RiderPosition(*target);
 }
@@ -302,6 +305,25 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
     }
 }
 
+static void CheckFork(GameState &state, Animal &mount)
+{
+    if (state.legIndex + 1 >= state.legCount) { return; }
+    const TrackLeg &leg = state.legs[state.legIndex];
+    if (mount.position.z < leg.zEnd) { return; }
+
+    float side = mount.position.x * STEER_RIGHT_SIGN;
+    if (std::abs(side) > FORK_CENTER_HALF)
+    {
+        EnterNextLeg(state, side < 0.0f ? -1 : 1);
+        return;
+    }
+
+    // 피해 연출에서는 아직 꺾기 전 구간의 끝에 선다.
+    mount.position.z = std::nextafter(leg.zEnd, leg.zStart);
+    state.player.position = RiderPosition(mount);
+    ApplyHurt(state, HurtCause::Fork);
+}
+
 // 피해 연출(추락) 후 체크포인트에서 복귀하거나, 체력이 0이면 실패로 끝낸다. 튜토리얼은 단계 시작 지점으로 돌아간다.
 static void UpdateHurt(GameState &state, float dt)
 {
@@ -336,6 +358,10 @@ static void UpdateHurt(GameState &state, float dt)
     {
         RestartTutorialStep(state); // 튜토리얼: 이 단계의 시작 지점에서 다시, 안내 패널도 다시 연다.
     }
+    else if (player.hurtCause == HurtCause::Fork)
+    {
+        RespawnBeforeFork(state);
+    }
     else
     {
         SpawnHerd(state, player.checkpoint); // 가까운 안전 구간에서 탑승 상태로 복귀.
@@ -366,8 +392,9 @@ void ApplyHurt(GameState &state, HurtCause cause)
 {
     PlayerState &player = state.player;
     if (player.respawnTimer > 0.0f || player.invincibleLeft > 0.0f) { return; }
-    bool tutorial = state.tutorial.active;
-    if (!tutorial) { player.hp = std::max(0, player.hp - 1); } // 튜토리얼에서는 체력이 줄지 않는다.
+    bool practice = state.tutorial.active || (cause == HurtCause::Fork && state.stageIndex == 0 && state.legIndex == 0);
+    if (!practice) { player.hp = std::max(0, player.hp - 1); } // 연습 구간은 체력을 유지한다.
+    ClearInputBuffer(state);
     player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
     player.isJumping = false;
@@ -382,23 +409,43 @@ void ApplyHurt(GameState &state, HurtCause cause)
     case HurtCause::Log: text = "통나무에 부딪혔다"; break;
     case HurtCause::Fire: text = "불길에 닿았다"; break;
     case HurtCause::Water: text = "물에 빠졌다"; break;
+    case HurtCause::Fork: text = "갈림길 바위에 부딪혔다"; break;
     default: return;
     }
     Notify(state, text);
 }
 
-bool StartJump(GameState &state, int targetAnimalId)
+void ClearInputBuffer(GameState &state)
 {
-    PlayerState &player = state.player;
-    if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f)
-    {
-        return false;
-    }
-    const Animal *mount = FindAnimal(state, player.mountedAnimalId);
-    const Animal *target = FindAnimal(state, targetAnimalId);
-    if (!mount || !target || target->id == mount->id) { return false; }
+    state.player.bufferedAbilityLeft = 0.0f;
+    state.player.bufferedJumpLeft = 0.0f;
+    state.player.bufferedJumpTargetId = -1;
+}
+
+static bool CanAcceptInput(const GameState &state)
+{
+    return state.mode == GameMode::Playing && !state.paused && !state.tutorial.panelOpen &&
+           state.player.respawnTimer <= 0.0f;
+}
+
+static bool LandingSoon(const PlayerState &player)
+{
+    return player.jumpTime + INPUT_BUFFER_TIME >= JUMP_TIME;
+}
+
+static bool JumpStaysInLeg(const GameState &state, float originZ, float targetZ)
+{
+    const TrackLeg &leg = state.legs[state.legIndex];
+    if (state.legIndex > 0 && targetZ < leg.zStart) { return false; }
+    if (state.legIndex + 1 >= state.legCount) { return true; }
+    float lastJumpZ = leg.zEnd - FORK_ANIMAL_GAP;
+    return originZ <= lastJumpZ && targetZ <= lastJumpZ;
+}
+
+static bool CanReachJumpTarget(GameState &state, const glm::vec3 &origin, const Animal &target)
+{
     // 강 전체가 원숭이와 대상 사이에 있으면 건너뛸 수 없다(강은 사거리보다 길다).
-    float nearZ = std::min(player.position.z, target->position.z), farZ = std::max(player.position.z, target->position.z);
+    float nearZ = std::min(origin.z, target.position.z), farZ = std::max(origin.z, target.position.z);
     for (const Obstacle &obstacle : state.obstacles)
     {
         if (obstacle.type != ObstacleType::River) { continue; }
@@ -408,12 +455,39 @@ bool StartJump(GameState &state, int targetAnimalId)
             return false;
         }
     }
-    if (glm::distance(target->position, player.position) > JUMP_RANGE)
+    if (glm::distance(target.position, origin) > JUMP_RANGE)
     {
         Notify(state, "너무 멀다", 0.8f);
         return false;
     }
+    return true;
+}
 
+bool StartJump(GameState &state, int targetAnimalId)
+{
+    if (!CanAcceptInput(state)) { return false; }
+    PlayerState &player = state.player;
+    const Animal *target = FindAnimal(state, targetAnimalId);
+    if (!target || target->id == player.mountedAnimalId || target->id == player.jumpTargetId) { return false; }
+    if (player.isJumping)
+    {
+        if (LandingSoon(player) && !IsFalling(*target) && JumpStaysInLeg(state, player.jumpEnd.z, target->position.z) &&
+            CanReachJumpTarget(state, player.jumpEnd, *target))
+        {
+            player.bufferedJumpTargetId = targetAnimalId;
+            player.bufferedJumpLeft = INPUT_BUFFER_TIME;
+        }
+        return false;
+    }
+    const Animal *mount = FindAnimal(state, player.mountedAnimalId);
+    if (!mount || !JumpStaysInLeg(state, player.position.z, target->position.z) ||
+        !CanReachJumpTarget(state, player.position, *target))
+    {
+        return false;
+    }
+
+    player.bufferedJumpLeft = 0.0f;
+    player.bufferedJumpTargetId = -1;
     player.isJumping = true;
     player.jumpTargetId = target->id;
     player.jumpTime = 0.0f;
@@ -446,18 +520,25 @@ static bool SprayWater(GameState &state, const Animal &elephant)
 
 bool UseAbility(GameState &state)
 {
+    if (!CanAcceptInput(state)) { return false; }
     PlayerState &player = state.player;
-    if (state.mode != GameMode::Playing || state.tutorial.panelOpen || player.isJumping || player.respawnTimer > 0.0f)
+    if (player.isJumping)
     {
+        if (LandingSoon(player) && player.abilityCooldownLeft <= INPUT_BUFFER_TIME)
+        {
+            player.bufferedAbilityLeft = INPUT_BUFFER_TIME;
+        }
         return false;
     }
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     if (!mount) { return false; }
     if (player.abilityCooldownLeft > 0.0f)
     {
-        Notify(state, "아직 못 쓴다", 0.8f);
+        if (player.abilityCooldownLeft <= INPUT_BUFFER_TIME) { player.bufferedAbilityLeft = INPUT_BUFFER_TIME; }
+        else { Notify(state, "아직 못 쓴다", 0.8f); }
         return false;
     }
+    player.bufferedAbilityLeft = 0.0f;
     player.abilityActive = true;
     player.abilityTimeLeft = ABILITY_DURATION;
     player.abilityCooldownLeft = ABILITY_COOLDOWN; // 물이 닿지 않아도 쿨다운은 돈다(오사용).
@@ -472,6 +553,35 @@ bool UseAbility(GameState &state)
         break;
     }
     return true;
+}
+
+static void RunBufferedAbility(GameState &state, float dt)
+{
+    const PlayerState &player = state.player;
+    if (!player.isJumping && player.abilityCooldownLeft == 0.0f &&
+        player.bufferedAbilityLeft > 0.0f && player.bufferedAbilityLeft + 1.0e-6f >= dt)
+    {
+        UseAbility(state);
+    }
+}
+
+static void UpdateInputBuffer(GameState &state, float dt)
+{
+    PlayerState &player = state.player;
+    // 착지했으면 클릭부터 처리한다. 0.15초 경계의 부동소수점 오차만 허용한다.
+    if (player.bufferedJumpLeft > 0.0f)
+    {
+        if (!player.isJumping && player.bufferedJumpLeft + 1.0e-6f >= dt)
+        {
+            int target = player.bufferedJumpTargetId;
+            player.bufferedJumpLeft = 0.0f;
+            player.bufferedJumpTargetId = -1;
+            StartJump(state, target);
+        }
+        player.bufferedJumpLeft = std::max(0.0f, player.bufferedJumpLeft - dt);
+        if (player.bufferedJumpLeft == 0.0f) { player.bufferedJumpTargetId = -1; }
+    }
+    player.bufferedAbilityLeft = std::max(0.0f, player.bufferedAbilityLeft - dt);
 }
 
 // 1/120초 이하의 짧은 시간 한 번만큼 규칙을 진행한다.
@@ -507,13 +617,19 @@ static void UpdateSimulation(GameState &state, float dt)
     if (player.isJumping)
     {
         UpdateJump(state, dt);
+        if (player.respawnTimer <= 0.0f) { RunBufferedAbility(state, dt); }
     }
     else if (Animal *mount = FindAnimal(state, player.mountedAnimalId))
     {
+        RunBufferedAbility(state, dt); // 쿨다운이 이 스텝에서 끝나면 장애물에 닿기 전에 발동한다.
         UpdateMounted(state, *mount, dt);
         CheckObstacles(state, *mount);
         if (player.respawnTimer <= 0.0f) { CheckHazards(state, *mount); }
-        if (player.respawnTimer <= 0.0f) { UpdateCheckpoint(state, *mount); }
+        if (player.respawnTimer <= 0.0f)
+        {
+            UpdateCheckpoint(state, *mount);
+            CheckFork(state, *mount);
+        }
     }
 
     if (player.abilityActive)
@@ -532,21 +648,34 @@ static void UpdateSimulation(GameState &state, float dt)
         state.resultSuccess = true;
         state.mode = GameMode::Result;
     }
+    else if (player.respawnTimer <= 0.0f) { UpdateInputBuffer(state, dt); }
 }
 
 void StepSimulation(GameState &state, float dt)
 {
     // 안내 패널이 떠 있는 동안에는 규칙이 멈춘다(CloseTutorialPanel로 닫으면 다시 움직인다).
-    if (state.mode != GameMode::Playing || state.tutorial.panelOpen) { return; }
+    if (state.mode != GameMode::Playing || state.paused || state.tutorial.panelOpen)
+    {
+        ClearInputBuffer(state);
+        return;
+    }
     // 큰 dt를 잘게 나눠 반복한다(실습21·23): 한 프레임이 길어도 얇은 균열·통나무를 건너뛰지 않는다.
     int steps = std::max(1, static_cast<int>(std::ceil(dt * SUBSTEP_RATE)));
     float step = dt / static_cast<float>(steps);
     for (int n = 0; n < steps; ++n)
     {
         UpdateSimulation(state, step);
-        if (state.mode != GameMode::Playing) { return; } // 성공·실패가 정해지면 남은 서브스텝은 버린다.
+        if (state.mode != GameMode::Playing)
+        {
+            ClearInputBuffer(state);
+            return; // 성공·실패가 정해지면 남은 서브스텝은 버린다.
+        }
         UpdateTutorial(state);    // 튜토리얼 단계 조건을 채웠으면 다음 단계(패널 열림).
         CheckFirstMeeting(state); // 처음 보는 장애물이 다가오면 한 번만 안내(패널 열림).
-        if (state.tutorial.panelOpen) { return; } // 패널이 뜨면 남은 서브스텝은 버린다.
+        if (state.tutorial.panelOpen)
+        {
+            ClearInputBuffer(state);
+            return; // 패널이 뜨면 남은 서브스텝은 버린다.
+        }
     }
 }

@@ -11,13 +11,16 @@ void StepSimulation(GameState &state, float dt);
 // 복귀할 때 탈 동물, 자동 플레이, HUD의 "맞는 동물" 표시가 함께 쓴다.
 AnimalType CounterAnimal(ObstacleType type);
 
-// 조준한 동물로 점프를 시작한다. 시작하지 못하면 false(대상 없음, 이미 점프 중, 패널이 열림 등).
+// 조준한 동물로 점프를 시작한다. 즉시 시작하지 못하면 false이며, 착지 직전의 유효한 클릭은 기억한다.
 // 사거리 밖이면 "너무 멀다!", 강 건너편이면 "강 건너편으로는 뛸 수 없다"를 알림으로 띄운다(체력은 그대로).
 bool StartJump(GameState &state, int targetAnimalId);
 
-// 탑승 동물의 능력(가젤 도약 / 들소 돌진 / 코끼리 물 뿌리기 / 하마 가속)을 발동한다. 쿨다운 중이면 false.
+// 탑승 동물의 능력을 발동한다. 즉시 발동하지 못하면 false이며, 준비 직전의 입력은 기억한다.
 // 코끼리는 누른 순간 앞쪽 SPRAY_RANGE 안의 불길 장벽을 끈다. 불길이 없어도 능력은 나가고 쿨다운이 돈다.
 bool UseAbility(GameState &state);
+
+// 대기 중인 Space와 클릭을 지운다. 진행 쪽은 일시정지·화면 전환 때 호출한다.
+void ClearInputBuffer(GameState &state);
 
 // 앞쪽 통나무를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
 // 타지 않은 동물의 회피와 자동 플레이 조향이 함께 쓴다.

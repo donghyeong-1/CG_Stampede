@@ -1,60 +1,63 @@
 #include "logic/Stage.h"
 #include "logic/Simulation.h"
 
-// 스테이지 목록: 본 스테이지 1~3, 마지막은 훈련장(튜토리얼).
-// 공통 배치 규칙:
-//  - 구간 k의 동물은 장애물 k 앞에서 맞는 동물(CounterAnimal)로 갈아탈 수 있게, 구간 시작(장애물 k-1 뒤 3m)에서 사거리 안에 둔다.
-//  - 다음 구간의 동물은 장애물 너머로 점프해 건너뛸 수 없도록 장애물 앞에서는 사거리(JUMP_RANGE) 밖에 둔다.
-//  - 통나무는 기다리는 동물 자리와 복귀 지점(x=0, 장애물 뒤 3m)을 피해 놓는다.
-//  - 코끼리를 타고 불길을 지난 뒤 만나는 동물은 코끼리(2.6m/s)가 따라잡을 수 있게 느리게(2.6) 둔다.
-const StageDef STAGES[]{
+// 각 장애물 앞에 맞는 동물 두 마리를 둔다. 다음 동물 떼는 바로 앞 장애물의 뒷면을 기준으로 놓는다.
+static TrackLegDef MakeLeg(float length, ObstacleType first, float firstZ, ObstacleType second, float secondZ,
+                           float herdZ, const std::vector<LogSpawn> &logs)
+{
+    float secondHerdZ = firstZ + ObstacleHalfSize(first).z + CHECKPOINT_MARGIN + 3.5f;
+    return {
+        length,
+        {{first, firstZ}, {second, secondZ}},
+        {
+            {CounterAnimal(first), -2.2f, herdZ, 2.6f, 0},
+            {CounterAnimal(first), 1.6f, herdZ + 2.0f, 2.6f, 0},
+            {CounterAnimal(second), -1.6f, secondHerdZ, 2.6f, 1},
+            {CounterAnimal(second), 2.0f, secondHerdZ + 2.0f, 2.6f, 1},
+        },
+        logs,
+    };
+}
+
+// 스테이지 선택 카드는 어느 길에서든 만날 수 있는 동물을 보여 준다.
+static StageDef WithStageAnimals(StageDef stage)
+{
+    bool present[ANIMAL_TYPE_COUNT]{};
+    for (int leg = 0; leg < static_cast<int>(stage.legs.size()); ++leg)
     {
+        for (int turn : {-1, 1})
+        {
+            for (const AnimalSpawn &spawn : StageLegForTurn(stage, leg, turn).animals)
+            {
+                int type = static_cast<int>(spawn.type);
+                if (present[type]) { continue; }
+                present[type] = true;
+                stage.animals.push_back(spawn);
+            }
+        }
+    }
+    return stage;
+}
+
+// 본 스테이지의 구간 순서: 가르치기 → 익히기 → 꼬기 → 시험. 훈련장은 한 구간 그대로다.
+const StageDef STAGES[]{
+    WithStageAnimals({
         "불타는 협곡",
-        100.0f,
+        240.0f,
         AnimalType::Bison,
         2.0f,
-        // 균열과 바위가 번갈아 나온다.
         {
-            {ObstacleType::Crack, 25.0f},
-            {ObstacleType::Rock, 45.0f},
-            {ObstacleType::Crack, 65.0f},
-            {ObstacleType::Rock, 85.0f},
+            MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 36.0f, 6.0f, {{0.3f, 14.0f}, {-2.4f, 48.0f}}),
+            MakeLeg(60.0f, ObstacleType::Crack, 19.0f, ObstacleType::Rock, 36.0f, 7.5f, {{2.4f, 11.0f}, {-2.4f, 45.0f}}),
+            MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {-2.4f, 49.0f}}),
+            MakeLeg(60.0f, ObstacleType::Crack, 22.0f, ObstacleType::Rock, 43.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 34.0f}, {0.0f, 53.0f}}),
         },
-        // 배치 규칙:
-        //  - 구간 0(균열 앞): 시작은 들소. 균열 전에 가젤로 갈아타야 한다.
-        //  - 구간 1(균열~바위): 균열 건너편에서 기다리다가 플레이어가 건너오면 달린다. 들소로 갈아타야 한다.
-        //  - 구간 2·3: 같은 패턴을 한 번 더(균열 → 바위). 구간 4는 출구까지 함께 달리는 동물.
-        //  - 다음 구간의 동물은 장애물 너머로 점프해 건너뛸 수 없도록 사거리(JUMP_RANGE) 밖에 둔다.
-        {
-            {AnimalType::Gazelle, -2.2f, 6.0f, 2.9f, 0},
-            {AnimalType::Bison, 2.2f, 8.0f, 2.8f, 0},
-            {AnimalType::Gazelle, 1.0f, 12.0f, 2.9f, 0},
-            {AnimalType::Bison, -1.5f, 15.0f, 2.8f, 0},
-            {AnimalType::Gazelle, -2.8f, 18.0f, 3.0f, 0},
-
-            {AnimalType::Bison, -2.0f, 34.0f, 2.8f, 1},
-            {AnimalType::Gazelle, 2.5f, 35.5f, 2.9f, 1},
-            {AnimalType::Bison, 1.2f, 37.5f, 2.8f, 1},
-
-            {AnimalType::Gazelle, -1.5f, 52.0f, 2.9f, 2},
-            {AnimalType::Bison, 2.0f, 54.0f, 2.8f, 2},
-            {AnimalType::Gazelle, 2.6f, 56.5f, 2.9f, 2},
-
-            {AnimalType::Bison, 1.8f, 73.0f, 2.8f, 3},
-            {AnimalType::Gazelle, -2.4f, 75.0f, 2.9f, 3},
-            {AnimalType::Bison, -0.8f, 77.5f, 2.8f, 3},
-
-            {AnimalType::Gazelle, -1.5f, 92.0f, 3.0f, 4},
-            {AnimalType::Bison, 2.0f, 94.0f, 2.9f, 4},
-        },
-        // 불붙은 통나무: 기다리는 동물 자리와 복귀 지점(x=0, 장애물 뒤 3m)을 피해 놓는다.
-        {{0.3f, 14.0f}, {-2.3f, 20.0f}, {2.4f, 31.5f}, {-2.4f, 50.5f}, {-2.4f, 71.0f}, {0.0f, 96.0f}},
         {1.0f, 0.95f, 0.80f}, // 시작: 따뜻한 낮빛.
         {1.0f, 0.55f, 0.35f}, // 끝: 산불의 붉은빛(수업 조명 식으로 바꾼 뒤 화면 밝기에 맞춘 값).
         {0.62f, 0.38f, 0.26f}, // 산불 연기가 낀 하늘색.
         0,                     // 흙 바닥.
         {0.56f, 0.32f, 0.21f}, // 붉은 흙빛 절벽.
-        35.0f,
+        95.0f,
         // 화면: 연기 낀 낮 → 노을. 해가 출구 쪽 하늘에서 낮아지며 붉어진다.
         {0.45f, 0.48f, 0.58f}, {0.36f, 0.22f, 0.30f}, // 하늘 위쪽: 연기 낀 푸른 회색 → 노을의 보랏빛.
         {0.74f, 0.38f, 0.22f},                        // 노을 지평선.
@@ -65,51 +68,25 @@ const StageDef STAGES[]{
         25.0f, 70.0f, 0.6f,                           // 안개(기존 값).
         1.0f,
         {1.0f, 0.9f, 0.6f},                           // 출구: 따뜻한 햇빛.
-    },
-    {
+        true,
+    }),
+    WithStageAnimals({
         "잿빛 숲",
-        130.0f,
+        260.0f,
         AnimalType::Bison,
         2.0f,
-        // 불길 → 균열 → 불길 → 바위 → 균열 → 불길.
         {
-            {ObstacleType::FireWall, 22.0f},
-            {ObstacleType::Crack, 42.0f},
-            {ObstacleType::FireWall, 61.0f},
-            {ObstacleType::Rock, 80.0f},
-            {ObstacleType::Crack, 99.0f},
-            {ObstacleType::FireWall, 117.0f},
+            MakeLeg(65.0f, ObstacleType::FireWall, 22.0f, ObstacleType::Crack, 41.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 50.0f}}),
+            MakeLeg(65.0f, ObstacleType::FireWall, 23.0f, ObstacleType::Rock, 40.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 50.0f}}),
+            MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {-2.4f, 54.0f}}),
+            MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 38.0f}, {0.0f, 61.0f}}),
         },
-        {
-            {AnimalType::Elephant, -2.2f, 6.0f, 2.6f, 0}, // 구간 0: 불길 앞, 코끼리로.
-            {AnimalType::Gazelle, 2.2f, 9.0f, 2.9f, 0},
-            {AnimalType::Elephant, 1.6f, 13.0f, 2.6f, 0},
-
-            {AnimalType::Gazelle, -1.8f, 28.5f, 2.6f, 1}, // 구간 1: 균열 앞, 가젤로.
-            {AnimalType::Bison, 2.2f, 31.0f, 2.6f, 1},
-            {AnimalType::Gazelle, 1.6f, 33.5f, 2.6f, 1},
-
-            {AnimalType::Elephant, -1.6f, 49.5f, 2.6f, 2}, // 구간 2: 불길 앞, 코끼리로.
-            {AnimalType::Gazelle, 2.4f, 52.0f, 2.9f, 2},
-
-            {AnimalType::Bison, 1.2f, 67.5f, 2.6f, 3}, // 구간 3: 바위 앞, 들소로.
-            {AnimalType::Elephant, -2.2f, 70.5f, 2.6f, 3},
-
-            {AnimalType::Gazelle, -1.4f, 87.0f, 2.8f, 4}, // 구간 4: 균열 앞, 가젤로.
-            {AnimalType::Bison, 2.2f, 89.5f, 2.8f, 4},
-
-            {AnimalType::Elephant, 1.4f, 106.5f, 2.6f, 5}, // 구간 5: 불길 앞, 코끼리로.
-            {AnimalType::Gazelle, -2.2f, 109.0f, 2.9f, 5},
-
-            {AnimalType::Bison, -1.5f, 124.0f, 2.8f, 6}, // 구간 6: 출구까지.
-        },
-        {{-0.3f, 11.0f}, {2.4f, 18.5f}, {-2.4f, 37.0f}, {2.4f, 56.0f}, {0.4f, 74.0f}, {-2.4f, 94.0f}, {2.4f, 113.0f}, {0.0f, 127.5f}},
         {0.50f, 0.58f, 0.85f}, // 밤: 약하고 푸른 달빛.
         {0.46f, 0.52f, 0.80f},
         {0.22f, 0.13f, 0.13f}, // 숲불이 비치는 붉은 밤 지평선.
         1,                     // 재 덮인 땅.
         {0.30f, 0.24f, 0.22f}, // 불탄 나무가 늘어선 어두운 벽.
-        50.0f,
+        108.0f,
         // 화면: 밤. 달빛은 약하고 불빛이 주인공이다. 주변광을 높여 길·동물·통나무는 항상 보이게 한다.
         {0.04f, 0.05f, 0.13f}, {0.05f, 0.05f, 0.12f}, // 짙은 밤하늘.
         {0.28f, 0.13f, 0.10f},
@@ -120,54 +97,24 @@ const StageDef STAGES[]{
         16.0f, 50.0f, 0.65f,                          // 숲: 가깝고 짙은 안개.
         1.6f,
         {0.75f, 0.88f, 1.0f},                         // 출구: 숲을 벗어나는 푸르고 밝은 빛.
-    },
-    {
+    }),
+    WithStageAnimals({
         "새벽 강기슭",
-        160.0f,
+        280.0f,
         AnimalType::Bison,
         2.0f,
-        // 강 → 바위 → 불길 → 균열 → 강 → 바위 → 불길.
         {
-            {ObstacleType::River, 22.0f},
-            {ObstacleType::Rock, 44.0f},
-            {ObstacleType::FireWall, 64.0f},
-            {ObstacleType::Crack, 84.0f},
-            {ObstacleType::River, 105.0f},
-            {ObstacleType::Rock, 126.0f},
-            {ObstacleType::FireWall, 146.0f},
+            MakeLeg(70.0f, ObstacleType::River, 22.0f, ObstacleType::Rock, 44.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 58.0f}}),
+            MakeLeg(70.0f, ObstacleType::FireWall, 24.0f, ObstacleType::Crack, 43.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 56.0f}}),
+            MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {-2.4f, 61.0f}}),
+            MakeLeg(70.0f, ObstacleType::Rock, 24.0f, ObstacleType::Crack, 49.0f, 7.5f, {{2.4f, 13.0f}, {-2.4f, 39.0f}, {0.0f, 61.0f}}),
         },
-        {
-            {AnimalType::Hippo, -2.2f, 6.0f, 2.7f, 0}, // 구간 0: 강 앞, 하마로.
-            {AnimalType::Gazelle, 2.2f, 9.0f, 2.9f, 0},
-            {AnimalType::Hippo, 1.8f, 11.0f, 2.7f, 0},
-
-            {AnimalType::Bison, -1.6f, 30.5f, 2.6f, 1}, // 구간 1: 바위 앞, 들소로.
-            {AnimalType::Gazelle, 2.2f, 33.0f, 2.9f, 1},
-
-            {AnimalType::Elephant, -1.4f, 51.0f, 2.6f, 2}, // 구간 2: 불길 앞, 코끼리로.
-            {AnimalType::Hippo, 2.2f, 53.5f, 2.7f, 2},
-
-            {AnimalType::Gazelle, 1.6f, 70.5f, 2.6f, 3}, // 구간 3: 균열 앞, 가젤로.
-            {AnimalType::Bison, -2.2f, 73.0f, 2.6f, 3},
-
-            {AnimalType::Hippo, -1.6f, 91.0f, 2.7f, 4}, // 구간 4: 강 앞, 하마로.
-            {AnimalType::Elephant, 2.2f, 93.5f, 2.6f, 4},
-
-            {AnimalType::Bison, 1.4f, 113.5f, 2.6f, 5}, // 구간 5: 바위 앞, 들소로.
-            {AnimalType::Gazelle, -2.2f, 116.0f, 2.9f, 5},
-
-            {AnimalType::Elephant, -1.4f, 133.0f, 2.6f, 6}, // 구간 6: 불길 앞, 코끼리로.
-
-            {AnimalType::Gazelle, 1.5f, 153.0f, 2.9f, 7}, // 구간 7: 출구까지.
-        },
-        {{-0.3f, 15.5f}, {-2.4f, 40.5f}, {2.4f, 58.0f}, {-0.4f, 77.5f}, {2.4f, 81.0f}, {0.3f, 97.5f},
-         {-2.4f, 121.0f}, {2.4f, 139.0f}, {-0.3f, 157.0f}},
         {1.0f, 0.50f, 0.30f},  // 시작: 산불의 붉은빛.
         {0.85f, 0.92f, 1.0f},  // 끝: 산불에서 벗어난 새벽의 푸르고 밝은 빛.
         {0.66f, 0.50f, 0.44f}, // 해 뜨기 전 붉은 새벽 지평선.
         2,                     // 젖은 풀밭.
         {0.45f, 0.38f, 0.30f}, // 젖은 흙빛 절벽.
-        65.0f,
+        115.0f,
         // 화면: 새벽. 해가 출구 쪽 지평선에서 떠오르며 밝아진다.
         {0.30f, 0.34f, 0.52f}, {0.45f, 0.62f, 0.85f}, // 하늘 위쪽: 어스름 → 맑은 아침.
         {0.88f, 0.80f, 0.66f},                        // 금빛 아침 지평선.
@@ -178,27 +125,30 @@ const StageDef STAGES[]{
         32.0f, 90.0f, 0.45f,                          // 강기슭: 멀고 옅은 안개.
         1.0f,
         {1.0f, 0.95f, 0.8f},
-    },
-    {
+    }),
+    WithStageAnimals({
         "훈련장",
         60.0f,
         AnimalType::Bison,
         2.0f,
-        // 통나무 → 균열 → 바위. 단계마다 필요한 동물이 플레이어 옆에서 같은 빠르기(3.0)로 함께 달린다.
-        {
-            {ObstacleType::Crack, 30.0f},
-            {ObstacleType::Rock, 46.0f},
-        },
-        {
-            {AnimalType::Gazelle, -2.6f, 3.0f, 3.0f, 0}, // 갈아타기·도약 단계용 가젤.
-            {AnimalType::Gazelle, 2.6f, 5.0f, 3.0f, 0},
+        {{
+            60.0f,
+            // 통나무 → 균열 → 바위. 단계마다 필요한 동물이 플레이어 옆에서 같은 빠르기(3.0)로 함께 달린다.
+            {
+                {ObstacleType::Crack, 30.0f},
+                {ObstacleType::Rock, 46.0f},
+            },
+            {
+                {AnimalType::Gazelle, -2.6f, 3.0f, 3.0f, 0}, // 갈아타기·도약 단계용 가젤.
+                {AnimalType::Gazelle, 2.6f, 5.0f, 3.0f, 0},
 
-            {AnimalType::Bison, -2.4f, 35.5f, 3.0f, 1}, // 돌진 단계용 들소.
-            {AnimalType::Bison, 2.4f, 37.0f, 3.0f, 1},
+                {AnimalType::Bison, -2.4f, 35.5f, 3.0f, 1}, // 돌진 단계용 들소.
+                {AnimalType::Bison, 2.4f, 37.0f, 3.0f, 1},
 
-            {AnimalType::Gazelle, -2.0f, 52.0f, 3.0f, 2},
-        },
-        {{0.0f, 14.0f}}, // 피하기 단계의 통나무(조향 단계를 마친 뒤 만난다).
+                {AnimalType::Gazelle, -2.0f, 52.0f, 3.0f, 2},
+            },
+            {{0.0f, 14.0f}}, // 피하기 단계의 통나무(조향 단계를 마친 뒤 만난다).
+        }},
         {1.0f, 0.97f, 0.90f}, // 밝은 낮빛 고정.
         {1.0f, 0.97f, 0.90f},
         {0.60f, 0.72f, 0.85f}, // 맑은 하늘.
@@ -215,7 +165,7 @@ const StageDef STAGES[]{
         30.0f, 80.0f, 0.5f,
         1.0f,
         {1.0f, 0.95f, 0.75f},
-    },
+    }),
 };
 const int STAGE_COUNT = static_cast<int>(std::size(STAGES));
 
@@ -234,6 +184,81 @@ glm::vec3 ObstacleHalfSize(ObstacleType type)
     case ObstacleType::River: return {CANYON_HALF_WIDTH, 0.1f, RIVER_HALF_LENGTH}; // 길이 6m의 강(점프 사거리보다 길다).
     }
     return {CANYON_HALF_WIDTH, 1.0f, 1.0f};
+}
+
+static ObstacleType MirrorObstacle(ObstacleType type)
+{
+    switch (type)
+    {
+    case ObstacleType::Crack: return ObstacleType::Rock;
+    case ObstacleType::Rock: return ObstacleType::Crack;
+    case ObstacleType::FireWall: return ObstacleType::River;
+    case ObstacleType::River: return ObstacleType::FireWall;
+    }
+    return type;
+}
+
+static AnimalType MirrorAnimal(AnimalType type)
+{
+    switch (type)
+    {
+    case AnimalType::Gazelle: return CounterAnimal(ObstacleType::Rock);
+    case AnimalType::Bison: return CounterAnimal(ObstacleType::Crack);
+    case AnimalType::Elephant: return CounterAnimal(ObstacleType::River);
+    case AnimalType::Hippo: return CounterAnimal(ObstacleType::FireWall);
+    }
+    return type;
+}
+
+TrackLegDef MirrorLeg(const TrackLegDef &leg)
+{
+    TrackLegDef mirrored = leg;
+    for (ObstacleSpawn &obstacle : mirrored.obstacles) { obstacle.type = MirrorObstacle(obstacle.type); }
+    for (AnimalSpawn &animal : mirrored.animals)
+    {
+        animal.type = MirrorAnimal(animal.type);
+        if (animal.segment > 0)
+        {
+            // 다음 떼는 강을 포함한 앞 장애물의 뒷면과 같은 간격을 유지한다.
+            size_t previous = static_cast<size_t>(animal.segment - 1);
+            animal.z += ObstacleHalfSize(mirrored.obstacles[previous].type).z - ObstacleHalfSize(leg.obstacles[previous].type).z;
+        }
+    }
+    return mirrored;
+}
+
+static bool IsMirrored(const StageDef &stage, int leg, int turn)
+{
+    return turn > 0 && leg > 0 && !(leg == 1 && stage.sameFirstFork);
+}
+
+TrackLegDef StageLegForTurn(const StageDef &stage, int leg, int turn)
+{
+    const TrackLegDef &definition = stage.legs[static_cast<size_t>(leg)];
+    return IsMirrored(stage, leg, turn) ? MirrorLeg(definition) : definition;
+}
+
+float NextForkDistance(const GameState &state)
+{
+    if (state.legIndex + 1 >= state.legCount) { return -1.0f; }
+    return std::max(0.0f, state.legs[state.legIndex].zEnd - state.player.position.z);
+}
+
+bool NextForkObstacle(const GameState &state, int turn, ObstacleType &type)
+{
+    int next = state.legIndex + 1;
+    if (next >= state.legCount) { return false; }
+    const StageDef &stage = CurrentStage(state);
+    const TrackLegDef &leg = stage.legs[static_cast<size_t>(next)];
+    if (leg.obstacles.empty()) { return false; }
+    ObstacleType first = leg.obstacles.front().type;
+    type = IsMirrored(stage, next, turn) ? MirrorObstacle(first) : first;
+    return true;
+}
+
+int CurrentLegIndex(const GameState &state)
+{
+    return state.legIndex;
 }
 
 // 동물 종류별 충돌·피킹 상자 반크기.
@@ -261,28 +286,75 @@ Animal MakeAnimal(int id, AnimalType type, float x, float z, float speed, int se
     return animal;
 }
 
-void SpawnHerd(GameState &state, int checkpoint)
+// 구간 첫 장애물 번호. segment와 checkpoint는 스테이지 전체에서 지나온 장애물 수다.
+static int FirstObstacleInLeg(const StageDef &stage, int leg)
+{
+    int index = 0;
+    for (int i = 0; i < leg; ++i) { index += static_cast<int>(stage.legs[i].obstacles.size()); }
+    return index;
+}
+
+static Obstacle MakeObstacle(const ObstacleSpawn &spawn, float legStart)
+{
+    Obstacle obstacle;
+    obstacle.type = spawn.type;
+    obstacle.position = {0.0f, 0.0f, legStart + spawn.z};
+    obstacle.halfSize = ObstacleHalfSize(spawn.type);
+    return obstacle;
+}
+
+static void AddLegAnimals(GameState &state, const TrackLegDef &leg, int checkpoint)
+{
+    float legStart = state.legs[state.legIndex].zStart;
+    for (const AnimalSpawn &spawn : leg.animals)
+    {
+        int segment = state.legEntryCheckpoint + spawn.segment;
+        if (segment < checkpoint) { continue; }
+        Animal animal = MakeAnimal(state.nextAnimalId++, spawn.type, spawn.x, legStart + spawn.z, spawn.speed, segment);
+        animal.waiting = segment > checkpoint || state.legIndex > 0;
+        state.animals.push_back(animal);
+    }
+}
+
+void EnterNextLeg(GameState &state, int turn)
+{
+    const Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    if (!mount || turn == 0 || state.legIndex + 1 >= state.legCount) { return; }
+
+    Animal riderMount = *mount;
+    ++state.legIndex;
+    TrackLeg &track = state.legs[state.legIndex];
+    track.turn = turn;
+    const StageDef &stage = CurrentStage(state);
+    const TrackLegDef leg = StageLegForTurn(stage, state.legIndex, turn);
+    state.legEntryCheckpoint = FirstObstacleInLeg(stage, state.legIndex);
+    state.legEntryAnimal = riderMount.type;
+
+    // 구조물과 미니맵에 쓰던 왼쪽 길 예고를 선택한 길로 확정한다. 통나무 자리는 양쪽이 같다.
+    for (size_t i = 0; i < leg.obstacles.size(); ++i)
+    {
+        state.obstacles[state.legEntryCheckpoint + i] = MakeObstacle(leg.obstacles[i], track.zStart);
+    }
+
+    // 탑승 동물만 경계를 지난다. x는 새 길의 가운데에서 다시 센다.
+    riderMount.segment = state.legEntryCheckpoint;
+    riderMount.position.x = 0.0f;
+    state.player.position = RiderPosition(riderMount);
+    state.player.checkpoint = state.legEntryCheckpoint;
+    state.animals.clear();
+    state.animals.push_back(riderMount);
+    state.hoveredAnimalId = -1;
+    AddLegAnimals(state, leg, state.legEntryCheckpoint);
+}
+
+static void SpawnHerdAt(GameState &state, int checkpoint, AnimalType mountType, float mountZ)
 {
     const StageDef &stage = CurrentStage(state);
+    const TrackLegDef leg = StageLegForTurn(stage, state.legIndex, state.legs[state.legIndex].turn);
     state.animals.clear();
     state.hoveredAnimalId = -1;
-
-    // 복귀 시 타고 있을 동물: 시작은 스테이지의 시작 동물, 장애물 뒤는 그 장애물에 맞는 동물(그 동물로 지나왔다).
-    AnimalType mountType = stage.startAnimal;
-    float mountZ = stage.startZ;
-    if (checkpoint > 0 && static_cast<size_t>(checkpoint) <= state.obstacles.size())
-    {
-        const Obstacle &passed = state.obstacles[static_cast<size_t>(checkpoint) - 1];
-        mountType = CounterAnimal(passed.type);
-        mountZ = passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
-    }
-    int nextId = 0;
-    state.animals.push_back(MakeAnimal(nextId++, mountType, 0.0f, mountZ, 3.0f, 0));
-    for (const AnimalSpawn &spawn : stage.animals)
-    {
-        if (spawn.segment < checkpoint) { continue; } // 이미 지나온 구간의 동물은 다시 만들지 않는다.
-        state.animals.push_back(MakeAnimal(nextId++, spawn.type, spawn.x, spawn.z, spawn.speed, spawn.segment));
-    }
+    state.animals.push_back(MakeAnimal(state.nextAnimalId++, mountType, 0.0f, mountZ, 3.0f, state.legEntryCheckpoint));
+    AddLegAnimals(state, leg, checkpoint);
 
     PlayerState &player = state.player;
     player.mountedAnimalId = state.animals[0].id;
@@ -296,6 +368,29 @@ void SpawnHerd(GameState &state, int checkpoint)
     player.hurtCause = HurtCause::None;
     player.checkpoint = checkpoint;
     player.position = RiderPosition(state.animals[0]);
+    ClearInputBuffer(state);
+}
+
+void SpawnHerd(GameState &state, int checkpoint)
+{
+    const StageDef &stage = CurrentStage(state);
+    AnimalType mountType = state.legEntryAnimal;
+    float mountZ = state.legIndex == 0 ? stage.startZ : state.legs[state.legIndex].zStart + FORK_ENTRY_MARGIN;
+    if (checkpoint > state.legEntryCheckpoint && static_cast<size_t>(checkpoint) <= state.obstacles.size())
+    {
+        const Obstacle &passed = state.obstacles[static_cast<size_t>(checkpoint) - 1];
+        mountType = CounterAnimal(passed.type);
+        mountZ = passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
+    }
+    SpawnHerdAt(state, checkpoint, mountType, mountZ);
+}
+
+void RespawnBeforeFork(GameState &state)
+{
+    int checkpoint = state.player.checkpoint;
+    AnimalType mountType = state.legEntryAnimal;
+    if (checkpoint > state.legEntryCheckpoint) { mountType = CounterAnimal(state.obstacles[checkpoint - 1].type); }
+    SpawnHerdAt(state, checkpoint, mountType, state.legs[state.legIndex].zEnd - FORK_LOOKAHEAD);
 }
 
 void BuildStage(GameState &state, int stageIndex)
@@ -303,32 +398,37 @@ void BuildStage(GameState &state, int stageIndex)
     state.stageIndex = std::clamp(stageIndex, 0, STAGE_COUNT - 1);
     const StageDef &stage = CurrentStage(state);
     state.stageLength = stage.length;
-    // 구간: 아직 갈림길이 없으므로 스테이지 전체가 한 구간이다(plan_v3.md의 규칙 작업에서 여러 구간으로 나눈다).
-    state.legCount = 1;
+    state.legCount = static_cast<int>(stage.legs.size());
     state.legIndex = 0;
-    state.legs[0] = TrackLeg{0.0f, stage.length, 0};
+    state.legEntryCheckpoint = 0;
+    state.legEntryAnimal = stage.startAnimal;
+    state.nextAnimalId = 0;
     state.resultSuccess = false;
     state.time = 0.0f;
     state.notice.clear();
     state.noticeLeft = 0.0f;
 
-    // 장애물은 정의 순서(z 오름차순)대로 넣는다(체크포인트 번호 = 지나온 장애물 수).
+    // 지도에는 왼쪽 길 기준으로 전 구간을 놓고, 동물은 선택해서 들어온 구간에만 둔다.
     state.obstacles.clear();
-    for (const ObstacleSpawn &spawn : stage.obstacles)
-    {
-        Obstacle obstacle;
-        obstacle.type = spawn.type;
-        obstacle.position = {0.0f, 0.0f, spawn.z};
-        obstacle.halfSize = ObstacleHalfSize(spawn.type);
-        state.obstacles.push_back(obstacle);
-    }
-
     state.hazards.clear();
-    for (const LogSpawn &log : stage.logs)
+    float legStart = 0.0f;
+    for (int i = 0; i < MAX_LEGS; ++i)
     {
-        Hazard hazard;
-        hazard.position = {log.x, 0.0f, log.z};
-        state.hazards.push_back(hazard);
+        state.legs[i] = TrackLeg{};
+        if (i >= state.legCount) { continue; }
+        const TrackLegDef &leg = stage.legs[i];
+        state.legs[i] = TrackLeg{legStart, legStart + leg.length, 0};
+        for (const ObstacleSpawn &spawn : leg.obstacles)
+        {
+            state.obstacles.push_back(MakeObstacle(spawn, legStart));
+        }
+        for (const LogSpawn &log : leg.logs)
+        {
+            Hazard hazard;
+            hazard.position = {log.x, 0.0f, legStart + log.z};
+            state.hazards.push_back(hazard);
+        }
+        legStart = state.legs[i].zEnd;
     }
 
     state.player = PlayerState{};

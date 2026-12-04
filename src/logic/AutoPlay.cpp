@@ -5,6 +5,27 @@
 #include "logic/Stage.h"
 #include "logic/Tutorial.h"
 
+static std::string autoPlayPath;
+
+void SetAutoPlayPath(const char *path)
+{
+    autoPlayPath = path ? path : "";
+}
+
+static int AutoPlayForkTurn(const GameState &state, AnimalType mountType)
+{
+    size_t leg = static_cast<size_t>(CurrentLegIndex(state));
+    if (leg < autoPlayPath.size())
+    {
+        if (autoPlayPath[leg] == 'L') { return -1; }
+        if (autoPlayPath[leg] == 'R') { return 1; }
+    }
+    ObstacleType left, right;
+    bool leftMatches = NextForkObstacle(state, -1, left) && CounterAnimal(left) == mountType;
+    bool rightMatches = NextForkObstacle(state, 1, right) && CounterAnimal(right) == mountType;
+    return rightMatches && !leftMatches ? 1 : -1;
+}
+
 // 맞는 동물을 타고 있을 때 능력을 쓸 때인가(통과 방식별 시점). 강(헤엄)은 능력이 필요 없다.
 static bool AbilityTime(const Animal &mount, const Obstacle &next)
 {
@@ -23,7 +44,7 @@ static bool AbilityTime(const Animal &mount, const Obstacle &next)
 void AutoPlayStep(GameState &state)
 {
     PlayerState &player = state.player;
-    if (state.mode != GameMode::Playing) { return; }
+    if (state.mode != GameMode::Playing || state.paused) { return; }
     if (state.tutorial.panelOpen) // 안내 패널은 사람처럼 Enter로 닫는다.
     {
         CloseTutorialPanel(state);
@@ -43,6 +64,17 @@ void AutoPlayStep(GameState &state)
     }
 
     const Obstacle *next = NextObstacle(state);
+    float forkDistance = NextForkDistance(state);
+    if (forkDistance >= 0.0f && (!next || next->position.z >= state.legs[state.legIndex].zEnd))
+    {
+        if (forkDistance <= FORK_ANIMAL_GAP)
+        {
+            int turn = AutoPlayForkTurn(state, mount->type);
+            float side = mount->position.x * STEER_RIGHT_SIGN * static_cast<float>(turn);
+            if (side < FORK_CENTER_HALF + 0.7f) { player.steerInput = static_cast<float>(turn); }
+        }
+        return;
+    }
     if (!next) { return; }
     AnimalType needed = CounterAnimal(next->type); // 규칙표의 맞는 동물.
     if (mount->type != needed)
@@ -121,7 +153,15 @@ static void TestClear()
     bool finished = Run(state, 120.0f, true, [](const GameState &s) { return s.mode == GameMode::Result; });
     Check(finished && state.resultSuccess, "자동 플레이: 모든 장애물을 넘어 출구 도달");
     Check(state.player.hp == START_HP, "자동 플레이: 정상 능력 사용 시 피해 없음");
-    Check(state.obstacles[1].consumed && state.obstacles[3].consumed, "들소 돌진: 바위가 부서짐");
+    int rocks = 0;
+    bool allBroken = true;
+    for (const Obstacle &obstacle : state.obstacles)
+    {
+        if (obstacle.type != ObstacleType::Rock) { continue; }
+        ++rocks;
+        allBroken = allBroken && obstacle.consumed;
+    }
+    Check(rocks == 4 && allBroken, "들소 돌진: 새 협곡 경로의 바위 4개가 모두 부서짐");
 }
 
 static void TestNoInputFails()
@@ -187,7 +227,7 @@ static void TestAbilityMisuse()
     // 들소로 균열에 돌진(오사용): 피해 1회. 통나무는 이 시험과 무관하므로 치운다.
     GameState state = NewGame();
     state.hazards.clear();
-    Run(state, 30.0f, false, [](const GameState &s) { return s.player.position.z > 21.0f; });
+    Run(state, 30.0f, false, [](const GameState &s) { return s.player.position.z > s.obstacles[0].position.z - 4.0f; });
     Check(UseAbility(state), "능력: 준비 상태에서 발동");
     Check(!UseAbility(state), "능력: 쿨다운 중에는 발동하지 않음");
     Run(state, 5.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
@@ -203,14 +243,15 @@ static void TestAbilityMisuse()
     const Animal *mount = FindAnimal(rock, rock.player.mountedAnimalId);
     Check(mount && mount->type == AnimalType::Gazelle, "균열 통과 후 가젤에 탑승 중");
     rock.hazards.clear();
-    Run(rock, 30.0f, false, [](const GameState &s) { return s.player.position.z > 41.0f; });
+    Run(rock, 30.0f, false, [](const GameState &s) { return s.player.position.z > s.obstacles[1].position.z - 4.0f; });
     rock.player.abilityCooldownLeft = 0.0f;
     UseAbility(rock);
     Run(rock, 5.0f, false, [](const GameState &s) { return s.player.hp < START_HP; });
     Check(rock.player.hp == START_HP - 1 && rock.player.hurtCause == HurtCause::Rock && !rock.obstacles[1].consumed,
           "오사용: 가젤 도약으로는 바위를 넘지 못하고 체력 -1");
     Run(rock, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
-    Check(rock.player.checkpoint == 1 && rock.player.position.z > 26.0f && rock.player.position.z < 40.0f,
+    float respawnZ = rock.obstacles[0].position.z + rock.obstacles[0].halfSize.z + CHECKPOINT_MARGIN;
+    Check(rock.player.checkpoint == 1 && std::abs(rock.player.position.z - respawnZ) < 0.01f,
           "바위 충돌 후: 균열 뒤 체크포인트에서 복귀");
 }
 
@@ -223,13 +264,15 @@ static void TestHazards()
 
     // 조향으로 피하면 무사하다(자동 플레이의 조향만 쓰고 점프·능력은 쓰지 않는다).
     GameState dodge = NewGame();
-    for (float t = 0.0f; t < 6.0f; t += DT)
+    const Hazard &log = dodge.hazards[0];
+    float clearZ = log.position.z + log.halfSize.z + dodge.animals[0].halfSize.z + 0.5f;
+    for (float t = 0.0f; t < 6.0f && dodge.player.position.z <= clearZ; t += DT)
     {
         const Animal *mount = FindAnimal(dodge, dodge.player.mountedAnimalId);
         dodge.player.steerInput = mount ? DodgeDirection(dodge, *mount, 8.0f) * STEER_RIGHT_SIGN : 0.0f;
         StepSimulation(dodge, DT);
     }
-    Check(dodge.player.hp == START_HP && dodge.player.position.z > 16.0f, "통나무: A/D 조향으로 피하면 피해 없음");
+    Check(dodge.player.hp == START_HP && dodge.player.position.z > clearZ, "통나무: A/D 조향으로 피하면 피해 없음");
 
     // 들소 돌진은 통나무를 부순다.
     GameState charge = NewGame();
@@ -355,20 +398,35 @@ static void TestScreenRay()
     Check(allMatch, "피킹 레이: 창 크기 4종의 중앙·가장자리에서 역행렬 계산이 glm::unProject와 일치");
 }
 
+static bool StageMatchesDefinition(const GameState &state, const StageDef &stage)
+{
+    size_t obstacleIndex = 0, hazardIndex = 0;
+    float z = 0.0f;
+    for (const TrackLegDef &leg : stage.legs)
+    {
+        for (const ObstacleSpawn &spawn : leg.obstacles)
+        {
+            if (obstacleIndex >= state.obstacles.size()) { return false; }
+            const Obstacle &obstacle = state.obstacles[obstacleIndex++];
+            if (obstacle.type != spawn.type || obstacle.position.z != z + spawn.z) { return false; }
+        }
+        for (const LogSpawn &spawn : leg.logs)
+        {
+            if (hazardIndex >= state.hazards.size()) { return false; }
+            const Hazard &hazard = state.hazards[hazardIndex++];
+            if (hazard.position.x != spawn.x || hazard.position.z != z + spawn.z) { return false; }
+        }
+        z += leg.length;
+    }
+    return state.stageLength == stage.length && obstacleIndex == state.obstacles.size() && hazardIndex == state.hazards.size() &&
+           state.animals.size() == stage.legs.front().animals.size() + 1;
+}
+
 static void TestStageDef()
 {
-    // 스테이지 정의를 그대로 상태로 옮겼는가.
-    GameState state;
-    BuildStage(state, 0);
-    const StageDef &stage = STAGES[0];
-    bool sameObstacles = state.obstacles.size() == stage.obstacles.size();
-    for (size_t i = 0; sameObstacles && i < state.obstacles.size(); ++i)
-    {
-        sameObstacles = state.obstacles[i].type == stage.obstacles[i].type && state.obstacles[i].position.z == stage.obstacles[i].z;
-    }
-    Check(state.stageIndex == 0 && &CurrentStage(state) == &STAGES[0] && state.stageLength == stage.length && sameObstacles &&
-              state.animals.size() == stage.animals.size() + 1 && state.hazards.size() == stage.logs.size(),
-          "스테이지 정의: BuildStage(state, 0) 뒤 길이·장애물·동물(시작 동물 포함)·통나무 수가 STAGES[0]과 일치");
+    GameState state = NewGame();
+    Check(state.stageIndex == 0 && &CurrentStage(state) == &STAGES[0] && StageMatchesDefinition(state, STAGES[0]),
+          "스테이지 정의: 길이·장애물·통나무와 첫 구간의 동물이 STAGES[0]과 일치");
 }
 
 // ── 스테이지 2·3·훈련장, 장애물 규칙표, 튜토리얼, 별·저장 ──
@@ -390,6 +448,7 @@ struct BotRun
     int hp = 0;
     float time = 0.0f;
     std::vector<HurtCause> hurts; // 피해 원인 순서(디버그 출력용).
+    std::string path;             // 실제로 고른 갈림길 순서.
 };
 
 // 스테이지별 봇 클리어: 안내 패널은 봇이 닫아 가며 진행한다(최대 300초).
@@ -414,6 +473,7 @@ static BotRun BotClear(int stageIndex)
     run.success = state.mode == GameMode::Result && state.resultSuccess;
     run.hp = state.player.hp;
     run.time = state.time;
+    for (int leg = 1; leg <= state.legIndex; ++leg) { run.path += state.legs[leg].turn < 0 ? 'L' : 'R'; }
     return run;
 }
 
@@ -561,9 +621,8 @@ static void TestStageSwitch()
         BuildStage(state, stage);
         const StageDef &def = STAGES[stage];
         bool ok = state.stageIndex == stage && state.player.hp == START_HP && state.player.abilityCooldownLeft == 0.0f &&
-                  state.player.checkpoint == 0 && state.stageLength == def.length &&
-                  state.obstacles.size() == def.obstacles.size() && state.animals.size() == def.animals.size() + 1 &&
-                  state.hazards.size() == def.logs.size() && state.tutorial.active == (stage == TUTORIAL_STAGE);
+                  state.player.checkpoint == 0 && StageMatchesDefinition(state, def) &&
+                  state.tutorial.active == (stage == TUTORIAL_STAGE);
         if (!ok) { allMatch = false; }
     }
     Check(allMatch, "스테이지 전환: 4개 스테이지 모두 체력·쿨다운·체크포인트 초기화, 길이·장애물·동물 수가 정의와 일치");
@@ -669,92 +728,332 @@ static void TestFirstMeeting()
     GameState bot = NewStage(1);
     for (float t = 0.0f; t < 120.0f && bot.mode == GameMode::Playing; t += DT)
     {
-        if (bot.tutorial.panelOpen) { ++opened; }
+        if (bot.tutorial.panelOpen && bot.tutorial.hint == static_cast<int>(ObstacleType::FireWall)) { ++opened; }
         AutoPlayStep(bot);
         StepSimulation(bot, DT);
     }
     Check(first && opened == 1 && bot.resultSuccess, "첫 만남 안내: 스테이지 2의 불길은 처음 한 번만 멈추고 안내");
 }
 
+// 복귀와 대기 자리에 통나무의 충돌 상자가 걸리지 않는지 확인한다.
+static bool ClearAt(const TrackLegDef &leg, float x, float z, float halfX, float behind, float ahead)
+{
+    const Hazard hazard;
+    for (const LogSpawn &log : leg.logs)
+    {
+        float dz = log.z - z;
+        if (dz > -behind && dz < ahead && std::abs(log.x - x) < hazard.halfSize.x + halfX) { return false; }
+    }
+    return true;
+}
+
+static bool CheckLegLayout(const TrackLegDef &leg, float startZ, AnimalType startAnimal)
+{
+    float respawnZ = startZ;
+    AnimalType ride = startAnimal;
+    for (size_t k = 0; k <= leg.obstacles.size(); ++k)
+    {
+        if (!ClearAt(leg, 0.0f, respawnZ, 0.7f, 2.0f, 6.0f)) { return false; }
+        if (k == leg.obstacles.size()) { break; }
+
+        const ObstacleSpawn &obstacle = leg.obstacles[k];
+        float half = ObstacleHalfSize(obstacle.type).z;
+        float front = obstacle.z - half;
+        AnimalType needed = CounterAnimal(obstacle.type);
+        glm::vec3 rider(0.0f, AnimalBackHeight(ride), respawnZ + 1.5f);
+        bool reachable = ride == needed;
+        for (const AnimalSpawn &spawn : leg.animals)
+        {
+            glm::vec3 feet(spawn.x, 0.0f, spawn.z);
+            size_t segment = static_cast<size_t>(spawn.segment);
+            if (segment == k && spawn.type == needed && glm::distance(rider, feet) <= JUMP_RANGE * 0.95f)
+            {
+                reachable = true;
+            }
+            if (segment > k)
+            {
+                float dz = spawn.z - (front - 0.8f);
+                if (std::sqrt(dz * dz + 1.2f * 1.2f) <= JUMP_RANGE) { return false; }
+            }
+            if (segment <= k && !(obstacle.type == ObstacleType::Crack && spawn.type == AnimalType::Gazelle) &&
+                !(obstacle.type == ObstacleType::River && spawn.type == AnimalType::Hippo))
+            {
+                const Animal animal = MakeAnimal(0, spawn.type, spawn.x, spawn.z, spawn.speed, spawn.segment);
+                float waitZ = std::max(spawn.z, front - animal.halfSize.z - NPC_WAIT_GAP);
+                float reach = animal.halfSize.z + Hazard{}.halfSize.z;
+                if (!ClearAt(leg, spawn.x, waitZ, animal.halfSize.x, reach, reach)) { return false; }
+            }
+        }
+        if (!reachable) { return false; }
+        respawnZ = obstacle.z + half + CHECKPOINT_MARGIN;
+        ride = needed;
+    }
+    for (const AnimalSpawn &spawn : leg.animals)
+    {
+        const Animal animal = MakeAnimal(0, spawn.type, spawn.x, spawn.z, spawn.speed, spawn.segment);
+        float reach = animal.halfSize.z + Hazard{}.halfSize.z;
+        if (!ClearAt(leg, spawn.x, spawn.z, animal.halfSize.x, reach, reach)) { return false; }
+    }
+    return true;
+}
+
 static void TestLayoutRules()
 {
-    // 배치 규칙(plan_final.md 4.4)을 스테이지 정의에서 직접 확인한다. 어긋난 곳은 이유를 출력한다.
-    bool ok = true;
+    bool positions = true, forkGaps = true, connected = true;
     for (int stage = 0; stage < STAGE_COUNT; ++stage)
     {
         GameState state = NewStage(stage, true);
         const StageDef &def = STAGES[stage];
-        for (size_t k = 0; k <= state.obstacles.size(); ++k)
+        int expectedCount = stage == TUTORIAL_STAGE ? 1 : MAX_LEGS;
+        connected = connected && state.legCount == expectedCount && state.legs[0].zStart == 0.0f &&
+                    CurrentLegIndex(state) == 0 && state.legs[state.legCount - 1].zEnd == state.stageLength;
+        for (int legIndex = 0; legIndex < state.legCount; ++legIndex)
         {
-            // 복귀 지점(구간 k의 시작)에서 1.5m 달린 곳에서 구간 k의 맞는 동물이 사거리 안(여유 5%)에 있다.
-            float respawnZ = def.startZ;
-            AnimalType ride = def.startAnimal;
-            if (k > 0)
+            const TrackLeg &track = state.legs[legIndex];
+            if (legIndex > 0 && track.zStart != state.legs[legIndex - 1].zEnd) { connected = false; }
+            connected = connected && track.turn == 0 && track.zEnd - track.zStart == def.legs[legIndex].length;
+            bool incomingFork = legIndex > 0;
+            bool outgoingFork = legIndex + 1 < state.legCount;
+            for (int turn : {-1, 1})
             {
-                const Obstacle &passed = state.obstacles[k - 1];
-                respawnZ = passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN;
-                ride = CounterAnimal(passed.type);
-            }
-            glm::vec3 rider(0.0f, AnimalBackHeight(ride), respawnZ + 1.5f);
-            if (k < state.obstacles.size())
-            {
-                AnimalType needed = CounterAnimal(state.obstacles[k].type);
-                bool reachable = ride == needed;
-                for (const AnimalSpawn &spawn : def.animals)
+                TrackLegDef leg = StageLegForTurn(def, legIndex, turn);
+                float startZ = incomingFork ? FORK_ENTRY_MARGIN : def.startZ;
+                AnimalType startAnimal = incomingFork ? AnimalType::Elephant : def.startAnimal;
+                bool layout = CheckLegLayout(leg, startZ, startAnimal);
+                bool gap = true;
+                for (const AnimalSpawn &animal : leg.animals)
                 {
-                    glm::vec3 feet(spawn.x, 0.0f, spawn.z);
-                    if (spawn.segment == static_cast<int>(k) && spawn.type == needed && glm::distance(rider, feet) <= JUMP_RANGE * 0.95f)
+                    if (incomingFork && animal.z < FORK_ANIMAL_GAP) { gap = false; }
+                    if (outgoingFork && animal.z > leg.length - FORK_ANIMAL_GAP) { gap = false; }
+                }
+                if (incomingFork)
+                {
+                    for (const ObstacleSpawn &obstacle : leg.obstacles)
                     {
-                        reachable = true;
+                        if (obstacle.z - ObstacleHalfSize(obstacle.type).z < FORK_SAFE_LENGTH) { gap = false; }
+                    }
+                    for (const LogSpawn &log : leg.logs)
+                    {
+                        if (log.z - Hazard{}.halfSize.z < FORK_SAFE_LENGTH) { gap = false; }
+                    }
+                    const TrackLegDef &previous = def.legs[legIndex - 1];
+                    for (const AnimalSpawn &animal : leg.animals)
+                    {
+                        if (animal.z + FORK_ANIMAL_GAP <= JUMP_RANGE) { gap = false; }
+                        for (const ObstacleSpawn &obstacle : previous.obstacles)
+                        {
+                            float front = obstacle.z - ObstacleHalfSize(obstacle.type).z;
+                            if (previous.length + animal.z - front <= JUMP_RANGE) { layout = false; }
+                        }
                     }
                 }
-                if (!reachable)
+                if (outgoingFork)
                 {
-                    ok = false;
-                    std::cout << "    (스테이지 " << stage << " 구간 " << k << ": 복귀 지점에서 맞는 동물이 사거리 밖)\n";
+                    float returnZ = leg.length - FORK_LOOKAHEAD;
+                    const ObstacleSpawn &last = leg.obstacles.back();
+                    layout = layout && returnZ >= last.z + ObstacleHalfSize(last.type).z + CHECKPOINT_MARGIN &&
+                             ClearAt(leg, 0.0f, returnZ, 0.7f, 2.0f, 6.0f);
                 }
-
-                // 장애물 앞에서는 다음 구간 동물이 사거리 밖이다(건너뛰기 방지). 원숭이 높이는 가장 낮은 1.2m로 본다.
-                const Obstacle &obstacle = state.obstacles[k];
-                float playerZ = obstacle.position.z - obstacle.halfSize.z - 0.8f;
-                for (const AnimalSpawn &spawn : def.animals)
+                if (!layout || !gap)
                 {
-                    if (spawn.segment <= static_cast<int>(k)) { continue; }
-                    float dz = spawn.z - playerZ;
-                    if (std::sqrt(dz * dz + 1.2f * 1.2f) <= JUMP_RANGE)
-                    {
-                        ok = false;
-                        std::cout << "    (스테이지 " << stage << " 장애물 " << k << ": 너머의 동물(z " << spawn.z << ")이 사거리 안)\n";
-                    }
+                    std::cout << "    (스테이지 " << stage + 1 << ", 구간 " << legIndex + 1 << ", 방향 " << turn
+                              << ": 배치 " << layout << ", 갈림길 여유 " << gap << ")\n";
                 }
-            }
-
-            // 복귀 지점 바로 앞(-2 ~ +6m)의 가운데 길에는 통나무가 없다.
-            for (const Hazard &hazard : state.hazards)
-            {
-                float dz = hazard.position.z - respawnZ;
-                if (dz > -2.0f && dz < 6.0f && std::abs(hazard.position.x) < hazard.halfSize.x + 0.7f)
-                {
-                    ok = false;
-                    std::cout << "    (스테이지 " << stage << " 구간 " << k << ": 복귀 지점 앞에 통나무 z " << hazard.position.z << ")\n";
-                }
-            }
-        }
-        // 통나무가 동물의 처음 자리와 겹치지 않는다.
-        for (const Hazard &hazard : state.hazards)
-        {
-            for (const Animal &animal : state.animals)
-            {
-                if (std::abs(hazard.position.x - animal.position.x) < hazard.halfSize.x + animal.halfSize.x &&
-                    std::abs(hazard.position.z - animal.position.z) < hazard.halfSize.z + animal.halfSize.z)
-                {
-                    ok = false;
-                    std::cout << "    (스테이지 " << stage << ": 통나무 z " << hazard.position.z << "가 동물 자리와 겹침)\n";
-                }
+                positions = positions && layout;
+                forkGaps = forkGaps && gap;
             }
         }
     }
-    Check(ok, "배치 규칙: 복귀 지점에서 맞는 동물이 사거리 안, 장애물 너머 동물은 사거리 밖, 복귀 지점·동물 자리에 통나무 없음");
+    Check(positions, "배치 규칙: 양쪽 길에서 맞는 동물은 사거리 안, 장애물 너머 동물은 사거리 밖, 복귀·대기 자리는 안전");
+    Check(forkGaps, "갈림길 배치: 양쪽 6m에 동물 없음, 직후 10m에 장애물·통나무 없음");
+    Check(connected, "구간 정의: 본 스테이지 4구간·훈련장 1구간, 모든 경계가 이어지고 마지막이 출구");
+}
+
+static void TestForcedPaths()
+{
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        for (const char *path : {"LLL", "RRR", "LRL", "RLR"})
+        {
+            SetAutoPlayPath(path);
+            BotRun run = BotClear(stage);
+            std::cout << "  스테이지 " << stage + 1 << " " << path << ": " << run.time << "초, 체력 " << run.hp
+                      << ", 실제 경로 " << run.path << ", 별 기준 " << STAGES[stage].starTime << "초\n";
+            Check(run.path == path && run.success && run.hurts.empty() && run.hp == START_HP && run.time < STAGES[stage].starTime,
+                  "자동 플레이: 스테이지 " + std::to_string(stage + 1) + " 경로 " + path + " 무피해 클리어");
+        }
+    }
+    SetAutoPlayPath(nullptr);
+}
+
+static void PlaceAtFork(GameState &state, float x, AnimalType type)
+{
+    Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    mount->type = type;
+    mount->position.x = x;
+    mount->position.z = state.legs[state.legIndex].zEnd - 0.01f;
+    state.player.position = RiderPosition(*mount);
+}
+
+static void TestFork()
+{
+    GameState left = NewStage(1, true), right = left;
+    ObstacleType leftType{}, rightType{};
+    bool previews = NextForkDistance(left) == left.legs[0].zEnd - left.player.position.z &&
+                    NextForkObstacle(left, -1, leftType) && NextForkObstacle(left, 1, rightType) &&
+                    leftType == ObstacleType::FireWall && rightType == ObstacleType::River;
+    PlaceAtFork(left, 1.0f, AnimalType::Gazelle);
+    PlaceAtFork(right, -1.0f, AnimalType::Bison);
+    int priorAnimal = right.animals[1].id;
+    StepSimulation(left, DT);
+    StepSimulation(right, DT);
+    Check(previews && CurrentLegIndex(left) == 1 && left.legs[1].turn == -1 && NextObstacle(left)->type == leftType &&
+              CurrentLegIndex(right) == 1 && right.legs[1].turn == 1 && NextObstacle(right)->type == rightType &&
+              NextObstacle(right)->halfSize.z == RIVER_HALF_LENGTH && !FindAnimal(right, priorAnimal),
+          "갈림길: +X는 왼쪽 불길, -X는 오른쪽 강을 고르고 이전 동물 떼는 사라짐");
+
+    GameState center = NewStage(1, true);
+    PlaceAtFork(center, 0.0f, AnimalType::Gazelle);
+    StepSimulation(center, DT);
+    bool hit = center.player.hp == START_HP - 1 && center.player.hurtCause == HurtCause::Fork;
+    ApplyHurt(center, HurtCause::Fork);
+    Run(center, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    Check(hit && center.player.hp == START_HP - 1 && CurrentLegIndex(center) == 0 &&
+              center.player.position.z == center.legs[0].zEnd - FORK_LOOKAHEAD,
+          "갈림길: 가운데 바위 피해는 한 번, 갈림길 20m 앞으로 복귀");
+
+    GameState practice = NewStage(0);
+    practice.animals[0].position.z = practice.legs[0].zEnd - FORK_LOOKAHEAD;
+    practice.player.position = RiderPosition(practice.animals[0]);
+    StepSimulation(practice, DT);
+    bool hint = practice.tutorial.panelOpen && practice.tutorial.hint == FORK_HINT && std::string(PanelTitle(practice)) == "갈림길";
+    CloseTutorialPanel(practice);
+    PlaceAtFork(practice, FORK_CENTER_HALF, AnimalType::Bison);
+    StepSimulation(practice, DT);
+    bool practiceHit = practice.player.hurtCause == HurtCause::Fork;
+    Run(practice, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    StepSimulation(practice, DT);
+    Check(hint && practiceHit && practice.player.hp == START_HP && CurrentLegIndex(practice) == 0 &&
+              !practice.tutorial.panelOpen && NextForkDistance(practice) <= FORK_LOOKAHEAD,
+          "첫 갈림길: 걸쳐도 체력 유지, 갈림길 안내는 한 번만 열림");
+
+    ApplyHurt(left, HurtCause::Log);
+    Run(left, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    const Animal *mount = FindAnimal(left, left.player.mountedAnimalId);
+    bool entry = mount && mount->type == AnimalType::Gazelle && mount->position.z == left.legs[1].zStart + FORK_ENTRY_MARGIN;
+    left.player.invincibleLeft = 0.0f;
+    ++left.player.checkpoint;
+    ApplyHurt(left, HurtCause::Log);
+    Run(left, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    mount = FindAnimal(left, left.player.mountedAnimalId);
+    const Obstacle &passed = left.obstacles[left.player.checkpoint - 1];
+    Check(entry && mount && mount->type == AnimalType::Elephant &&
+              mount->position.z == passed.position.z + passed.halfSize.z + CHECKPOINT_MARGIN && left.legs[1].turn == -1,
+          "갈림길 뒤 복귀: 구간 첫머리는 진입 동물, 장애물 뒤는 앞 장애물에 맞는 동물");
+
+    GameState stop = NewStage(1, true);
+    float boundary = stop.legs[0].zEnd;
+    Animal &npc = stop.animals[1];
+    npc.position.z = boundary - FORK_ANIMAL_GAP - 0.01f;
+    int npcId = npc.id;
+    StepSimulation(stop, DT);
+    StepSimulation(stop, DT);
+    const Animal *waiting = FindAnimal(stop, npcId);
+    PlaceAtFork(stop, 1.0f, AnimalType::Bison);
+    Check(waiting && waiting->position.z == boundary - FORK_ANIMAL_GAP && waiting->waiting &&
+              !StartJump(stop, npcId) && !stop.player.isJumping,
+          "갈림길: 다른 동물은 경계 6m 앞에 멈추고, 경계로 들어가는 중에는 점프를 시작하지 않음");
+}
+
+static void TestMirroredLegs()
+{
+    const ObstacleType pairs[]{ObstacleType::Rock, ObstacleType::Crack, ObstacleType::River, ObstacleType::FireWall};
+    bool swapped = true;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        const StageDef &def = STAGES[stage];
+        for (int i = 1; i < MAX_LEGS; ++i)
+        {
+            TrackLegDef left = StageLegForTurn(def, i, -1), right = StageLegForTurn(def, i, 1);
+            bool same = stage == 0 && i == 1;
+            for (size_t k = 0; k < left.obstacles.size(); ++k)
+            {
+                const ObstacleSpawn &a = left.obstacles[k], &b = right.obstacles[k];
+                ObstacleType expected = same ? a.type : pairs[static_cast<int>(a.type)];
+                swapped = swapped && b.type == expected && b.z == a.z;
+            }
+            for (size_t k = 0; k < left.animals.size(); ++k)
+            {
+                const AnimalSpawn &a = left.animals[k], &b = right.animals[k];
+                const ObstacleSpawn &beforeRight = right.obstacles[b.segment];
+                swapped = swapped && a.segment == b.segment && b.type == CounterAnimal(beforeRight.type);
+                if (same) { swapped = swapped && a.type == b.type && a.x == b.x && a.z == b.z; }
+            }
+        }
+    }
+    Check(swapped, "좌우 맞바꾸기: 오른쪽은 짝 장애물과 맞는 동물, 협곡 첫 갈림길은 양쪽이 같음");
+}
+
+static void TestInputBuffer()
+{
+    GameState spray = NewStage(1, true);
+    SetMount(spray, AnimalType::Elephant);
+    spray.animals[0].position.z = spray.obstacles[0].position.z - 5.0f;
+    spray.player.position = RiderPosition(spray.animals[0]);
+    spray.player.abilityCooldownLeft = 0.1f;
+    bool waited = !UseAbility(spray) && !spray.player.abilityActive && spray.player.bufferedAbilityLeft > 0.0f;
+    Run(spray, 0.08f, false, [](const GameState &) { return false; });
+    waited = waited && !spray.obstacles[0].consumed;
+    bool activated = Run(spray, 0.03f, false, [](const GameState &s) { return s.player.abilityActive; });
+    bool signaled = spray.obstacles[0].consumed && spray.notice == "불길을 껐다" && spray.player.bufferedAbilityLeft == 0.0f;
+    spray.obstacles[0].consumed = false;
+    spray.animals[0].speed = 0.0f;
+    Run(spray, ABILITY_COOLDOWN + 0.5f, false, [](const GameState &) { return false; });
+    Check(waited && activated && signaled && !spray.player.abilityActive && !spray.obstacles[0].consumed,
+          "입력 버퍼: 쿨다운 0.1초 전 Space는 준비 즉시 한 번 발동하고 능력·불 끄기·알림이 함께 바뀜");
+
+    GameState early = NewStage(0, true);
+    early.player.abilityCooldownLeft = 0.3f;
+    bool rejected = !UseAbility(early) && early.player.bufferedAbilityLeft == 0.0f;
+    Run(early, 0.5f, false, [](const GameState &) { return false; });
+    Check(rejected && !early.player.abilityActive && early.player.abilityCooldownLeft == 0.0f,
+          "입력 버퍼: 쿨다운 0.3초 전 Space는 저장되지 않음");
+
+    GameState jump = NewStage(0, true);
+    int original = jump.player.mountedAnimalId;
+    int target = jump.animals[1].id;
+    jump.animals[1].position.z = jump.animals[0].position.z + 1.0f;
+    bool started = StartJump(jump, target);
+    bool rejectedClick = !StartJump(jump, original) && jump.player.bufferedJumpTargetId == -1;
+    Run(jump, JUMP_TIME, false, [](const GameState &s) { return s.player.jumpTime >= JUMP_TIME - 0.1f; });
+    bool storedClick = !StartJump(jump, original) && jump.player.bufferedJumpTargetId == original;
+    Run(jump, 1.0f, false, [](const GameState &s) { return s.player.isJumping && s.player.jumpTargetId == s.animals[0].id; });
+    bool chained = jump.player.isJumping && jump.player.jumpTargetId == original && jump.player.bufferedJumpTargetId == -1;
+    Run(jump, 1.0f, false, [](const GameState &s) { return !s.player.isJumping; });
+    Check(started && rejectedClick && storedClick && chained && jump.player.mountedAnimalId == original && jump.player.hp == START_HP,
+          "입력 버퍼: 착지 0.1초 전 클릭은 착지 뒤 한 번 실행, 점프 시작 직후 클릭은 저장되지 않음");
+
+    GameState hurt = NewStage(0, true);
+    hurt.player.abilityCooldownLeft = 0.1f;
+    UseAbility(hurt);
+    hurt.player.bufferedJumpLeft = INPUT_BUFFER_TIME;
+    hurt.player.bufferedJumpTargetId = hurt.animals[1].id;
+    ApplyHurt(hurt, HurtCause::Log);
+    bool cleared = hurt.player.bufferedAbilityLeft == 0.0f && hurt.player.bufferedJumpLeft == 0.0f &&
+                   hurt.player.bufferedJumpTargetId == -1;
+    Run(hurt, 2.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    Check(cleared && !hurt.player.abilityActive && !hurt.player.isJumping, "입력 버퍼: 피해가 발생하면 두 입력 모두 비우고 복귀 뒤 실행하지 않음");
+
+    GameState pause = NewStage(0, true);
+    pause.player.abilityCooldownLeft = 0.1f;
+    UseAbility(pause);
+    pause.paused = true;
+    StepSimulation(pause, DT);
+    float time = pause.time;
+    pause.paused = false;
+    Run(pause, 0.2f, false, [](const GameState &) { return false; });
+    Check(time == 0.0f && pause.player.bufferedAbilityLeft == 0.0f && !pause.player.abilityActive,
+          "입력 버퍼: 정지 상태에서는 시간이 흐르지 않고, 재개 뒤 쌓아 둔 입력을 실행하지 않음");
 }
 
 static void TestStarsAndSave()
@@ -799,6 +1098,7 @@ static void TestStarsAndSave()
 int RunSelfTest()
 {
     failures = 0;
+    SetAutoPlayPath(nullptr);
     TestClear();
     TestNoInputFails();
     TestJump();
@@ -818,6 +1118,10 @@ int RunSelfTest()
     TestTutorial();
     TestFirstMeeting();
     TestLayoutRules();
+    TestForcedPaths();
+    TestFork();
+    TestMirroredLegs();
+    TestInputBuffer();
     TestStarsAndSave();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";
     return failures;
