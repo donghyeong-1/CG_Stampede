@@ -1,4 +1,5 @@
 #include "logic/Simulation.h"
+#include "logic/Record.h"
 #include "logic/Stage.h"
 #include "logic/Tutorial.h"
 
@@ -67,10 +68,19 @@ static bool IsFalling(const Animal &animal)
     return animal.yOffset < -(SWIM_DEPTH + 0.05f);
 }
 
-// 탄 동물의 지금 빠르기: 능력(도약·돌진·가속) 중에는 빨라지고(물 뿌리기는 그대로), 물에서는 느려진다.
+float SpeedScaleMax(const GameState &state)
+{
+    if (state.tutorial.active) { return 1.0f; } // 훈련장은 빨라지지 않는다.
+    if (state.playMode == PlayMode::Record) { return RECORD_TOTAL_SPEED_MAX / RecordSpeedScale(state.lap); }
+    return STORY_SPEED_MAX;
+}
+
+// 탄 동물의 지금 빠르기 = 기본 속도(기록 모드는 바퀴 배율이 이미 곱해져 있다) × 시간 배율(speedScale)
+//                        × 능력 가속(도약·돌진·가속 2배, 물 뿌리기는 그대로) × 강 감속(0.7).
+// 모두 곱셈이라 순서와 관계없이 값이 같다. 빨라진 무리에서도 능력·강의 비율은 그대로 유지된다.
 static float MountSpeed(const GameState &state, const Animal &mount)
 {
-    float speed = mount.speed;
+    float speed = mount.speed * state.speedScale;
     if (state.player.abilityActive && mount.type != AnimalType::Elephant) { speed *= ABILITY_SPEED_SCALE; }
     if (InRiver(state, mount)) { speed *= RIVER_SPEED_SCALE; }
     return speed;
@@ -122,7 +132,7 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
     float endZ = state.stageLength + 6.0f;
     if (state.legIndex + 1 < state.legCount) { endZ = std::max(animal.position.z, leg.zEnd - FORK_ANIMAL_GAP); }
     bool swimming = InRiver(state, animal); // 강에 들어갈 수 있는 것은 하마뿐이다(다른 동물은 강 앞에서 멈춘다).
-    float speed = animal.speed;
+    float speed = animal.speed * state.speedScale; // 타지 않은 무리도 같은 시간 배율로 빨라진다.
     if (swimming) { speed *= RIVER_SPEED_SCALE; }
     float nextZ = std::min(animal.position.z + speed * dt, endZ);
     for (const Obstacle &obstacle : state.obstacles)
@@ -237,8 +247,7 @@ static bool CheckCharge(GameState &state, const Animal &mount, Obstacle &rock)
     if (state.player.abilityActive && mount.type == AnimalType::Bison)
     {
         rock.consumed = true;
-        rock.breakTime = state.time;
-        Notify(state, "바위가 부서졌다");
+        rock.breakTime = state.time; // 성공은 알림 없이 소리와 파편 조각으로 알린다(plan_v4).
         return true;
     }
     ApplyHurt(state, HurtCause::Rock);
@@ -293,11 +302,49 @@ static void CheckHazards(GameState &state, Animal &mount)
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
             hazard.broken = true; // 들소 돌진은 통나무도 부순다.
-            Notify(state, "통나무가 부서졌다", 0.8f);
             continue;
         }
         ApplyHurt(state, HurtCause::Log);
         return;
+    }
+}
+
+// 탄 동물과 마주 달려오는 동물의 충돌(두 상자가 겹침). 가젤 도약으로 떠 있으면 넘는다. 부딪힌 것은 지나간 것으로 둔다.
+static void CheckOncomers(GameState &state, const Animal &mount)
+{
+    for (Oncomer &oncomer : state.oncomers)
+    {
+        if (!oncomer.active || oncomer.passed) { continue; }
+        if (!OverlapXZ(mount.position, mount.halfSize, oncomer.position, oncomer.halfSize)) { continue; }
+        if (mount.yOffset > LOG_CLEAR_HEIGHT) { continue; }
+        oncomer.passed = true;
+        ApplyHurt(state, HurtCause::Oncoming);
+        return;
+    }
+}
+
+// 마주 달려오는 동물: 플레이어가 ONCOMER_TRIGGER 안으로 오면 달리기 시작해 -Z로 달린다(속도 배율은 무리와 같다).
+// 플레이어를 지나쳐 ONCOMER_LEAVE_BEHIND만큼 뒤로 가면 사라진다.
+static void UpdateOncomers(GameState &state, float dt)
+{
+    float playerZ = state.player.position.z;
+    for (Oncomer &oncomer : state.oncomers)
+    {
+        if (!oncomer.active)
+        {
+            if (oncomer.passed || oncomer.position.z - playerZ > ONCOMER_TRIGGER) { continue; }
+            oncomer.active = true;
+            oncomer.activeTime = state.time;
+        }
+        float moved = oncomer.speed * state.speedScale * dt;
+        oncomer.position.z -= moved;
+        oncomer.legPhase = std::fmod(oncomer.legPhase + moved * 4.0f, 2.0f * PI);
+        if (oncomer.position.z < playerZ - oncomer.halfSize.z) { oncomer.passed = true; } // 지나쳤다.
+        if (oncomer.position.z < playerZ - ONCOMER_LEAVE_BEHIND)
+        {
+            oncomer.active = false;
+            oncomer.passed = true;
+        }
     }
 }
 
@@ -309,9 +356,30 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
     {
         const Obstacle &next = state.obstacles[static_cast<size_t>(player.checkpoint)];
         if (mount.position.z - mount.halfSize.z <= next.position.z + next.halfSize.z + 1.0f) { break; }
-        ++player.checkpoint;
-        if (next.type == ObstacleType::Crack) { Notify(state, "균열을 넘었다"); }
-        if (next.type == ObstacleType::River) { Notify(state, "강을 건넜다"); }
+        ++player.checkpoint; // 넘은 것은 알림 없이 소리와 효과 조각으로 알린다.
+    }
+}
+
+// 아기 동물 구조: 험한 길로 들어와 탄 동물이 아기 곁(BABY_RESCUE_RADIUS 안)을 지나가면 구한다.
+// 아기를 지나쳤거나 다른 쪽 길로 갔으면 그 판에서는 못 구한다(missed). 피해를 받아도 구한 아기는 그대로다.
+static void UpdateBabies(GameState &state, const Animal &mount)
+{
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || state.legIndex < baby.leg) { continue; }
+        if (state.legIndex > baby.leg || state.legs[baby.leg].turn != baby.turn)
+        {
+            baby.missed = true; // 쉬운 쪽으로 갔거나 이미 다음 구간이다.
+            continue;
+        }
+        if (HorizontalDistance(mount.position, baby.position) <= BABY_RESCUE_RADIUS)
+        {
+            baby.rescued = true;
+            baby.rescueTime = state.time;
+            ++state.rescueCount;
+        }
+        else if (mount.position.z > baby.position.z + BABY_RESCUE_RADIUS) { baby.missed = true; }
     }
 }
 
@@ -379,21 +447,35 @@ static void UpdateHurt(GameState &state, float dt)
     player.invincibleLeft = INVINCIBLE_TIME;
 }
 
+// 앞쪽의 상자 하나(중심, 반크기)를 피하려면 어느 쪽으로 가야 하는가. 피할 필요가 없으면 0.
+static float DodgeBox(const Animal &animal, const glm::vec3 &center, const glm::vec3 &half, float lookAhead)
+{
+    float ahead = center.z - animal.position.z;
+    if (ahead < -(half.z + animal.halfSize.z) || ahead > lookAhead) { return 0.0f; }
+    float need = half.x + animal.halfSize.x + 0.3f; // 이만큼 떨어져야 스치지 않는다.
+    float offset = animal.position.x - center.x;
+    if (std::abs(offset) >= need) { return 0.0f; }
+    // 가까운 쪽으로 비키되, 그쪽이 절벽에 막혀 있으면 반대쪽으로 간다.
+    float direction = offset >= 0.0f ? 1.0f : -1.0f;
+    float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
+    if (std::abs(center.x + direction * need) > limit) { direction = -direction; }
+    return direction;
+}
+
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead)
 {
     for (const Hazard &hazard : state.hazards)
     {
         if (hazard.broken) { continue; }
-        float ahead = hazard.position.z - animal.position.z;
-        if (ahead < -(hazard.halfSize.z + animal.halfSize.z) || ahead > lookAhead) { continue; }
-        float need = hazard.halfSize.x + animal.halfSize.x + 0.3f; // 이만큼 떨어져야 스치지 않는다.
-        float offset = animal.position.x - hazard.position.x;
-        if (std::abs(offset) >= need) { continue; }
-        // 가까운 쪽으로 비키되, 그쪽이 절벽에 막혀 있으면 반대쪽으로 간다.
-        float direction = offset >= 0.0f ? 1.0f : -1.0f;
-        float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
-        if (std::abs(hazard.position.x + direction * need) > limit) { direction = -direction; }
-        return direction;
+        float direction = DodgeBox(animal, hazard.position, hazard.halfSize, lookAhead);
+        if (direction != 0.0f) { return direction; }
+    }
+    // 마주 오는 동물은 서로 가까워지는 빠르기가 커서 더 멀리서부터 피한다(서 있는 동안에도 피해 둔다).
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        if (oncomer.passed) { continue; }
+        float direction = DodgeBox(animal, oncomer.position, oncomer.halfSize, lookAhead * ONCOMER_DODGE_SCALE);
+        if (direction != 0.0f) { return direction; }
     }
     return 0.0f;
 }
@@ -408,6 +490,7 @@ void ApplyHurt(GameState &state, HurtCause cause)
     bool practiceFork = cause == HurtCause::Fork && state.playMode == PlayMode::Story && state.stageIndex == 0 && state.legIndex == 0;
     bool practice = state.tutorial.active || practiceFork;
     if (!practice && !invincible) { player.hp = std::max(0, player.hp - 1); }
+    state.speedScale = std::max(1.0f, state.speedScale - HURT_SPEED_DROP); // 피해 뒤에는 조금 느려진다(톱니 모양).
     ClearInputBuffer(state);
     player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
@@ -424,6 +507,7 @@ void ApplyHurt(GameState &state, HurtCause cause)
     case HurtCause::Fire: text = "불길에 닿았다"; break;
     case HurtCause::Water: text = "물에 빠졌다"; break;
     case HurtCause::Fork: text = "갈림길 바위에 부딪혔다"; break;
+    case HurtCause::Oncoming: text = "마주 오는 애한테 부딪혔다"; break;
     default: return;
     }
     Notify(state, text);
@@ -562,8 +646,7 @@ bool UseAbility(GameState &state)
     case AnimalType::Bison:
     case AnimalType::Hippo: break;
     case AnimalType::Elephant:
-        if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다"); }
-        else { Notify(state, "물이 안 닿았다", 0.8f); }
+        if (!SprayWater(state, *mount)) { Notify(state, "물이 안 닿았다", 0.8f); } // 불길이 꺼지면 알림 없이 연기로 보인다.
         break;
     }
     return true;
@@ -604,10 +687,13 @@ static void UpdateSimulation(GameState &state, float dt)
     PlayerState &player = state.player;
     state.time += dt;
     state.noticeLeft = std::max(0.0f, state.noticeLeft - dt);
-    player.abilityCooldownLeft = std::max(0.0f, player.abilityCooldownLeft - dt);
+    // 쿨다운도 무리와 같은 배율로 줄어든다: 빨라져도 장애물 사이 "거리"로 따지면 준비되는 지점이 지금과 같다
+    // (균열과 바위 사이 15m처럼 1배에 맞춰 둔 배치가 빨라진 뒤에도 공정하다).
+    player.abilityCooldownLeft = std::max(0.0f, player.abilityCooldownLeft - dt * state.speedScale);
     player.invincibleLeft = std::max(0.0f, player.invincibleLeft - dt);
 
     bool hurting = player.respawnTimer > 0.0f;
+    UpdateOncomers(state, dt);
     for (Animal &animal : state.animals)
     {
         if (animal.id != player.mountedAnimalId) { UpdateNpc(state, animal, dt); }
@@ -627,6 +713,8 @@ static void UpdateSimulation(GameState &state, float dt)
         state.mode = GameMode::Result;
         return;
     }
+    // 시간이 지날수록 무리가 빨라진다(피해 연출 중에는 오르지 않는다).
+    state.speedScale = std::min(SpeedScaleMax(state), state.speedScale + SPEED_RAMP * dt);
 
     if (player.isJumping)
     {
@@ -639,9 +727,11 @@ static void UpdateSimulation(GameState &state, float dt)
         UpdateMounted(state, *mount, dt);
         CheckObstacles(state, *mount);
         if (player.respawnTimer <= 0.0f) { CheckHazards(state, *mount); }
+        if (player.respawnTimer <= 0.0f) { CheckOncomers(state, *mount); }
         if (player.respawnTimer <= 0.0f)
         {
             UpdateCheckpoint(state, *mount);
+            UpdateBabies(state, *mount);
             CheckFork(state, *mount);
         }
     }

@@ -19,6 +19,9 @@ constexpr float JUMP_RANGE = 5.5f;
 constexpr float JUMP_TIME = 0.6f;
 constexpr float JUMP_HEIGHT = 2.0f;
 constexpr float JUMP_LAND_SLACK = 1.15f; // 착지 순간 대상이 닿을 수 있는 거리(사거리 × 이 값) 밖이면 실패.
+// 조준 원: 레이가 동물 상자를 살짝 빗나가도, 화면에 투영한 동물의 등 가운데가 커서에서 이 반지름 안이면 고른다.
+// 창 높이에 대한 비율이다(720p에서 약 34픽셀). 화면은 같은 반지름으로 커서 둘레에 원을 그린다(AimRadiusPixels).
+constexpr float AIM_RADIUS = 0.047f;
 
 // 능력: 가젤 도약(균열) / 들소 돌진(바위). 지속 시간 동안 빨라진다.
 constexpr float ABILITY_COOLDOWN = 3.0f;
@@ -57,7 +60,29 @@ constexpr float RIVER_HALF_LENGTH = 3.0f;
 // 화면 흐름.
 constexpr float INTRO_TIME = 2.0f;      // 스테이지 소개 카드 시간. 뒤이어 3·2·1 카운트다운.
 constexpr float COUNTDOWN_TIME = 3.0f;
-constexpr int STAR_HP_REQUIRED = 2;     // 남은 체력이 이 값 이상이면 별 하나 추가.
+constexpr int STAR_HP_REQUIRED = 2;     // (화면 호환용, 규칙은 쓰지 않는다) 옛 별 기준 체력. 화면이 아기 얼굴로 바뀌면 지운다.
+
+// 아기 동물 구조(plan_v4 2.1).
+constexpr float BABY_RESCUE_RADIUS = 1.6f; // 탄 동물 중심이 아기에게 이 거리(xz) 안으로 지나가면 구한다.
+constexpr float BABY_SIDE_X = 2.4f;        // 아기가 서 있는 길가(벽 쪽)의 |x|.
+constexpr int BABY_SCORE = 30;             // 기록 모드에서 아기 한 마리를 구하면 받는 점수.
+
+// 마주 달려오는 동물(plan_v4 2.3).
+constexpr float ONCOMER_TRIGGER = 22.0f;    // 플레이어가 이 거리 안으로 오면 달리기 시작한다.
+constexpr float ONCOMER_SPEED = 5.0f;       // -Z 방향 속도(m/s).
+constexpr float ONCOMER_LINE_X = 0.6f;      // 달려오는 줄의 |x|(가운데에서 아기 반대쪽으로 조금 치우친 줄. 길가 통나무와 겹치지 않는다).
+constexpr float ONCOMER_LEAVE_BEHIND = 25.0f; // 플레이어보다 이만큼 뒤로 가면 사라진다(active = false).
+constexpr float ONCOMER_DODGE_SCALE = 2.0f; // 피하기를 내다보는 거리 배율(마주 오므로 통나무보다 빨리 가까워진다).
+constexpr int ONCOMER_RECORD_LAP = 1;       // 기록 모드에서 이 바퀴(0부터)부터 험한 길에 나온다.
+
+// 시간이 지날수록 빨라짐(plan_v4 2.4). state.speedScale이 무리 전체의 달리는 속도에 곱해진다.
+constexpr float SPEED_RAMP = 0.0025f;             // 플레이 1초마다 오르는 배율(이야기 80초 ≈ +0.2).
+constexpr float STORY_SPEED_MAX = 1.2f;           // 이야기 모드의 상한.
+constexpr float RECORD_TOTAL_SPEED_MAX = 1.5f;    // 기록 모드: 바퀴 배율(RecordSpeedScale) × speedScale의 상한.
+constexpr float HURT_SPEED_DROP = 0.05f;          // 피해를 받으면 이만큼 낮춰 숨을 돌리게 한다(톱니 모양, 1 아래로는 내려가지 않음).
+// 근거: 능력 쿨다운도 같은 배율로 줄어 장애물 사이의 "거리"로는 1배와 같다. 봇은 배율 2배로 고정해도 모든 경로를 무피해로 지난다
+// (--selftest의 속도 항목). 갈림길 안내(FORK_LOOKAHEAD 20m)는 1.2배(3.1m/s)에서 6.4초, 기록 1.5배(3.9m/s)에서 5.1초 앞이라
+// 옆으로 붙는 데(0.3초 안팎) 충분하고, 입력 버퍼(INPUT_BUFFER_TIME)는 시간 기준이라 그대로 둔다.
 
 // 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
 constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).

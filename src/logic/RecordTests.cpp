@@ -19,7 +19,8 @@ static SaveData ClearedStory()
 {
     SaveData save;
     save.unlockedStages = PLAY_STAGE_COUNT;
-    for (int &stars : save.bestStars) { stars = 3; }
+    for (float &best : save.bestTime) { best = 90.0f; }
+    for (int &mask : save.rescued) { mask = 0b111; }
     save.rabbitUnlocked = true;
     return save;
 }
@@ -62,7 +63,7 @@ static void TestGeneration(int &failures)
     const SaveData cleared = ClearedStory();
     std::set<std::string> different;
     bool reproducible = true, types = true;
-    int valid = 0, variants = 0;
+    int valid = 0, variants = 0, oncomersEarly = 0, oncomersLater = 0, babies = 0;
     for (unsigned int seed = 0; seed < 200; ++seed)
     {
         std::string path;
@@ -82,6 +83,8 @@ static void TestGeneration(int &failures)
                     ++variants;
                     if (check.positions && check.gaps && leg.length >= RECORD_LEG_MIN && leg.length <= RECORD_LEG_MAX) { ++valid; }
                     types = types && CanUseTypes(leg, lap + 2);
+                    (lap < ONCOMER_RECORD_LAP ? oncomersEarly : oncomersLater) += static_cast<int>(leg.oncomers.size());
+                    babies += leg.hasBaby ? 1 : 0;
                 }
             }
         }
@@ -99,7 +102,10 @@ static void TestGeneration(int &failures)
     std::cout << "  시드 200개 × 3바퀴: 배치 " << valid << '/' << variants
               << ", 추첨 " << stats.attempts << "회, 후보 통과율 " << acceptRate << "%, 다시 뽑기 "
               << stats.retried << '/' << stats.legs << " (" << retryRate << "%), 기본 구간 "
-              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개\n";
+              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개, 아기 " << babies
+              << ", 마주 오는 동물 1바퀴 " << oncomersEarly << " / 2·3바퀴 " << oncomersLater << "\n";
+    Check(babies == 200 * 3 * (MAX_LEGS - 1) && oncomersEarly == 0 && oncomersLater > 200,
+          "기록 생성: 바퀴마다 험한 쪽 구간 3곳에 아기, 마주 오는 동물은 2바퀴째부터 험한 쪽에만", failures);
     Check(reproducible && different.size() == 200, "기록 생성: 같은 시드는 같은 정의, 시드 200개에 서로 다른 길 200개", failures);
     Check(valid == variants && stats.fallbacks == 0, "기록 생성: 좌우 배치 검사 통과, 기본 구간 사용 0개", failures);
     Check(types, "기록 생성: 바퀴와 이야기 진행으로 아직 열리지 않은 장애물은 양쪽 길에 없음", failures);
@@ -228,7 +234,7 @@ static void TestRecordResult(int &failures)
     locked.unlockedStages = 2;
     bool byStage = RecordModeUnlocked(locked);
     locked.unlockedStages = 1;
-    locked.bestStars[0] = 1;
+    locked.bestTime[0] = 70.0f;
     Check(before && byStage && RecordModeUnlocked(locked), "기록 해금: 스테이지 1 클리어 뒤 열림", failures);
 }
 
@@ -263,17 +269,40 @@ static void TestRabbit(int &failures)
     BuildStage(clear, 2);
     clear.mode = GameMode::Result;
     clear.resultSuccess = true;
-    clear.save.bestStars[0] = clear.save.bestStars[1] = 3;
-    clear.player.hp = 1; // 이번에 별 2개를 받아 합계 8개.
+    clear.save.rescued[0] = clear.save.rescued[1] = 0b111;
+    clear.babies[0].rescued = clear.babies[1].rescued = true; // 이번에 2마리를 구해 합계 8마리.
     ApplyClearToSave(clear);
-    bool eight = !clear.save.rabbitUnlocked && !clear.newRabbitUnlock && clear.save.bestStars[2] == 2;
-    clear.player.hp = StartHp(clear);
+    bool eight = !clear.save.rabbitUnlocked && !clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 8;
+    clear.babies[2].rescued = true;
     ApplyClearToSave(clear);
-    bool nine = clear.save.rabbitUnlocked && clear.newRabbitUnlock && clear.save.bestStars[2] == 3;
-    clear.player.hp = 1;
+    bool nine = clear.save.rabbitUnlocked && clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 9;
+    for (Baby &baby : clear.babies) { baby.rescued = false; }
     ApplyClearToSave(clear);
-    Check(eight && nine && clear.save.rabbitUnlocked && !clear.newRabbitUnlock,
-          "토끼 해금: 별 8개는 잠김, 9개에서 처음 열리고 이후 기록이 낮아도 유지", failures);
+    Check(eight && nine && clear.save.rabbitUnlocked && !clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 9,
+          "토끼 해금: 아기 8마리는 잠김, 9마리에서 처음 열리고 이후 구하지 못한 판이어도 유지", failures);
+}
+
+// 기록 모드 속도 상한: 바퀴 배율 × 시간 배율을 상한(1.5)으로 고정해도 봇이 3바퀴를 무피해로 달린다.
+static void TestRecordSpeedCap(int &failures)
+{
+    bool clean = true;
+    for (unsigned int seed = 0; seed < 10; ++seed)
+    {
+        GameState state = NewRecord(seed);
+        for (int frame = 0; frame < 120 * 400 && state.mode == GameMode::Playing && state.lap < 3; ++frame)
+        {
+            state.speedScale = SpeedScaleMax(state);
+            AutoPlayStep(state);
+            StepSimulation(state, TEST_DT);
+        }
+        if (state.lap < 3 || state.player.hp != StartHp(state))
+        {
+            clean = false;
+            std::cout << "  기록 속도 상한 시드 " << seed << ": 완료 " << state.lap << "바퀴, 체력 " << state.player.hp
+                      << ", 피해 원인 " << static_cast<int>(state.player.hurtCause) << std::endl;
+        }
+    }
+    Check(clean, "기록 속도: 바퀴 배율 × 시간 배율 1.5배로 고정해도 시드 10개에서 3바퀴(마주 오는 동물 포함) 무피해", failures);
 }
 
 int RunRecordTests()
@@ -287,5 +316,6 @@ int RunRecordTests()
     TestRecordResult(failures);
     TestRabbit(failures);
     TestBots(failures);
+    TestRecordSpeedCap(failures);
     return failures;
 }

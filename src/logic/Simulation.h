@@ -7,6 +7,9 @@
 // 성공/실패가 결정되면 state.mode를 Result로 바꾼다. 안내 패널(state.tutorial.panelOpen)이 떠 있으면 멈춘다.
 void StepSimulation(GameState &state, float dt);
 
+// 시간 배율(state.speedScale)의 상한: 이야기 STORY_SPEED_MAX, 기록은 바퀴 배율과 곱해 RECORD_TOTAL_SPEED_MAX, 훈련장 1.
+float SpeedScaleMax(const GameState &state);
+
 // 선택한 캐릭터의 점프 사거리(m)와 시작 체력.
 float JumpRange(const GameState &state);
 int StartHp(const GameState &state);
@@ -26,7 +29,7 @@ bool UseAbility(GameState &state);
 // 대기 중인 Space와 클릭을 지운다. 진행 쪽은 일시정지·화면 전환 때 호출한다.
 void ClearInputBuffer(GameState &state);
 
-// 앞쪽 통나무를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
+// 앞쪽 통나무(와 마주 달려오는 동물)를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
 // 타지 않은 동물의 회피와 자동 플레이 조향이 함께 쓴다.
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead);
 

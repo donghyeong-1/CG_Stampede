@@ -274,6 +274,25 @@ void StartShowcase(int view, int floorTexture)
     BuildShowcase(gameState, floorTexture);
 }
 
+// 검증 화면에 쓰는 예시 클리어 시간(초).
+static float PreviewTime(int stageIndex)
+{
+    return 70.0f + 12.0f * static_cast<float>(stageIndex);
+}
+
+// 검증 화면에서 이번 판에 아기 count마리를 구한 것으로 둔다(앞 갈림길부터).
+static void PreviewRescues(int count)
+{
+    for (int i = 0; i < gameState.babyCount; ++i)
+    {
+        Baby &baby = gameState.babies[i];
+        baby.rescued = i < count;
+        baby.missed = i >= count;
+        baby.rescueTime = baby.rescued ? 1.0f : -1.0f;
+    }
+    gameState.rescueCount = std::min(count, gameState.babyCount);
+}
+
 // 검증용(--screen): 그 화면을 바로 띄운다. 결과 화면은 성공(result)·실패(fail)를 고른다.
 static void SetPreviewProgress(bool rabbitUnlocked)
 {
@@ -281,12 +300,14 @@ static void SetPreviewProgress(bool rabbitUnlocked)
     gameState.save.unlockedStages = PLAY_STAGE_COUNT;
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
-        gameState.save.bestTime[i] = STAGES[i].starTime * 0.8f;
-        gameState.save.bestStars[i] = 3;
+        gameState.save.bestTime[i] = PreviewTime(i);
+        gameState.save.rescued[i] = (1 << BABIES_PER_STAGE) - 1;
+        gameState.save.bestStars[i] = BABIES_PER_STAGE;
     }
-    if (!rabbitUnlocked)
+    if (!rabbitUnlocked) // 마지막 스테이지는 아직 깨지 않았다(아기 6마리).
     {
         gameState.save.bestTime[PLAY_STAGE_COUNT - 1] = 0.0f;
+        gameState.save.rescued[PLAY_STAGE_COUNT - 1] = 0;
         gameState.save.bestStars[PLAY_STAGE_COUNT - 1] = 0;
     }
     gameState.save.rabbitUnlocked = rabbitUnlocked;
@@ -407,14 +428,15 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         }
     }
     if (screen == "fail") { gameState.player.hurtCause = HurtCause::MissedJump; }
-    if (screen == "result" || screen == "result-full" || screen == "result-rabbit-unlock" || fail)
+    if (screen == "result" || screen == "result-full" || screen == "result-rescued-2" || screen == "result-rabbit-unlock" || fail)
     {
-        // 예시 값: result는 기준 시간 안·체력 1(별 2개), result-full은 체력 3(별 3개), 실패는 체력 0.
+        // 예시 값: result는 체력 1·아기 1마리, result-rescued-2는 3마리 중 2마리, result-full은 체력 3·아기 3마리, 실패는 체력 0.
         gameState.mode = GameMode::Result;
         gameState.resultSuccess = !fail;
         bool full = screen == "result-full" || screen == "result-rabbit-unlock";
         gameState.player.hp = fail ? 0 : (full ? StartHp(gameState) : 1);
-        gameState.time = CurrentStage(gameState).starTime * 0.8f;
+        gameState.time = PreviewTime(gameState.stageIndex);
+        PreviewRescues(full ? BABIES_PER_STAGE : (screen == "result-rescued-2" ? 2 : (fail ? 0 : 1)));
         FinishResult();
     }
 }
@@ -570,8 +592,8 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
             return;
         }
         // 클릭은 사거리와 무관하게 가리킨 동물을 고른다. 너무 멀면 StartJump가 "너무 멀다" 알림을 띄우고 거절한다.
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        StartJump(gameState, PickAnimal(gameState, ray, false)); // 가리킨 동물이 없으면 아무 일도 없다.
+        // 조준 원 안의 동물도 고른다(레이가 상자를 살짝 빗나간 클릭). 강조와 같은 함수다.
+        StartJump(gameState, PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY, false)); // 가리킨 동물이 없으면 아무 일도 없다.
     }
 }
 
@@ -854,8 +876,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
         !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
     {
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        gameState.hoveredAnimalId = PickAnimal(gameState, ray);
+        gameState.hoveredAnimalId = PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY);
     }
     UpdateWindowTitle();
 }
