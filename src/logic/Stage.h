@@ -25,6 +25,15 @@ struct LogSpawn
     float x, z;
 };
 
+// 구간의 왼쪽 길 정의. z와 segment는 이 구간 안에서 0부터 센다.
+struct TrackLegDef
+{
+    float length;
+    std::vector<ObstacleSpawn> obstacles;
+    std::vector<AnimalSpawn> animals;
+    std::vector<LogSpawn> logs;
+};
+
 // 스테이지 한 판의 배치와 분위기. 규칙(src/logic)은 길이·장애물·동물·통나무를, 화면은 색·텍스처를 읽는다.
 struct StageDef
 {
@@ -32,9 +41,7 @@ struct StageDef
     float length;                         // 이 z에 도달하면 출구 도착.
     AnimalType startAnimal;               // 시작할 때 타고 있는 동물.
     float startZ;                         // 시작 위치 z.
-    std::vector<ObstacleSpawn> obstacles; // z 오름차순(체크포인트 번호 = 지나온 장애물 수).
-    std::vector<AnimalSpawn> animals;     // 시작 동물을 뺀 동물 떼.
-    std::vector<LogSpawn> logs;           // 불붙은 통나무.
+    std::vector<TrackLegDef> legs;         // 첫 구간과 나머지 구간의 왼쪽 길.
     glm::vec3 lightStart;                 // 진행도 0의 조명 색.
     glm::vec3 lightEnd;                   // 진행도 1의 조명 색.
     glm::vec3 skyColor;                   // 하늘(배경)·안개 색.
@@ -54,6 +61,8 @@ struct StageDef
     float fogStart, fogRange, fogMax;         // 안개: 시작 거리(m), 짙어지는 거리(m), 최대 비율.
     float fireLightScale;                     // 불빛(보조 광원) 세기 배율. 밤은 크게.
     glm::vec3 exitGlowColor;                  // 출구의 빛기둥 색. 출구에 가까워지면 안개색도 이 색 쪽으로 밝아진다.
+    bool sameFirstFork = false;               // 첫 갈림길에서 양쪽에 같은 장애물과 동물을 놓는다.
+    std::vector<AnimalSpawn> animals{};       // 스테이지 선택 카드가 쓰는 양쪽 길의 동물 목록.
 };
 
 // STAGES[0~2] = 본 스테이지 1~3, STAGES[TUTORIAL_STAGE] = 훈련장(튜토리얼).
@@ -72,8 +81,29 @@ Animal MakeAnimal(int id, AnimalType type, float x, float z, float speed, int se
 // stageIndex 스테이지로 동물·장애물·플레이어 상태를 모두 초기 값으로 되돌린다(재시작에서도 호출). mode는 건드리지 않는다.
 void BuildStage(GameState &state, int stageIndex);
 
+// 오른쪽 길을 만든다. 맞바꾼 장애물의 폭에 맞춰 그 뒤에 기다리는 동물 자리도 옮긴다.
+TrackLegDef MirrorLeg(const TrackLegDef &leg);
+
+// 지정한 구간의 왼쪽(-1) 또는 오른쪽(+1) 길 정의. 스테이지 1의 첫 갈림길은 두 길이 같다.
+TrackLegDef StageLegForTurn(const StageDef &stage, int leg, int turn);
+
+// 다음 갈림길까지 남은 거리(m). 마지막 구간이면 -1.
+float NextForkDistance(const GameState &state);
+
+// 다음 왼쪽(-1) 또는 오른쪽(+1) 길의 첫 장애물을 type에 쓴다. 출구이면 false.
+bool NextForkObstacle(const GameState &state, int turn, ObstacleType &type);
+
+// 지금 달리는 구간 번호(0부터).
+int CurrentLegIndex(const GameState &state);
+
+// 갈림길을 통과하면 선택한 구간을 열고 이전 동물 떼를 정리한다.
+void EnterNextLeg(GameState &state, int turn);
+
 // 체크포인트(지나온 장애물 수) 위치에 탑승 상태로 동물 떼를 다시 배치한다. 체력·장애물 상태는 유지한다.
 void SpawnHerd(GameState &state, int checkpoint);
+
+// 가운데 바위에 부딪힌 구간의 갈림길 20m 앞으로 돌아간다.
+void RespawnBeforeFork(GameState &state);
 
 // 이번 판의 별 수: 클리어 1개 + 남은 체력 ≥ STAR_HP_REQUIRED이면 1개 + 기록 ≤ starTime이면 1개. 실패면 0.
 int ComputeStars(const GameState &state);

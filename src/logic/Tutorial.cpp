@@ -172,8 +172,19 @@ void CheckFirstMeeting(GameState &state)
     TutorialState &tutorial = state.tutorial;
     const PlayerState &player = state.player;
     if (tutorial.active || tutorial.panelOpen || player.respawnTimer > 0.0f || player.isJumping) { return; }
+    float forkDistance = NextForkDistance(state);
+    unsigned int forkBit = 1u << FORK_HINT;
+    if (state.stageIndex == 0 && state.legIndex == 0 && forkDistance >= 0.0f &&
+        forkDistance <= FORK_LOOKAHEAD && !(state.hintsShown & forkBit))
+    {
+        state.hintsShown |= forkBit;
+        tutorial.hint = FORK_HINT;
+        tutorial.panelOpen = true;
+        return;
+    }
     const Obstacle *next = NextObstacle(state);
     if (!next || !NeedsHint(next->type)) { return; }
+    if (forkDistance >= 0.0f && next->position.z >= state.legs[state.legIndex].zEnd) { return; }
     unsigned int bit = 1u << static_cast<int>(next->type);
     if (state.hintsShown & bit) { return; } // 이미 보여 줬다.
     if (next->position.z - next->halfSize.z - player.position.z > HINT_DISTANCE) { return; }
@@ -214,6 +225,7 @@ const char *PanelTitle(const GameState &state)
 {
     switch (state.tutorial.hint)
     {
+    case FORK_HINT: return "갈림길";
     case static_cast<int>(ObstacleType::FireWall): return "불길";
     case static_cast<int>(ObstacleType::River): return "강";
     case static_cast<int>(ObstacleType::Crack): return "균열";
@@ -226,6 +238,7 @@ const char *PanelText(const GameState &state)
 {
     switch (state.tutorial.hint)
     {
+    case FORK_HINT: return "길이 갈라져! 가고 싶은 쪽으로 붙어 있어.";
     case static_cast<int>(ObstacleType::FireWall):
         return "불길은 코끼리가 꺼 줘! 갈아타고 불길 앞에서 Space 눌러.";
     case static_cast<int>(ObstacleType::River):

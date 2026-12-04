@@ -76,3 +76,10 @@ constexpr float CAMERA_TURN_RATE = 7.5f;        // 카메라 방향이 새 구�
 constexpr float TURN_BLEND_TIME = 0.3f;         // 구간이 바뀐 동물이 옛 자리·방향에서 새 자리·방향으로 호를 그리듯 옮겨 가는 시간(초).
 constexpr float BRANCH_PREVIEW_LENGTH = 15.0f;  // 갈림길에서 고르지 않은 쪽 길을 그리는 길이(m). 그 끝은 낙석 더미와 안개로 막는다.
 constexpr float PASSED_LEG_VISIBLE = 20.0f;     // 꺾은 뒤 지나온 구간을 갈림길에서 이만큼만 그린다(m).
+// 갈림길과 입력 버퍼.
+constexpr float FORK_CENTER_HALF = 0.6f;   // 가운데 쐐기 바위의 반폭(m).
+constexpr float FORK_ANIMAL_GAP = 6.0f;    // 갈림길 양쪽에서 탑승하지 않은 동물을 비우는 거리(m).
+constexpr float FORK_SAFE_LENGTH = 10.0f;  // 갈림길 직후 위험이 없는 길이(m).
+constexpr float FORK_LOOKAHEAD = 20.0f;    // 안내를 띄우고, 충돌 시 복귀하는 거리(m).
+constexpr float FORK_ENTRY_MARGIN = 3.0f; // 새 구간 첫 복귀 지점의 거리(m).
+constexpr float INPUT_BUFFER_TIME = 0.15f; // 조금 이른 한 번 누르기를 기억하는 게임 시간(초).
