@@ -5,6 +5,7 @@
 #include "model/Props.h"
 #include "render/Renderer.h"
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 
@@ -60,6 +61,8 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //                          키보드 초점을 가져가지 않는다(작업 중인 주 모니터를 가리지 않게). 모니터가 하나뿐이면 그대로 띄운다.
 //   --fps                  수직 동기를 끄고 프레임 시간을 잰다. 처음 1초는 버리고, 끝날 때 평균·95번째 백분위·최댓값(ms)과
 //                          프레임당 그리기 호출 수를 출력한다(성능 전후 비교용. --autoplay --exit-after와 함께 쓴다).
+//   --record [시드]        기록 인트로에서 시작한다. 시드는 0부터 입력할 수 있다.
+//   --character <monkey|rabbit>  검증 실행의 캐릭터를 선택한다.
 int main(int argc, char **argv)
 {
     std::vector<Shot> shots;
@@ -76,6 +79,33 @@ int main(int argc, char **argv)
         if (arg == "--proptest") { return RunPropTest(); }
         if (arg == "--savetest" && i + 1 < argc) { return RunSaveTest(argv[i + 1]); }
         if (arg == "--autoplay") { options.autoPlay = true; }
+        if (arg == "--record")
+        {
+            options.record = true;
+            if (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0)
+            {
+                std::string value = argv[++i];
+                unsigned int seed = 0;
+                auto parsed = std::from_chars(value.data(), value.data() + value.size(), seed);
+                if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size())
+                {
+                    std::cerr << "--record: 시드는 0 이상인 정수\n";
+                    return 2;
+                }
+                options.recordSeed = seed;
+            }
+        }
+        if (arg == "--character")
+        {
+            std::string value = i + 1 < argc ? argv[++i] : "";
+            if (value == "monkey") { options.character = Character::Monkey; }
+            else if (value == "rabbit") { options.character = Character::Rabbit; }
+            else
+            {
+                std::cerr << "--character: monkey 또는 rabbit\n";
+                return 2;
+            }
+        }
         if (arg == "--stage" && i + 1 < argc)
         {
             options.stage = ParseStage(argv[++i]);
@@ -114,6 +144,8 @@ int main(int argc, char **argv)
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     // 검증 실행(사람이 직접 하는 플레이가 아닌 것)은 두 번째 모니터에 띄우고 초점을 가져가지 않는다.
     bool testRun = options.autoPlay || !options.screen.empty() || !shots.empty() || exitAfter >= 0.0 || measureFps || showcaseView >= 0;
+    testRun = testRun || options.record || options.character.has_value();
+    options.verification = testRun;
     if (monitorNumber == 0 && testRun) { monitorNumber = TEST_MONITOR_NUMBER; }
     if (testRun)
     {

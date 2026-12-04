@@ -168,12 +168,12 @@ void DrawWorld(const GameState &state, float time, bool decorations)
     bool blinkHidden = player.invincibleLeft > 0.0f && std::fmod(player.invincibleLeft * 10.0f, 2.0f) < 1.0f;
     if (!blinkHidden && player.position.y > -6.0f)
     {
-        DrawMonkey(player.position, time, player.isJumping);
+        DrawPlayerCharacter(state, time);
     }
     // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
     if (state.stageIndex == TUTORIAL_STAGE)
     {
-        DrawRabbitBuddy(glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
+        DrawTutorialGuide(state.character, glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
     }
     // 바닥 그림자와 출구의 빛(반투명 목록에 넣는다). 미니맵(decorations = false)에서는 그리지 않는다.
     if (decorations)

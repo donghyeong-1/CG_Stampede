@@ -27,6 +27,27 @@ extern const glm::vec4 UI_LEAF_INK;    // 밝은 판 위 잎 초록(맞는 동�
 
 enum class WoodTone { Light, Dark };
 
+// 기록 모드와 캐릭터 선택에서 쓰는 문구.
+struct ExtensionCopy
+{
+    const char *record;
+    const char *recordResult;
+    const char *sameRoute;
+    const char *newLap;
+    const char *newRecord;
+    const char *rabbitUnlock;
+    const char *forkFail;
+    const char *monkey;
+    const char *rabbit;
+};
+extern const ExtensionCopy EXTENSION_COPY;
+std::string DistanceText(float distance);
+std::string LapText(int lap);
+std::string BestDistanceText(float distance);
+std::string RouteText(unsigned int seed);
+std::string RabbitStarsText(const SaveData &save);
+int CharacterImage(Character character, bool oops = false);
+
 // 동물 4종의 이름·능력·그림 색. HUD·메뉴·안내가 모두 이 표를 쓴다.
 struct AnimalInfo
 {
@@ -72,10 +93,10 @@ void DrawIcon(const glm::mat4 &frame, int image, float cx, float cy, float size,
 void DrawRope(float x0, float y0, float x1, float y1, float thickness);
 // 키 그림(바탕 + 글자). (x, y)는 왼쪽 위, 높이 height. lit이 거짓이면 바랜 색. 그린 폭을 반환한다.
 float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, float height, bool lit = true);
-// 토끼가 하는 말: 토끼 얼굴(faceX, faceY 가운데, 한 변 face)과 그 오른쪽에 못 박은 종이 말풍선(bubbleW × bubbleH)을 그리고,
-// 종이 왼쪽 끝에 토끼 쪽을 가리키는 꼬리를 붙인다. 글자를 쓸 종이의 부모 행렬(종이 가운데 원점)을 돌려준다.
+// 안내 얼굴과 못 박은 종이 말풍선을 그리고 종이의 부모 행렬을 돌려준다. 플레이어와 다른 캐릭터가 안내한다.
 // oops = true면 실패 화면의 "아이고" 표정.
-glm::mat4 DrawRabbitBubble(float faceX, float faceY, float face, float bubbleW, float bubbleH, bool oops, float tilt = 0.0f);
+glm::mat4 DrawGuideBubble(Character player, float faceX, float faceY, float face, float bubbleW, float bubbleH, bool oops,
+                          float tilt = 0.0f);
 // 마우스 그림(왼쪽 버튼을 칠함). (x, y)는 왼쪽 위, 높이 height. 그린 폭을 반환한다.
 float DrawMouseIcon(const glm::mat4 &frame, float x, float y, float height);
 // 화면 가장자리를 따뜻한 갈색으로 옅게 어둡게(왼쪽 또는 위·아래 띠). 검은 전체 덮개 대신 쓴다.

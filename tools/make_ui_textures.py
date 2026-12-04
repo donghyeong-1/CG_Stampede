@@ -15,6 +15,7 @@
  - arrow.png                         손으로 칠한 오른쪽 화살표
  - animal_gazelle/bison/elephant/hippo.png   동물 옆모습(짙은 갈색 외곽선). HUD 초상·꼬리표·스테이지 판·인트로가 함께 쓴다
  - rabbit.png, rabbit_oops.png       안내하는 토끼 얼굴(보통 / 실패 화면의 "아이고")
+ - monkey_guide.png, monkey_oops.png 안내하는 원숭이 얼굴(보통 / 실패 화면의 "아이고")
  - speech_tail.png                   말풍선 꼬리(종이 색, 토끼 쪽을 가리킨다)
  - check.png, mouse.png              맞는 동물 확인 표시, 마우스(왼쪽 버튼을 칠함)
  - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
@@ -469,6 +470,41 @@ def paint_rabbit(oops):
     return paint
 
 
+def paint_monkey(oops):
+    """안내 원숭이: 토끼와 같은 먹선과 볼 색으로 보통·아이고 표정을 그린다."""
+    def paint(d, S):
+        fur = (145, 90, 54, 255)
+        skin = (236, 197, 145, 255)
+        cheek = (239, 165, 144, 255)
+        ink = INK + (255,)
+        w = int(S * 0.034)
+        for cx in (0.19, 0.81):
+            d.ellipse([S * (cx - 0.13), S * 0.35, S * (cx + 0.13), S * 0.65], fill=fur)
+            d.ellipse([S * (cx - 0.07), S * 0.40, S * (cx + 0.07), S * 0.59], fill=cheek)
+        d.ellipse([S * 0.20, S * 0.15, S * 0.80, S * 0.91], fill=fur)
+        d.polygon([(S * 0.39, S * 0.22), (S * 0.43, S * 0.09), (S * 0.53, S * 0.16),
+                   (S * 0.64, S * 0.13), (S * 0.61, S * 0.25)], fill=fur)
+        for cx in (0.39, 0.61):
+            d.ellipse([S * (cx - 0.15), S * 0.32, S * (cx + 0.15), S * 0.72], fill=skin)
+        d.ellipse([S * 0.29, S * 0.51, S * 0.71, S * 0.84], fill=skin)
+        for x in (0.32, 0.68):
+            d.ellipse([S * (x - 0.055), S * 0.6, S * (x + 0.055), S * 0.68], fill=cheek)
+        if oops:
+            for cx, sign in ((0.39, 1), (0.61, -1)):
+                d.line([(S * (cx - sign * 0.045), S * 0.43), (S * (cx + sign * 0.04), S * 0.50),
+                        (S * (cx - sign * 0.045), S * 0.56)], fill=ink, width=w, joint="curve")
+            d.ellipse([S * 0.445, S * 0.64, S * 0.555, S * 0.77], fill=(120, 44, 40, 255))
+            d.polygon([(S * 0.83, S * 0.22), (S * 0.79, S * 0.33), (S * 0.84, S * 0.37),
+                       (S * 0.88, S * 0.33)], fill=(120, 170, 210, 255))
+        else:
+            for cx in (0.39, 0.61):
+                d.ellipse([S * (cx - 0.04), S * 0.43, S * (cx + 0.04), S * 0.55], fill=ink)
+                d.ellipse([S * (cx - 0.013), S * 0.445, S * (cx + 0.015), S * 0.48],
+                          fill=(250, 250, 240, 255))
+            d.arc([S * 0.41, S * 0.57, S * 0.59, S * 0.75], 20, 160, fill=ink, width=w)
+    return paint
+
+
 def speech_tail(name):
     """말풍선 꼬리: 오른쪽 변이 종이에 붙고 왼쪽 끝이 말하는 토끼를 가리킨다. 종이와 같은 색, 비스듬한 두 변에만 먹선."""
     S = 256
@@ -547,6 +583,8 @@ def main():
     outlined("animal_hippo.png", paint_hippo)
     outlined("rabbit.png", paint_rabbit(False))
     outlined("rabbit_oops.png", paint_rabbit(True))
+    outlined("monkey_guide.png", paint_monkey(False))
+    outlined("monkey_oops.png", paint_monkey(True))
     speech_tail("speech_tail.png")
     outlined("check.png", paint_check, 64)
     outlined("mouse.png", paint_mouse, 64)
