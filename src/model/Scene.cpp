@@ -638,6 +638,12 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         {
             DrawBabies(state, time);
         }
+        // 길가 아기의 말풍선: 플레이 카메라를 향하는 판이라 본 화면에서만(미니맵·전시 장면 제외) 그린다.
+        if (decorations && !showcaseActive)
+        {
+            SetWorldBase(glm::mat4(1.0f));
+            DrawBabyBubbles(state, time);
+        }
         // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
         if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
         {
