@@ -12,6 +12,9 @@ static std::vector<Vertex> meshVertices; // VBO에 올린 정점 전체(육면�
 static glm::vec3 sceneViewPos(0.0f);     // 이번 장면의 카메라 위치(반투명 정렬 기준).
 static glm::mat4 sceneView(1.0f), sceneProjection(1.0f); // 하늘 배경을 그린 뒤 되돌릴 월드 행렬.
 static float sceneFogAmount = 0.6f;      // 이번 장면의 안개 최대 비율(안개 없이 그린 항목 뒤에 되돌린다).
+static glm::mat4 worldBase(1.0f);        // 지금 구간 행렬(월드 물체의 모델 행렬 앞에 곱한다).
+static WorldClip worldClip;              // 지금 구간에서 그릴 범위(enabled가 false면 거르지 않는다).
+static DrawRange floorGroups[MAX_FLOOR_GROUPS]{}; // 바닥 묶음별 VBO 범위.
 
 // 반투명 물체 목록(육면체 또는 텍스처 사각형). 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
 struct TransparentItem
@@ -111,27 +114,34 @@ void InitBuffer()
     glBindVertexArray(VAO);
 }
 
+// 바닥 조각 하나(위에서 볼 때 반시계 방향). UV = 규칙 좌표 (x, z) / 타일 길이.
+static void AddFloorPiece(const FloorPiece &piece, float halfWidth)
+{
+    float u0 = -halfWidth / FLOOR_TILE_METERS, u1 = halfWidth / FLOOR_TILE_METERS;
+    float v0 = piece.zStart / FLOOR_TILE_METERS, v1 = piece.zEnd / FLOOR_TILE_METERS;
+    const glm::vec3 up(0, 1, 0);
+    const glm::vec3 a(-halfWidth, 0, piece.zStart), b(-halfWidth, 0, piece.zEnd);
+    const glm::vec3 c(halfWidth, 0, piece.zEnd), d(halfWidth, 0, piece.zStart);
+    AddVertex(meshVertices, a, up, u0, v0);
+    AddVertex(meshVertices, b, up, u0, v1);
+    AddVertex(meshVertices, c, up, u1, v1);
+    AddVertex(meshVertices, a, up, u0, v0);
+    AddVertex(meshVertices, c, up, u1, v1);
+    AddVertex(meshVertices, d, up, u1, v0);
+}
+
 void BuildFloor(const std::vector<FloorPiece> &pieces, float halfWidth)
 {
     meshVertices.resize(static_cast<size_t>(floorRange.first)); // 이전 바닥을 지운다.
-    for (const FloorPiece &piece : pieces)
+    // 묶음 번호 순서로 정점을 모은다. 묶음 하나가 VBO의 연속된 범위가 되어 glDrawArrays 한 번으로 그려진다.
+    for (int group = 0; group < MAX_FLOOR_GROUPS; ++group)
     {
-        if (piece.zEnd <= piece.zStart)
+        floorGroups[group].first = static_cast<GLint>(meshVertices.size());
+        for (const FloorPiece &piece : pieces)
         {
-            continue;
+            if (piece.group == group && piece.zEnd > piece.zStart) { AddFloorPiece(piece, halfWidth); }
         }
-        // 위(+Y)에서 볼 때 반시계 방향. UV = 월드 (x, z) / 타일 길이.
-        float u0 = -halfWidth / FLOOR_TILE_METERS, u1 = halfWidth / FLOOR_TILE_METERS;
-        float v0 = piece.zStart / FLOOR_TILE_METERS, v1 = piece.zEnd / FLOOR_TILE_METERS;
-        const glm::vec3 up(0, 1, 0);
-        const glm::vec3 a(-halfWidth, 0, piece.zStart), b(-halfWidth, 0, piece.zEnd);
-        const glm::vec3 c(halfWidth, 0, piece.zEnd), d(halfWidth, 0, piece.zStart);
-        AddVertex(meshVertices, a, up, u0, v0);
-        AddVertex(meshVertices, b, up, u0, v1);
-        AddVertex(meshVertices, c, up, u1, v1);
-        AddVertex(meshVertices, a, up, u0, v0);
-        AddVertex(meshVertices, c, up, u1, v1);
-        AddVertex(meshVertices, d, up, u1, v0);
+        floorGroups[group].count = static_cast<GLsizei>(meshVertices.size()) - floorGroups[group].first;
     }
     floorRange.count = static_cast<GLsizei>(meshVertices.size()) - floorRange.first;
     UploadVertices();
@@ -196,6 +206,41 @@ void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::v
     sceneProjection = projection;
     sceneFogAmount = light.fogMax;
     transparentCount = 0;
+    worldBase = glm::mat4(1.0f);
+    worldClip = WorldClip{};
+}
+
+// ── 구간 행렬 ──
+void SetWorldBase(const glm::mat4 &base)
+{
+    worldBase = base;
+    worldClip.enabled = false;
+}
+
+void SetWorldClip(const WorldClip &clip)
+{
+    worldClip = clip;
+}
+
+const glm::mat4 &WorldBase()
+{
+    return worldBase;
+}
+
+bool WorldClipAllows(const WorldClip &clip, const glm::mat4 &base, const glm::vec3 &local)
+{
+    if (!clip.enabled) { return true; }
+    if (local.z < clip.zMin || local.z >= clip.zMax) { return false; } // 다른 구간의 물체.
+    if (local.x < clip.xMin) { return false; }
+    if (clip.bandCount == 0) { return true; }
+    // 월드로 옮긴 뒤(구간 행렬), 다른 구간의 역행렬로 그 구간의 규칙 좌표로 바꿔 그 길 띠 안인지 본다.
+    glm::vec4 world = base * glm::vec4(local, 1.0f);
+    for (int i = 0; i < clip.bandCount; ++i)
+    {
+        glm::vec3 other = glm::vec3(clip.bandInverse[i] * world);
+        if (std::abs(other.x) < clip.bandHalfWidth && other.z >= clip.bandZMin[i] && other.z < clip.bandZMax[i]) { return false; }
+    }
+    return true;
 }
 
 // 모델 행렬·색·조명 여부를 넘기고 VBO의 range 부분을 그린다(실습26 DrawVertices).
@@ -214,26 +259,36 @@ static glm::mat4 CubeModel(const glm::mat4 &parent, const glm::vec3 &position, c
     return parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size);
 }
 
+// 월드 상자 하나: 규칙 좌표의 모델 행렬을 만들고, 이 구간에서 그릴 것이면 구간 행렬을 앞에 곱해 그린다.
+static void DrawWorldCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color, bool lit)
+{
+    glm::mat4 model = CubeModel(parent, position, size);
+    if (!WorldClipAllows(worldClip, worldBase, glm::vec3(model[3]))) { return; } // model[3] = 상자 가운데(규칙 좌표).
+    // 오른쪽부터 적용: 규칙 좌표의 상자(model) → 구간 행렬로 꺾인 길의 월드 좌표.
+    DrawShape(cubeRange, worldBase * model, color, lit);
+}
+
 void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
 {
-    DrawShape(cubeRange, CubeModel(parent, position, size), color, true);
+    DrawWorldCube(parent, position, size, color, true);
 }
 
 void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
 {
-    DrawShape(cubeRange, CubeModel(parent, position, size), color, false);
+    DrawWorldCube(parent, position, size, color, false);
 }
 
-void DrawFloor(int textureIndex)
+void DrawFloor(int textureIndex, int group)
 {
-    if (floorRange.count <= 0)
+    const DrawRange &range = floorGroups[std::clamp(group, 0, MAX_FLOOR_GROUPS - 1)];
+    if (range.count <= 0)
     {
         return;
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, floorTextures[std::clamp(textureIndex, 0, FLOOR_TEXTURE_COUNT - 1)]);
     glUniform1i(uniforms.useTexture, 1);
-    DrawShape(floorRange, glm::mat4(1.0f), glm::vec3(1.0f), true); // 정점이 이미 월드 좌표다.
+    DrawShape(range, worldBase, glm::vec3(1.0f), true); // 정점은 규칙 좌표이므로 구간 행렬만 곱한다.
     glUniform1i(uniforms.useTexture, 0);
 }
 
@@ -251,6 +306,8 @@ void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, con
     TransparentItem item{};
     item.isQuad = false;
     item.model = CubeModel(parent, position, size);
+    if (!WorldClipAllows(worldClip, worldBase, glm::vec3(item.model[3]))) { return; }
+    item.model = worldBase * item.model; // 넣는 순간의 구간 행렬을 곱해 월드 행렬로 기억한다.
     item.color = color;
     item.alpha = alpha;
     item.lit = lit;
@@ -262,14 +319,19 @@ void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, con
 void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLuint texture, const glm::vec3 &color,
                          float alpha, bool lit, bool fogged)
 {
+    glm::vec3 localCenter = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
+    if (!WorldClipAllows(worldClip, worldBase, localCenter)) { return; }
+    // 꼭짓점을 넣는 순간의 구간 행렬로 월드 좌표로 옮겨 둔다(나중에 그릴 때는 구간 행렬이 바뀌어 있을 수 있다).
+    glm::vec3 world[4];
+    for (int i = 0; i < 4; ++i) { world[i] = glm::vec3(worldBase * glm::vec4(corners[i], 1.0f)); }
     TransparentItem item{};
     item.isQuad = true;
     item.model = glm::mat4(1.0f); // 꼭짓점이 이미 월드 좌표다.
-    const glm::vec3 normal = glm::normalize(glm::cross(corners[1] - corners[0], corners[2] - corners[0]));
+    const glm::vec3 normal = glm::normalize(glm::cross(world[1] - world[0], world[2] - world[0]));
     const int order[6]{0, 1, 2, 0, 2, 3}; // 사각형 = 삼각형 2개.
     for (int i = 0; i < 6; ++i)
     {
-        const glm::vec3 &p = corners[order[i]];
+        const glm::vec3 &p = world[order[i]];
         const glm::vec2 &uv = uvs[order[i]];
         item.quad[i] = {p.x, p.y, p.z, normal.x, normal.y, normal.z, uv.x, uv.y};
     }
@@ -278,8 +340,8 @@ void DrawTransparentQuad(const glm::vec3 corners[4], const glm::vec2 uvs[4], GLu
     item.alpha = alpha;
     item.lit = lit;
     item.fogged = fogged;
-    glm::vec3 center = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
-    item.distance = glm::length(center - sceneViewPos);
+    glm::vec3 center = (world[0] + world[1] + world[2] + world[3]) * 0.25f;
+    item.distance = glm::length(center - sceneViewPos); // 먼 것부터 정렬하는 거리는 월드 좌표로 잰다.
     AddTransparent(item);
 }
 

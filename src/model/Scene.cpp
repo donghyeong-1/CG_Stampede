@@ -1,11 +1,13 @@
 #include "model/Scene.h"
 #include "fx/Particles.h"
 #include "logic/Stage.h"
+#include "model/Junction.h"
 #include "model/Models.h"
 #include "model/Props.h"
 #include "model/Rabbit.h"
 #include "model/Shadows.h"
 #include "model/Sky.h"
+#include "model/Track.h"
 #include "render/Renderer.h"
 
 // 바닥·절벽을 그리는 z 범위. 불 위치 계산도 같은 범위를 쓴다.
@@ -15,6 +17,10 @@ static constexpr float FLOOR_HALF_WIDTH = CANYON_HALF_WIDTH + 0.7f; // 절벽 �
 // 절벽·구조물을 그리는 구간(추적점 기준). 안개가 카메라에서 95m쯤에서 가장 짙어지므로 그 너머는 그리지 않는다.
 static constexpr float VISIBLE_BEHIND = 30.0f, VISIBLE_AHEAD = 120.0f;
 static constexpr float MINIMAP_VISIBLE_BEHIND = 12.0f, MINIMAP_VISIBLE_AHEAD = 50.0f;
+
+static constexpr float PROP_VISIBLE_BEHIND = 12.0f, PROP_VISIBLE_AHEAD = 90.0f; // DrawProps가 그리는 구간(Props.cpp와 같다).
+static constexpr float BRANCH_BLOCK_DEPTH = 3.5f; // 미리 보기 길 끝의 낙석 더미가 차지하는 길이.
+static constexpr float CLIP_BAND_HALF_WIDTH = 10.0f; // 구간의 길 띠 반폭: 바닥 + 절벽 두 층의 바깥 면까지.
 
 static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 위치(스테이지마다 다시 계산).
 static int floorTextureOverride = -1;   // 0 이상이면 스테이지 값 대신 이 바닥 텍스처를 쓴다(전시 장면).
@@ -46,8 +52,18 @@ const std::vector<FireSpot> &WorldFireSpots()
     return fireSpots;
 }
 
+// 바닥 묶음 번호: 구간 leg의 길은 leg, 갈림길에서 고르지 않은 쪽 길의 미리 보기는 MAX_LEGS + leg.
+static int PreviewFloorGroup(int leg)
+{
+    return MAX_LEGS + leg;
+}
+
 void BuildStageWorld(const GameState &state)
 {
+    // 갈림길에서 옆으로 길이 열리는 자리의 절벽을 비운다(불 위치 계산보다 먼저: 빈 자리의 나무는 타지 않는다).
+    WallGap gaps[MAX_LEGS * 2];
+    SetWallGaps(gaps, JunctionWallGaps(state, gaps, MAX_LEGS * 2));
+
     // 바닥: 균열·강 자리를 비우고 조각으로 나눠 정점을 만든다(강은 DrawRiver가 강바닥을 따로 그린다).
     std::vector<FloorPiece> pieces;
     float z = WORLD_Z_START;
@@ -64,17 +80,57 @@ void BuildStageWorld(const GameState &state)
         z = obstacle.position.z + halfLength;
     }
     pieces.push_back({z, WorldZEnd(state)});
-    BuildFloor(pieces, FLOOR_HALF_WIDTH);
+    // 구간마다 묶음을 나눈다: 구간 leg의 바닥은 [zStart + 반폭, zEnd + 반폭). 갈림길 가운데 네모(zJ ± 반폭)는 앞 구간이 깔고,
+    // 그 네모는 갈림길 지점을 중심으로 돌려도 제자리이므로 다음 구간이 어느 쪽으로 꺾여도 이어진다.
+    std::vector<FloorPiece> grouped;
+    const int legCount = std::max(state.legCount, 1);
+    for (int leg = 0; leg < legCount; ++leg)
+    {
+        float lo = leg == 0 ? -1.0e9f : state.legs[leg].zStart + FLOOR_HALF_WIDTH;
+        float hi = leg == legCount - 1 ? 1.0e9f : state.legs[leg].zEnd + FLOOR_HALF_WIDTH;
+        for (const FloorPiece &piece : pieces)
+        {
+            float a = std::max(piece.zStart, lo), b = std::min(piece.zEnd, hi);
+            if (a < b) { grouped.push_back({a, b, leg}); }
+        }
+        // 미리 보기 길: 구멍 없이 낙석 더미까지.
+        if (leg >= 1)
+        {
+            float zJ = state.legs[leg].zStart;
+            grouped.push_back({zJ + FLOOR_HALF_WIDTH, zJ + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, PreviewFloorGroup(leg)});
+        }
+    }
+    BuildFloor(grouped, FLOOR_HALF_WIDTH);
 
     fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), StageWallStyle(state));
     BuildProps(state);
     AppendPropFireSpots(state, fireSpots);
+    // 갈림길 모퉁이(두 구간의 절벽이 서로의 길 띠에 걸려 그려지지 않는 자리)의 길 밖 불은 뺀다.
+    for (int leg = 1; leg < legCount; ++leg)
+    {
+        float zJ = state.legs[leg].zStart;
+        fireSpots.erase(std::remove_if(fireSpots.begin(), fireSpots.end(),
+                                       [zJ](const FireSpot &spot)
+                                       {
+                                           return std::abs(spot.position.z - zJ) < JUNCTION_CORNER &&
+                                                  std::abs(spot.position.x) > CANYON_HALF_WIDTH - 0.5f;
+                                       }),
+                        fireSpots.end());
+    }
 }
 
 void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt)
 {
     // 산불: 화면에 들어올 만한 범위의 나무와 통나무에서만 불꽃·연기를 낸다. 타이틀·결과 화면에서도 계속 탄다.
-    auto visible = [&focus](float z) { return z > focus.z - 14.0f && z < focus.z + 48.0f; };
+    // 효과 조각은 내는 물체의 구간에서 생기고 그 구간의 행렬로 그린다(SetParticleLeg). 갈림길이 아직 정해지지 않은 구간은 내지 않는다.
+    auto visible = [&focus, &state](float z)
+    {
+        if (z <= focus.z - 14.0f || z >= focus.z + 48.0f) { return false; }
+        int leg = LegOf(state, z);
+        if (!LegDecided(state, leg)) { return false; }
+        SetParticleLeg(leg);
+        return true;
+    };
     for (const FireSpot &spot : fireSpots)
     {
         if (visible(spot.position.z)) { EmitFire(spot.position, spot.scale, dt); }
@@ -99,6 +155,7 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
             else if (i % 2 == 0) { EmitSmoke(position, 1.0f, dt); }
         }
     }
+    SetParticleLeg(LegOf(state, focus.z));
     EmitEmbers(focus, dt);
 
     for (const Animal &animal : state.animals)
@@ -132,55 +189,185 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
     }
 }
 
+// 이번 프레임에 그리는 구간 하나: 구간 행렬과 그릴 규칙 z 범위. preview면 갈림길에서 고르지 않은(또는 아직 고르지 않은)
+// 쪽 길의 앞부분이다(바닥·절벽·낙석 더미만 그린다).
+struct LegView
+{
+    glm::mat4 matrix;
+    float zMin, zMax;
+    int leg;
+    bool preview;
+    float xMin; // 이보다 -X 쪽은 그리지 않는다(지나온 구간의 건너편).
+};
+static constexpr int MAX_LEG_VIEWS = MAX_CLIP_BANDS + 1;
+
+// 그릴 구간을 고른다: 지금 구간 + 앞뒤 구간의 가까운 부분. 지나온 구간은 갈림길에서 PASSED_LEG_VISIBLE만,
+// 정해지지 않은 갈림길 너머는 양쪽 길의 미리 보기만.
+static int CollectLegViews(const GameState &state, float behind, float ahead, LegView views[MAX_LEG_VIEWS])
+{
+    int count = 0;
+    const float focusZ = state.player.position.z;
+    const int legCount = std::max(state.legCount, 1), playerLeg = LegOf(state, focusZ);
+    auto add = [&](const glm::mat4 &matrix, float zMin, float zMax, int leg, bool preview, float xMin = -1.0e9f)
+    {
+        if (count < MAX_LEG_VIEWS && zMin < zMax) { views[count++] = {matrix, zMin, zMax, leg, preview, xMin}; }
+    };
+    for (int leg = 0; leg < legCount; ++leg)
+    {
+        const TrackLeg &track = state.legs[leg];
+        bool nearJunction = leg >= 1 && track.zStart > focusZ - behind - BRANCH_PREVIEW_LENGTH && track.zStart < focusZ + ahead;
+        if (!LegDecided(state, leg))
+        {
+            // 아직 고르지 않은 갈림길: 양쪽 길을 미리 보기로만 그린다.
+            for (int turn : {-1, 1})
+            {
+                if (nearJunction)
+                {
+                    add(BranchMatrix(state, leg, turn), track.zStart, track.zStart + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, leg, true);
+                }
+            }
+            break;
+        }
+        float zMin = leg == 0 ? -1.0e9f : track.zStart, zMax = leg == legCount - 1 ? 1.0e9f : track.zEnd;
+        float lo = std::max(zMin, focusZ - behind), hi = std::min(zMax, focusZ + ahead);
+        // 지나온 구간: 갈림길에서 PASSED_LEG_VISIBLE만. 왼쪽으로 꺾은 뒤에는 지나온 구간이 카메라 쪽(진행 방향의 왼쪽 뒤)에
+        // 놓여, 그 구간의 건너편(-X) 절벽과 구조물이 카메라 바로 옆에서 화면 왼쪽을 덮는다. 그쪽은 길 바깥만 그리지 않는다.
+        float xMin = -1.0e9f;
+        if (leg < playerLeg)
+        {
+            lo = std::max(lo, track.zEnd - PASSED_LEG_VISIBLE);
+            if (state.legs[leg + 1].turn < 0) { xMin = -FLOOR_HALF_WIDTH; }
+        }
+        add(LegMatrix(state, leg), lo, hi, leg, false, xMin);
+        if (nearJunction) // 고르지 않은 쪽 길.
+        {
+            add(BranchMatrix(state, leg, -track.turn), track.zStart, track.zStart + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, leg, true);
+        }
+    }
+    return count;
+}
+
+// 구간 views[index]를 그리는 동안의 거르기: 자기 z 범위 밖, 그리고 다른 구간의 길 띠 안에 들어가는 물체는 그리지 않는다.
+static WorldClip MakeLegClip(const LegView views[], int count, int index)
+{
+    WorldClip clip;
+    clip.enabled = true;
+    clip.zMin = views[index].zMin;
+    clip.zMax = views[index].zMax;
+    clip.xMin = views[index].xMin;
+    clip.bandHalfWidth = CLIP_BAND_HALF_WIDTH;
+    for (int i = 0; i < count && clip.bandCount < MAX_CLIP_BANDS; ++i)
+    {
+        if (i == index) { continue; }
+        clip.bandInverse[clip.bandCount] = glm::inverse(views[i].matrix);
+        clip.bandZMin[clip.bandCount] = views[i].zMin;
+        clip.bandZMax[clip.bandCount] = views[i].zMax;
+        ++clip.bandCount;
+    }
+    return clip;
+}
+
+int WorldLegClips(const GameState &state, bool decorations, glm::mat4 bases[], WorldClip clips[])
+{
+    LegView views[MAX_LEG_VIEWS];
+    float behind = decorations ? VISIBLE_BEHIND : MINIMAP_VISIBLE_BEHIND, ahead = decorations ? VISIBLE_AHEAD : MINIMAP_VISIBLE_AHEAD;
+    int count = CollectLegViews(state, behind, ahead, views);
+    for (int i = 0; i < count; ++i)
+    {
+        bases[i] = views[i].matrix;
+        clips[i] = MakeLegClip(views, count, i);
+    }
+    return count;
+}
+
+// 장애물·통나무처럼 규칙 좌표 하나로 정해지는 물체: 그 구간이 정해졌으면 그 구간의 행렬을 부모로 두고 true.
+static bool UseLegOf(const GameState &state, float z)
+{
+    int leg = LegOf(state, z);
+    if (!LegDecided(state, leg)) { return false; }
+    SetWorldBase(LegMatrix(state, leg));
+    return true;
+}
+
 void DrawWorld(const GameState &state, float time, bool decorations)
 {
     const PlayerState &player = state.player;
     const StageDef &stage = CurrentStage(state);
-    DrawFloor(FloorTextureIndex(state)); // 균열·강 자리는 비어 있다.
+    const int legCount = std::max(state.legCount, 1);
+    // 1) 구간마다: 구간 행렬을 부모로 두고(SetWorldBase) 그 구간의 바닥 → 절벽 → 구조물을 그린다.
+    //    절벽은 보이는 구간만 그린다. 본 화면은 추적점 뒤 30m ~ 앞 120m(그 너머는 안개), 미니맵은 뒤 12m ~ 앞 50m.
+    float focusZ = player.position.z;
+    float behind = decorations ? VISIBLE_BEHIND : MINIMAP_VISIBLE_BEHIND, ahead = decorations ? VISIBLE_AHEAD : MINIMAP_VISIBLE_AHEAD;
+    LegView views[MAX_LEG_VIEWS];
+    int viewCount = CollectLegViews(state, behind, ahead, views);
+    for (int i = 0; i < viewCount; ++i)
+    {
+        const LegView &view = views[i];
+        SetWorldBase(view.matrix);
+        DrawFloor(FloorTextureIndex(state), view.preview ? PreviewFloorGroup(view.leg) : view.leg); // 균열·강 자리는 비어 있다.
+        SetWorldClip(MakeLegClip(views, viewCount, i));
+        DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), stage.wallColor, StageWallStyle(state), view.zMin, view.zMax);
+        if (view.preview)
+        {
+            SetWorldBase(view.matrix); // 거르기 끔: 낙석 더미는 길 끝을 덮어야 한다.
+            DrawBranchBlock(state, view.leg);
+            continue;
+        }
+        // 길가·절벽 위의 구조물(규칙과 무관한 장식). DrawProps는 추적점 기준 범위를 그리므로 이 구간과 겹칠 때만 부른다.
+        if (decorations && view.zMax > focusZ - PROP_VISIBLE_BEHIND && view.zMin < focusZ + PROP_VISIBLE_AHEAD) { DrawProps(state, time); }
+    }
+    // 2) 갈림길의 바위(정면 절벽·쐐기·모퉁이)와 표지판: 들어오는 구간의 행렬로 그린다.
+    for (int leg = 1; leg < legCount; ++leg)
+    {
+        float zJ = state.legs[leg].zStart;
+        if (zJ < focusZ - behind - JUNCTION_CORNER || zJ > focusZ + ahead + JUNCTION_CORNER || !LegDecided(state, leg - 1)) { continue; }
+        SetWorldBase(LegMatrix(state, leg - 1));
+        DrawJunction(state, leg);
+        if (decorations && zJ > focusZ) { DrawForkSigns(state, leg); }
+    }
+    if (LegDecided(state, legCount - 1))
+    {
+        SetWorldBase(LegMatrix(state, legCount - 1));
+        DrawExitMarker(state.stageLength, CANYON_HALF_WIDTH);
+    }
+    // 3) 규칙의 물체: 물체마다 그 물체가 있는 구간의 행렬을 부모로 둔다(한 물체를 두 행렬로 나눠 그리지 않게).
     for (const Obstacle &obstacle : state.obstacles)
     {
+        if (!UseLegOf(state, obstacle.position.z)) { continue; }
         if (obstacle.type == ObstacleType::Crack) { DrawCrackPit(obstacle, FLOOR_HALF_WIDTH); }
         if (obstacle.type == ObstacleType::River) { DrawRiver(obstacle, FLOOR_HALF_WIDTH, time); }
-    }
-    // 절벽은 보이는 구간만 그린다. 본 화면은 추적점 뒤 30m ~ 앞 120m(그 너머는 안개), 미니맵은 뒤 12m ~ 앞 50m.
-    float focusZ = player.position.z;
-    float visibleStart = focusZ - (decorations ? VISIBLE_BEHIND : MINIMAP_VISIBLE_BEHIND);
-    float visibleEnd = focusZ + (decorations ? VISIBLE_AHEAD : MINIMAP_VISIBLE_AHEAD);
-    DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), stage.wallColor, StageWallStyle(state), visibleStart,
-                    visibleEnd);
-    DrawExitMarker(state.stageLength, CANYON_HALF_WIDTH);
-    if (decorations) { DrawProps(state, time); } // 길가·절벽 위의 구조물(규칙과 무관한 장식).
-    for (const Obstacle &obstacle : state.obstacles)
-    {
         if (obstacle.type == ObstacleType::Rock) { DrawRockWall(obstacle, state.time); }
         if (obstacle.type == ObstacleType::FireWall) { DrawFireWall(obstacle, time, state.time); }
     }
     for (const Hazard &hazard : state.hazards)
     {
-        if (!hazard.broken) { DrawBurningLog(hazard, time); }
+        if (!hazard.broken && UseLegOf(state, hazard.position.z)) { DrawBurningLog(hazard, time); }
     }
     for (const Animal &animal : state.animals)
     {
         bool boosted = player.abilityActive && animal.id == player.mountedAnimalId;
+        SetWorldBase(AnimalDrawBase(state, animal)); // 구간 행렬 + 갈림길을 지난 순간의 꺾는 연출.
         DrawAnimal(animal, animal.id == state.hoveredAnimalId, boosted);
     }
     // 복귀 직후 무적 시간에는 원숭이를 깜빡여 알린다.
     bool blinkHidden = player.invincibleLeft > 0.0f && std::fmod(player.invincibleLeft * 10.0f, 2.0f) < 1.0f;
     if (!blinkHidden && player.position.y > -6.0f)
     {
-        DrawPlayerCharacter(state, time);
+        SetWorldBase(PlayerDrawBase(state)); // 탄 동물과 같은 행렬.
+        DrawPlayerCharacter(state, time);    // 원숭이 또는 토끼(규칙 좌표로 그린다).
     }
     // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
-    if (state.stageIndex == TUTORIAL_STAGE)
+    if (state.stageIndex == TUTORIAL_STAGE && UseLegOf(state, player.position.z))
     {
         DrawTutorialGuide(state.character, glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
     }
     // 바닥 그림자와 출구의 빛(반투명 목록에 넣는다). 미니맵(decorations = false)에서는 그리지 않는다.
     if (decorations)
     {
-        DrawShadows(state, time);
-        DrawExitLight(state, time);
+        DrawShadows(state, time); // 그림자마다 구간 행렬을 정한다.
+        if (UseLegOf(state, state.stageLength)) { DrawExitLight(state, time); }
     }
+    SetWorldBase(glm::mat4(1.0f));
 }
 
 // ── 전시 장면 ──

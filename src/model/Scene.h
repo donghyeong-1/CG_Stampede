@@ -20,6 +20,10 @@ void DrawWorld(const GameState &state, float time, bool decorations = true);
 // 지금 지평선(하늘 아래쪽·안개·화면 지우는) 색. 진행도에 따라 바뀌고 출구 근처에서 밝아진다(Sky.cpp StageHorizonColor).
 glm::vec3 WorldSkyColor(const GameState &state);
 
+// 검증(--tracktest)용: 지금 상태에서 DrawWorld가 그리는 구간들의 구간 행렬(bases)과 거르기(clips)를 돌려준다(OpenGL 없음).
+// 배열은 MAX_CLIP_BANDS + 1칸 이상. 돌려준 개수만큼 채운다.
+int WorldLegClips(const GameState &state, bool decorations, glm::mat4 bases[], WorldClip clips[]);
+
 // 불 위치 목록: 절벽의 불타는 나무 + 구조물(AppendPropFireSpots)의 불. 불꽃 조각을 내는 자리이며 불빛 광원 후보이기도 하다.
 const std::vector<FireSpot> &WorldFireSpots();
 

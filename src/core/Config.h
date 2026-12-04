@@ -71,6 +71,11 @@ constexpr float HINT_DISTANCE = 18.0f;         // 처음 보는 장애물이 이
 constexpr float TUTORIAL_RESPAWN_GAP = 7.0f;   // 튜토리얼 복귀 지점은 다음 장애물 앞 이 거리보다 가깝지 않게 둔다.
 constexpr float ABILITY_POSE_SPEED = 5.0f;     // 능력 동작(abilityPose)이 0↔1로 바뀌는 빠르기(초당).
 
+// 꺾이는 길(화면 전용, plan_v3.md 3장). 규칙은 곧은 길 그대로이고 그릴 때만 구간 행렬로 돌린다.
+constexpr float CAMERA_TURN_RATE = 7.5f;        // 카메라 방향이 새 구간 쪽으로 도는 빠르기(1 - exp(-rate × dt)). 0.4초에 95%.
+constexpr float TURN_BLEND_TIME = 0.3f;         // 구간이 바뀐 동물이 옛 자리·방향에서 새 자리·방향으로 호를 그리듯 옮겨 가는 시간(초).
+constexpr float BRANCH_PREVIEW_LENGTH = 15.0f;  // 갈림길에서 고르지 않은 쪽 길을 그리는 길이(m). 그 끝은 낙석 더미와 안개로 막는다.
+constexpr float PASSED_LEG_VISIBLE = 20.0f;     // 꺾은 뒤 지나온 구간을 갈림길에서 이만큼만 그린다(m).
 // 갈림길과 입력 버퍼.
 constexpr float FORK_CENTER_HALF = 0.6f;   // 가운데 쐐기 바위의 반폭(m).
 constexpr float FORK_ANIMAL_GAP = 6.0f;    // 갈림길 양쪽에서 탑승하지 않은 동물을 비우는 거리(m).

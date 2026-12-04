@@ -15,10 +15,14 @@ extern glm::vec3 cameraPos;
 extern glm::vec3 cameraTarget;
 extern glm::vec3 cameraUp;
 
-// 추적 대상 위치로 카메라를 바로 옮긴다(시작·재시작).
-void ResetCamera(const glm::vec3 &target);
-// 추적 대상 쪽으로 지수 보간으로 부드럽게 따라간다(프레임 속도와 무관).
-void FollowCamera(const glm::vec3 &target, float dt);
+// 꺾이는 길: 추적점(target)은 월드 좌표, yaw는 지금 구간의 방향각(라디안, 0 = +Z, model/Track의 PlayerLegYaw).
+// 눈의 오프셋과 시선 앞쪽은 구간 안의 값(CAMERA_OFFSET 등)을 방향각만큼 y축으로 돌려 더한다.
+// 추적 대상 위치·방향으로 카메라를 바로 옮긴다(시작·재시작·복귀처럼 순간 이동할 때. 보간을 끊는다).
+void ResetCamera(const glm::vec3 &target, float yaw = 0.0f);
+// 추적 대상 쪽으로 지수 보간으로 부드럽게 따라간다. 방향각도 같은 방식으로 CAMERA_TURN_RATE 빠르기로 돌린다(프레임 속도와 무관).
+void FollowCamera(const glm::vec3 &target, float dt, float yaw = 0.0f);
+// 지금 카메라의 방향각(보간 중인 값). 미니맵이 위쪽을 진행 방향으로 돌릴 때 쓴다.
+float CameraYaw();
 // 화면 흔들림 오프셋(매 프레임 지정, 0이면 없음). 눈 위치와 바라보는 점에 함께 더한다.
 void SetCameraShake(const glm::vec3 &offset);
 glm::vec3 CameraEye();

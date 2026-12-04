@@ -1,8 +1,10 @@
 #include "ui/WorldGuides.h"
 #include "logic/Camera.h"
 #include "logic/Simulation.h"
+#include "logic/Stage.h"
 #include "logic/Tutorial.h"
 #include "model/Scene.h"
+#include "model/Track.h"
 #include "render/Texture.h"
 
 static constexpr int RING_SEGMENTS = 48;         // 사거리 원을 이루는 상자 수.
@@ -19,11 +21,13 @@ static const glm::vec3 GUIDE_ORANGE(0.95f, 0.46f, 0.16f);
 
 // ── 사거리 원·맞는 동물 화살표 ──
 // 사거리 원: 플레이어 발밑 바닥에 반지름 r의 고리. 원 위의 점마다 접선 방향으로 길쭉한 반투명 상자를 놓는다.
-static void DrawRangeRing(const PlayerState &player)
+static void DrawRangeRing(const GameState &state)
 {
-    // 점프 판정은 3차원 거리(동물 발바닥 ↔ 원숭이) ≤ JUMP_RANGE라서, 바닥에서의 반지름은 원숭이 높이만큼 줄어든다.
+    const PlayerState &player = state.player;
+    // 점프 판정은 3차원 거리(동물 발바닥 ↔ 플레이어) ≤ JumpRange(원숭이 5.5m, 토끼 6.5m)라서, 바닥에서의 반지름은 플레이어 높이만큼 줄어든다.
+    float range = JumpRange(state);
     float height = std::max(player.position.y, 0.0f);
-    float radius = std::sqrt(std::max(JUMP_RANGE * JUMP_RANGE - height * height, 0.0f));
+    float radius = std::sqrt(std::max(range * range - height * height, 0.0f));
     float segmentLength = TWO_PI * radius / RING_SEGMENTS * 0.7f;
     for (int i = 0; i < RING_SEGMENTS; ++i)
     {
@@ -92,11 +96,17 @@ static void DrawTutorialFocus(const GameState &state, const TutorialFocus &focus
 {
     if (const Animal *animal = focus.animalId >= 0 ? FindAnimal(state, focus.animalId) : nullptr)
     {
+        SetWorldBase(AnimalDrawBase(state, *animal));
         if (animal->id != state.player.mountedAnimalId) { DrawGuideArrow(AnimalArrowTip(*animal) + glm::vec3(0.0f, 0.2f, 0.0f), time, GUIDE_YELLOW, 1.6f); }
     }
-    if (const Hazard *hazard = FocusHazard(state, focus)) { DrawGuideArrow(HazardArrowTip(*hazard), time, GUIDE_ORANGE, 1.5f); }
+    if (const Hazard *hazard = FocusHazard(state, focus))
+    {
+        SetWorldBase(PointLegMatrix(state, hazard->position));
+        DrawGuideArrow(HazardArrowTip(*hazard), time, GUIDE_ORANGE, 1.5f);
+    }
     if (const Obstacle *obstacle = FocusObstacle(state, focus))
     {
+        SetWorldBase(PointLegMatrix(state, obstacle->position));
         float alpha = 0.35f + 0.15f * std::sin(time * 6.0f);
         glm::mat4 band = glm::translate(glm::mat4(1.0f), SpaceBandCenter(*obstacle));
         DrawTransparentCube(band, glm::vec3(0.0f), {CANYON_HALF_WIDTH * 2.0f, 0.04f, SPACE_BAND_LENGTH}, GUIDE_YELLOW, alpha, false);
@@ -113,25 +123,33 @@ void DrawWorldGuides(const GameState &state, float time)
 {
     const PlayerState &player = state.player;
     if (state.mode != GameMode::Playing || player.isJumping || player.respawnTimer > 0.0f) { return; }
-    DrawRangeRing(player);
+    // 안내 표시는 규칙 좌표로 만들고, 그 대상이 있는 구간의 행렬(SetWorldBase)로 꺾인 길 위에 놓는다.
+    SetWorldBase(PlayerDrawBase(state));
+    DrawRangeRing(state);
     TutorialFocus focus = TutorialHighlight(state); // 튜토리얼이 아니면 모두 -1.
     DrawTutorialFocus(state, focus, time);
 
     // 다음 장애물에 맞는 동물: 이미 그 동물을 타고 있으면 표시하지 않는다. 튜토리얼 강조 동물은 노란 화살표만.
     const Obstacle *next = NextObstacle(state);
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
-    if (!next) { return; }
+    if (!next) { SetWorldBase(glm::mat4(1.0f)); return; }
     AnimalType counter = CounterAnimal(next->type);
-    if (mount && mount->type == counter) { return; }
+    if (mount && mount->type == counter) { SetWorldBase(glm::mat4(1.0f)); return; }
     // 훈련장의 조향·피하기 단계에서는 갈아타기를 아직 배우지 않았으므로 초록 화살표를 숨긴다.
-    if (state.tutorial.active && (state.tutorial.step == TutorialStep::Steer || state.tutorial.step == TutorialStep::Dodge)) { return; }
+    if (state.tutorial.active && (state.tutorial.step == TutorialStep::Steer || state.tutorial.step == TutorialStep::Dodge))
+    {
+        SetWorldBase(glm::mat4(1.0f));
+        return;
+    }
     for (const Animal &animal : state.animals)
     {
         if (animal.id == player.mountedAnimalId || animal.id == focus.animalId || animal.type != counter) { continue; }
         if (animal.position.z > next->position.z) { continue; } // 장애물 너머의 동물은 아니다.
-        if (glm::distance(animal.position, player.position) > JUMP_RANGE) { continue; } // StartJump와 같은 사거리 판정.
+        if (glm::distance(animal.position, player.position) > JumpRange(state)) { continue; } // StartJump와 같은 사거리 판정.
+        SetWorldBase(AnimalDrawBase(state, animal));
         DrawGuideArrow(AnimalArrowTip(animal), time, GUIDE_GREEN, 1.0f);
     }
+    SetWorldBase(glm::mat4(1.0f));
 }
 
 // 월드 좌표 → 화면 픽셀(좌상단 원점). 카메라 뒤면 false. 그릴 때와 같은 projection * view를 곱하고 w로 나눈다.
@@ -146,10 +164,12 @@ static bool WorldToScreen(const GameState &state, const glm::vec3 &world, float 
 }
 
 // 월드 점 위에 외곽선 글자(바탕 없이 떠 있는 글자는 짙은 갈색 외곽선으로 읽히게 한다). key가 있으면 글자 오른쪽에 키 그림.
-static void WorldLabel(const GameState &state, const glm::vec3 &world, const std::string &text, const glm::vec4 &color,
-                       const char *key = nullptr)
+// point는 규칙 좌표이고 base(그 대상의 구간 행렬)로 월드로 옮긴 뒤 화면에 투영한다.
+static void WorldLabel(const GameState &state, const glm::mat4 &base, const glm::vec3 &point, const std::string &text,
+                       const glm::vec4 &color, const char *key = nullptr)
 {
     float x = 0.0f, y = 0.0f;
+    glm::vec3 world = glm::vec3(base * glm::vec4(point, 1.0f));
     if (!WorldToScreen(state, world, x, y)) { return; }
     float u = UiUnit(state.framebufferWidth, state.framebufferHeight), size = u * 0.045f;
     float keyH = u * 0.05f, keyW = key ? std::max(keyH, TextWidth(key, keyH * 0.44f) + keyH * 0.55f) : 0.0f;
@@ -167,12 +187,12 @@ void DrawWorldGuideLabels(const GameState &state)
     const glm::vec4 light(1.0f, 0.84f, 0.5f, 1.0f), orange(0.98f, 0.62f, 0.3f, 1.0f);
     if (const Animal *animal = focus.animalId >= 0 ? FindAnimal(state, focus.animalId) : nullptr)
     {
-        if (animal->id != player.mountedAnimalId) { WorldLabel(state, AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), "클릭!", light); }
+        if (animal->id != player.mountedAnimalId) { WorldLabel(state, AnimalDrawBase(state, *animal), AnimalArrowTip(*animal) + glm::vec3(0.0f, 1.2f, 0.0f), "클릭!", light); }
     }
-    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "비켜!", orange); }
+    if (const Hazard *hazard = FocusHazard(state, focus)) { WorldLabel(state, PointLegMatrix(state, hazard->position), HazardArrowTip(*hazard) + glm::vec3(0.0f, 1.0f, 0.0f), "비켜!", orange); }
     if (const Obstacle *obstacle = FocusObstacle(state, focus))
     {
-        WorldLabel(state, SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서", light, "Space");
+        WorldLabel(state, PointLegMatrix(state, obstacle->position), SpaceBandCenter(*obstacle) + glm::vec3(0.0f, 0.3f, 0.0f), "여기서", light, "Space");
     }
 }
 
@@ -185,14 +205,19 @@ UiRect MinimapRect(int framebufferWidth, int framebufferHeight)
             height};
 }
 
-// 위에서 내려다보는 카메라: 플레이어 앞쪽을 가운데에 두고, 화면 위쪽이 진행 방향(+Z)이 되게 up = (0, 0, 1).
+// 위에서 내려다보는 카메라: 플레이어 앞쪽을 가운데에 두고, 화면 위쪽이 늘 지금 구간의 진행 방향이 되게 up을 돌린다.
+// 꺾이는 길: 길 가운데(규칙 좌표 (0, 0, z))를 플레이어의 구간 행렬로 월드로 옮기고, 진행 방향은 카메라 방향각을 쓴다
+// (꺾을 때 미니맵도 카메라와 함께 0.4초에 걸쳐 돈다). 꺾인 길은 ㄱ자로 보인다.
 static void MinimapMatrices(const GameState &state, glm::mat4 &view, glm::mat4 &projection, glm::vec3 &eye)
 {
     float halfLength = (MINIMAP_BEHIND + MINIMAP_AHEAD) * 0.5f;
     float halfWidth = halfLength * MINIMAP_ASPECT;
-    float centerZ = state.player.position.z + (MINIMAP_AHEAD - MINIMAP_BEHIND) * 0.5f;
-    eye = glm::vec3(0.0f, MINIMAP_HEIGHT, centerZ);
-    view = glm::lookAt(eye, glm::vec3(0.0f, 0.0f, centerZ), glm::vec3(0.0f, 0.0f, 1.0f));
+    float yaw = CameraYaw();
+    glm::vec3 forward(std::sin(yaw), 0.0f, std::cos(yaw)); // 방향각 yaw로 돌린 +Z.
+    glm::vec3 lane = glm::vec3(PlayerDrawBase(state) * glm::vec4(0.0f, 0.0f, state.player.position.z, 1.0f));
+    glm::vec3 center = lane + forward * ((MINIMAP_AHEAD - MINIMAP_BEHIND) * 0.5f);
+    eye = center + glm::vec3(0.0f, MINIMAP_HEIGHT, 0.0f);
+    view = glm::lookAt(eye, center, forward);
     projection = glm::ortho(-halfWidth, halfWidth, -halfLength, halfLength, 1.0f, MINIMAP_HEIGHT + 10.0f);
 }
 
@@ -209,7 +234,8 @@ void DrawMinimapWorld(const GameState &state, float time, const Light &light)
     BeginViewport(x, y, width, height); // 이 영역만 지우고 그린다.
     Light minimapLight = light;
     minimapLight.fogMax = 0.0f; // 위에서 내려다보는 미니맵은 바닥까지 30m라 안개를 끈다(숲의 짙은 안개가 길을 덮지 않게).
-    BeginScene(view, projection, eye, minimapLight, WorldSkyColor(state));
+    // 미니맵은 위에서 보므로 길 밖의 빈 곳(갈림길 정면 절벽 너머 등)이 하늘색으로 뚫려 보이지 않게 어두운 바위색으로 지운다.
+    BeginScene(view, projection, eye, minimapLight, CurrentStage(state).wallColor * 0.45f);
     DrawWorld(state, time, false); // 미니맵에서는 장식을 그리지 않는다.
     DrawTransparentObjects();
     EndViewport(state.framebufferWidth, state.framebufferHeight);
@@ -236,8 +262,10 @@ void DrawMinimapFrame(const GameState &state)
     glm::mat4 view, projection;
     glm::vec3 eye;
     MinimapMatrices(state, view, projection, eye);
-    glm::vec4 clip = projection * view * glm::vec4(state.player.position, 1.0f);
+    glm::vec4 clip = projection * view * PlayerDrawBase(state) * glm::vec4(state.player.position, 1.0f);
     float px = r.x + (clip.x * 0.5f + 0.5f) * r.w;
     float py = r.y + (0.5f - clip.y * 0.5f) * r.h;
-    DrawIcon(screen, static_cast<int>(UiImage::Monkey), px, py, std::max(14.0f, u * 0.04f));
+    // 원숭이는 지금까지의 작은 얼굴 그림, 토끼는 토끼 얼굴(HUD 진행 밧줄의 표식과 같은 규칙).
+    int marker = state.character == Character::Rabbit ? CharacterImage(state.character) : static_cast<int>(UiImage::Monkey);
+    DrawIcon(screen, marker, px, py, std::max(14.0f, u * 0.04f));
 }
