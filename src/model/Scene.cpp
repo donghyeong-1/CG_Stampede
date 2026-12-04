@@ -1,6 +1,7 @@
 #include "model/Scene.h"
 #include "fx/Particles.h"
 #include "logic/Stage.h"
+#include "model/Babies.h"
 #include "model/Junction.h"
 #include "model/Models.h"
 #include "model/Props.h"
@@ -24,6 +25,7 @@ static constexpr float CLIP_BAND_HALF_WIDTH = 10.0f; // 구간의 길 띠 반폭
 
 static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 위치(스테이지마다 다시 계산).
 static int floorTextureOverride = -1;   // 0 이상이면 스테이지 값 대신 이 바닥 텍스처를 쓴다(전시 장면).
+static bool showcaseActive = false;     // --showcase 전시 장면 여부.
 
 // 바닥·절벽을 그리는 z 끝. 스테이지 길이에 따라 달라진다.
 static float WorldZEnd(const GameState &state)
@@ -364,6 +366,19 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         SetWorldBase(PlayerDrawBase(state)); // 탄 동물과 같은 행렬.
         DrawPlayerCharacter(state, time);    // 원숭이 또는 토끼(규칙 좌표로 그린다).
     }
+    DrawBabies(state, time);
+    // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
+    if (showcaseActive)
+    {
+        SetWorldBase(glm::mat4(1.0f));
+        const float xs[ANIMAL_TYPE_COUNT]{1.5f, 0.5f, -0.5f, -1.5f};
+        for (int i = 0; i < ANIMAL_TYPE_COUNT; ++i)
+        {
+            AnimalType type = static_cast<AnimalType>(i);
+            DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(xs[i], 0.0f, 5.0f)), type, false, time);
+            DrawBaby(glm::translate(glm::mat4(1.0f), glm::vec3(xs[i], 0.0f, 1.5f)), type, true, time);
+        }
+    }
     // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
     if (state.stageIndex == TUTORIAL_STAGE && UseLegOf(state, player.position.z))
     {
@@ -408,6 +423,7 @@ static void AddShowcaseObstacle(GameState &state, ObstacleType type, float z, co
 void BuildShowcase(GameState &state, int floorTexture)
 {
     floorTextureOverride = std::clamp(floorTexture, 0, FLOOR_TEXTURE_COUNT - 1);
+    showcaseActive = true;
     state.animals.clear();
     state.obstacles.clear();
     state.hazards.clear();
@@ -460,6 +476,14 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 4: // 입을 벌린 하마를 앞쪽 옆에서 가까이: 아래턱·이빨·콧구멍.
         eye = glm::vec3(1.2f, 2.0f, 24.0f);
         target = glm::vec3(3.0f, 0.8f, 20.8f);
+        break;
+    case 5: // 아기 동물 4종 우는 모습(앞줄 z=5.0, +Z를 향함) 정면 가까이.
+        eye = glm::vec3(0.0f, 1.05f, 7.8f);
+        target = glm::vec3(0.0f, 0.36f, 5.0f);
+        break;
+    case 6: // 아기 동물 4종 웃는 모습(뒷줄 z=1.5, +Z를 향함) 정면 가까이.
+        eye = glm::vec3(0.0f, 1.15f, 4.3f);
+        target = glm::vec3(0.0f, 0.42f, 1.5f);
         break;
     default: // 뒤쪽 위에서 전체.
         eye = glm::vec3(1.5f, 12.5f, -4.0f);
