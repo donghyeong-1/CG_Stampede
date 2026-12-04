@@ -27,6 +27,9 @@ static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 �
 static int floorTextureOverride = -1;   // 0 이상이면 스테이지 값 대신 이 바닥 텍스처를 쓴다(전시 장면).
 static bool showcaseActive = false;     // --showcase 전시 장면 여부.
 static int showcaseViewIndex = -1;      // --showcase 카메라 번호(검증 장면 분기용).
+static std::vector<float> oncomerActiveStart; // 마주 오는 동물마다 active가 켜진 state.time(경고 띠 1초 표시용).
+static constexpr float ONCOMER_WARN_TIME = 1.0f;
+static constexpr float ONCOMER_WARN_LENGTH = 22.0f;
 
 // 바닥·절벽을 그리는 z 끝. 스테이지 길이에 따라 달라진다.
 static float WorldZEnd(const GameState &state)
@@ -63,6 +66,7 @@ static int PreviewFloorGroup(int leg)
 
 void BuildStageWorld(const GameState &state)
 {
+    oncomerActiveStart.clear();
     // 갈림길에서 옆으로 길이 열리는 자리의 절벽을 비운다(불 위치 계산보다 먼저: 빈 자리의 나무는 타지 않는다).
     WallGap gaps[MAX_LEGS * 2];
     SetWallGaps(gaps, JunctionWallGaps(state, gaps, MAX_LEGS * 2));
@@ -300,6 +304,86 @@ static bool UseLegOf(const GameState &state, float z)
     return true;
 }
 
+// 마주 달려오는 동물과 바닥의 붉은 경고 띠 그리기.
+// 어른 동물 모델을 구간 행렬 안에서 Y축 180° 돌려(-Z 방향) 달리는 위상으로 그리고, 머리 위에 붉은 경고 조각을 단다.
+// active가 켜진 뒤 1초 동안 그 줄(x)의 바닥에 플레이어 쪽으로 뻗는 붉은 반투명 경고 띠(DrawTransparentQuad)를 그린다.
+static void DrawOncomers(const GameState &state, float time, bool decorations)
+{
+    const size_t count = state.oncomers.size();
+    if (count == 0) { return; }
+    if (oncomerActiveStart.size() < count) { oncomerActiveStart.resize(count, -1.0f); }
+
+    const float focusZ = state.player.position.z;
+    const int legCount = std::max(state.legCount, 1);
+    const glm::vec3 axisY(0.0f, 1.0f, 0.0f);
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const Oncomer &oncomer = state.oncomers[i];
+        if (!oncomer.active) { oncomerActiveStart[i] = -1.0f; }
+        else if (oncomerActiveStart[i] < 0.0f || state.time < oncomerActiveStart[i]) { oncomerActiveStart[i] = state.time; }
+
+        // 지나간 뒤에도 화면 뒤로 사라질 때까지 그린다.
+        if (oncomer.position.z < focusZ - VISIBLE_BEHIND || oncomer.position.z > focusZ + VISIBLE_AHEAD) { continue; }
+        int leg = std::clamp(LegOf(state, oncomer.position.z), 0, legCount - 1);
+        if (!LegDecided(state, leg)) { continue; }
+
+        const glm::mat4 legBase = LegMatrix(state, leg);
+        // 오른쪽부터 적용: -Z를 보도록 Y축 180° 회전(R) → 마주 오는 동물 위치로 이동(T) → 구간 행렬(legBase).
+        const glm::mat4 oncomerBase = legBase * glm::translate(glm::mat4(1.0f), oncomer.position) *
+                                      glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), axisY);
+        SetWorldBase(oncomerBase);
+
+        Animal proxy;
+        proxy.type = oncomer.type;
+        proxy.position = glm::vec3(0.0f);
+        proxy.halfSize = oncomer.halfSize;
+        proxy.legPhase = oncomer.legPhase;
+        proxy.waiting = !oncomer.active;
+        DrawAnimal(proxy, false, false);
+
+        // 위험 표시: 머리 위 스스로 빛나는 붉은 느낌표(!), 어깨 붉은 경고 띠, 이마 붉은 빛.
+        float blink = 0.75f + 0.25f * std::sin(time * 12.0f + static_cast<float>(i));
+        const glm::vec3 dangerRed(1.0f, 0.10f * blink, 0.08f * blink);
+        const glm::vec3 dangerCore(1.0f, 0.42f, 0.16f);
+        float topY = AnimalBackHeight(oncomer.type);
+        float crestY = oncomer.type == AnimalType::Bison ? topY + 0.44f : topY + 0.14f;
+        float bob = 0.09f * std::sin(time * 9.0f + static_cast<float>(i));
+        DrawGlowCube(glm::mat4(1.0f), {0.0f, crestY, 0.48f}, {0.62f, 0.12f, 0.36f}, dangerRed); // 등·어깨 위 붉은 경고 조각.
+        DrawGlowCube(glm::mat4(1.0f), {0.0f, crestY + 0.42f + bob, 0.72f}, {0.18f, 0.18f, 0.18f}, dangerCore); // ! 점.
+        DrawGlowCube(glm::mat4(1.0f), {0.0f, crestY + 0.86f + bob, 0.72f}, {0.20f, 0.54f, 0.20f}, dangerRed);  // ! 막대.
+
+        // 경고 띠: active가 켜진 뒤 1초 동안 그 줄(x) 바닥에 플레이어(-Z) 쪽으로 뻗는 반투명 사각형.
+        if (decorations && oncomer.active && !oncomer.passed && oncomerActiveStart[i] >= 0.0f)
+        {
+            float warnElapsed = state.time - oncomerActiveStart[i];
+            if (warnElapsed >= 0.0f && warnElapsed < ONCOMER_WARN_TIME)
+            {
+                float fade = warnElapsed < 0.75f ? 1.0f : (1.0f - (warnElapsed - 0.75f) / 0.25f);
+                float pulse = 0.78f + 0.22f * std::sin(time * 18.0f);
+                float alpha = 0.96f * fade * pulse;
+                float legStartZ = leg == 0 ? WORLD_Z_START : state.legs[leg].zStart;
+                float zFront = oncomer.position.z - 0.3f;
+                float zBack = std::max(legStartZ, oncomer.position.z - ONCOMER_WARN_LENGTH);
+                if (zFront > zBack + 0.5f)
+                {
+                    float x = oncomer.position.x;
+                    float halfW = std::max(oncomer.halfSize.x * 1.45f, 0.90f);
+                    const glm::vec2 uvs[4]{{0.0f, 0.58f}, {0.0f, 0.06f}, {1.0f, 0.06f}, {1.0f, 0.58f}};
+                    SetWorldBase(legBase);
+                    const glm::vec3 outer[4]{{x - halfW, 0.04f, zBack}, {x - halfW, 0.04f, zFront},
+                                             {x + halfW, 0.04f, zFront}, {x + halfW, 0.04f, zBack}};
+                    DrawTransparentQuad(outer, uvs, SkyTexture(SkyImage::Beam), {1.0f, 0.06f, 0.05f}, alpha, false, true);
+                    float innerW = halfW * 0.42f;
+                    const glm::vec3 inner[4]{{x - innerW, 0.048f, zBack}, {x - innerW, 0.048f, zFront},
+                                             {x + innerW, 0.048f, zFront}, {x + innerW, 0.048f, zBack}};
+                    DrawTransparentQuad(inner, uvs, SkyTexture(SkyImage::Beam), {1.0f, 0.65f, 0.20f}, alpha * 0.85f, false, true);
+                }
+            }
+        }
+    }
+}
+
 void DrawWorld(const GameState &state, float time, bool decorations)
 {
     const PlayerState &player = state.player;
@@ -359,6 +443,24 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         bool boosted = player.abilityActive && animal.id == player.mountedAnimalId;
         SetWorldBase(AnimalDrawBase(state, animal)); // 구간 행렬 + 갈림길을 지난 순간의 꺾는 연출.
         DrawAnimal(animal, animal.id == state.hoveredAnimalId, boosted);
+    }
+    if (showcaseActive && showcaseViewIndex == 10)
+    {
+        GameState preview = state;
+        preview.oncomers.clear();
+        Oncomer o;
+        o.type = AnimalType::Bison;
+        o.position = glm::vec3(-1.1f, 0.0f, 14.0f);
+        o.halfSize = glm::vec3(0.6f, 0.75f, 1.1f);
+        o.legPhase = time * 11.0f;
+        o.active = true;
+        o.passed = false;
+        preview.oncomers.push_back(o);
+        DrawOncomers(preview, time, decorations);
+    }
+    else
+    {
+        DrawOncomers(state, time, decorations);
     }
     // 복귀 직후 무적 시간에는 원숭이를 깜빡여 알린다.
     bool blinkHidden = player.invincibleLeft > 0.0f && std::fmod(player.invincibleLeft * 10.0f, 2.0f) < 1.0f;
@@ -523,6 +625,10 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 9: // 구한 아기 3마리가 코끼리 등(원숭이 뒤)에 한 줄로 탄 모습.
         eye = glm::vec3(0.8f, 3.8f, 9.6f);
         target = glm::vec3(-2.3f, 2.2f, 11.7f);
+        break;
+    case 10: // 마주 달려오는 동물과 바닥의 붉은 경고 띠.
+        eye = glm::vec3(2.4f, 4.4f, 2.0f);
+        target = glm::vec3(-1.1f, 1.0f, 13.0f);
         break;
     default: // 뒤쪽 위에서 전체.
         eye = glm::vec3(1.5f, 12.5f, -4.0f);
