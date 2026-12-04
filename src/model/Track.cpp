@@ -84,6 +84,7 @@ float MatrixYaw(const glm::mat4 &matrix)
 // ── 꺾는 연출 ──
 struct TurnBlend
 {
+    int animalId = -1;
     bool valid = false;
     int leg = 0;
     float z = 0.0f;
@@ -93,7 +94,16 @@ struct TurnBlend
     float yawDelta = 0.0f;    // 구간이 바뀐 순간의 (옛 방향 - 새 방향).
     float left = 0.0f;        // 남은 연출 시간(초).
 };
-static std::vector<TurnBlend> turnBlends; // 동물 id 번째 칸.
+static std::vector<TurnBlend> turnBlends; // 현재 장면의 동물마다 한 칸.
+
+static TurnBlend *FindTurnBlend(int animalId)
+{
+    for (TurnBlend &blend : turnBlends)
+    {
+        if (blend.animalId == animalId) { return &blend; }
+    }
+    return nullptr;
+}
 
 static float WrapAngle(float angle)
 {
@@ -117,11 +127,19 @@ void ResetTurnBlend()
 
 void UpdateTurnBlend(const GameState &state, float dt)
 {
+    turnBlends.erase(std::remove_if(turnBlends.begin(), turnBlends.end(),
+                                    [&state](const TurnBlend &blend) { return !FindAnimal(state, blend.animalId); }),
+                     turnBlends.end());
     for (const Animal &animal : state.animals)
     {
         if (animal.id < 0) { continue; }
-        if (static_cast<size_t>(animal.id) >= turnBlends.size()) { turnBlends.resize(static_cast<size_t>(animal.id) + 1); }
-        TurnBlend &blend = turnBlends[static_cast<size_t>(animal.id)];
+        TurnBlend *entry = FindTurnBlend(animal.id);
+        if (!entry)
+        {
+            turnBlends.push_back(TurnBlend{animal.id});
+            entry = &turnBlends.back();
+        }
+        TurnBlend &blend = *entry;
         glm::mat4 matrix = PointLegMatrix(state, animal.position);
         glm::vec3 world = glm::vec3(matrix * glm::vec4(animal.position, 1.0f));
         float yaw = MatrixYaw(matrix);
@@ -148,8 +166,9 @@ void UpdateTurnBlend(const GameState &state, float dt)
 glm::mat4 AnimalDrawBase(const GameState &state, const Animal &animal)
 {
     glm::mat4 matrix = PointLegMatrix(state, animal.position);
-    if (animal.id < 0 || static_cast<size_t>(animal.id) >= turnBlends.size()) { return matrix; }
-    const TurnBlend &blend = turnBlends[static_cast<size_t>(animal.id)];
+    const TurnBlend *entry = FindTurnBlend(animal.id);
+    if (!entry) { return matrix; }
+    const TurnBlend &blend = *entry;
     float e = BlendWeight(blend);
     if (e <= 0.0f) { return matrix; }
     glm::vec3 pivot = glm::vec3(matrix * glm::vec4(animal.position, 1.0f)); // 동물의 새 월드 자리.

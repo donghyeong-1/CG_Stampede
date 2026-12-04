@@ -14,7 +14,6 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v3.md` 통합(W0~W2와 꺾이는 길 병합 완료, 다듬기와 최종 점검 진행) | `docs/PROGRESS.md`, `plan_v3.md`, `AGENTS.md`, 병합 시 공용 파일 | 2026-12-04 |
-| Codex 작업자 W4-마무리 (작업 트리 `v3-rules`) | 리뷰에서 남긴 발견 수정(꺾는 동안의 효과 조각 위치, 전시 화면의 벽 양식, 꺾기 연출 배열), "오른쪽부터 적용" 주석, `docs/IMPLEMENTATION_NOTES.md` 보강 | `src/model/Scene.cpp`·`Track.cpp`·`Rabbit.cpp`·`Models.cpp`·`Props.cpp`, `src/fx/`, `docs/IMPLEMENTATION_NOTES.md` | 2026-12-04 |
 
 ## 다음 할 일
 
@@ -83,6 +82,14 @@
 | 2026-12-04 | 수업 방식 정렬은 클래스·네임스페이스 전환까지 전부 한다. 장수현 담당 폴더(`render/`, `model/`, `ui/`)도 함께 고친다. 보고서·발표자료는 사용자가 따로 지시할 때 시작한다 | 사용자 확정 |
 
 ## 작업 로그 (최신순)
+
+### 2026-12-04 · Codex — W4 갈림길 효과·전시 화면·발표 설명 마무리
+
+- 물줄기와 뒷발 먼지의 생성 위치·속도에 `AnimalDrawBase`를 적용한 뒤, 조각이 남을 구간의 좌표로 옮겼다. 불티는 생성점의 z로 구간을 정하고 아직 진로가 정해지지 않은 구간에서는 생성하지 않는다. 전시 장면의 구조물 배치와 불 위치 재계산은 벽 그리기와 같은 `WallStyle`을 쓴다. 꺾기 연출 배열에는 현재 동물의 번호만 보관한다.
+- `Rabbit.cpp`·`Models.cpp`·`Junction.cpp`에 변환 순서 주석을 보강했다. `Props.cpp`의 새 배치 부분도 확인했다. `docs/IMPLEMENTATION_NOTES.md`에 표준 라이브러리와 템플릿·람다의 동작, 발표 질문·답을 보강하고 저장 실패와 두 창 저장의 한계를 적었다.
+- Release·Debug 전체 재빌드 경고 0, 각 `--selftest` 98개, `--savetest build/savetest.txt` 15개, `--proptest` 위반 0, `--tracktest` 카메라 20,412프레임 문제 0. 자동 플레이는 스테이지 1·2·3·훈련장 73.2·83.4·91.1·16.3초와 스테이지 1 LRL 69.5초에 체력 3으로 완주했다. 시드 7의 첫 바퀴는 87.0초, 268m, 체력 3이었다. 스테이지 2의 25초 성능은 수정 전 0.986ms·1,568번, 수정 후 0.983ms·1,561번으로 예산 안이다.
+- 스테이지 2 LRL의 세 갈림길을 0.05초 간격으로 찍어 먼지를 비교했다. LRL의 세 번째 갈림길은 하마로 통과하므로 코끼리 물줄기는 LLL의 세 번째 갈림길 직전에 검증 창에 Space를 보내 같은 간격으로 비교했다. `--showcase 0 1`에서는 불이 숲 벽의 나무 위치에 맞는 것을 확인했다. 비교 화면과 검증 로그는 작업 트리의 `build/w4-wrap/`에 있다.
+- 변경 파일은 `src/fx/Particles.*`, `src/model/Scene.cpp`·`Track.cpp`·`Props.*`·`Rabbit.cpp`·`Models.cpp`·`Junction.cpp`, `docs/IMPLEMENTATION_NOTES.md`, `docs/PROGRESS.md`다.
 
 ### 2026-12-04 밤 · Claude (오케스트레이터) — W4 코드 리뷰(`8319c6b`)와 W3 갈림길 주변 정리 병합
 - 한 일:

@@ -1150,7 +1150,7 @@ static void DrawPillarBlock(const glm::mat4 &world, const WallBlock &block, int 
     float pHeight = block.height + block.upper * (0.78f + Hash(seed + 2740) * 0.25f);
     float pX = block.side * (block.inner + 0.08f + pWidth * 0.5f);
     float pZ = centerZ + (Hash(seed + 2760) - 0.5f) * 1.1f;
-    // 오른쪽부터 적용: Y축 미세 회전(R) → 기둥 밑면 중심(T).
+    // 오른쪽부터 적용: Y축 미세 회전(R) → 기둥 밑면 중심(T) → 부모 좌표계.
     glm::mat4 pillar = glm::translate(world, glm::vec3(pX, 0.0f, pZ)) *
                        glm::rotate(glm::mat4(1.0f), glm::radians((Hash(seed + 2780) - 0.5f) * 14.0f), AXIS_Y);
     RockCube(pillar, {0.0f, pHeight * 0.5f, 0.0f}, {pWidth, pHeight, pDepthZ}, color * 1.07f);                  // 기둥 몸통.
@@ -1163,7 +1163,7 @@ static void DrawAlcoveContent(const glm::mat4 &world, const WallBlock &block, Wa
 {
     float itemX = block.side * (block.inner + 0.55f);
     float itemZ = block.z + WALL_STEP * 0.5f + (Hash(seed + 2860) - 0.5f) * 0.7f;
-    // 오른쪽부터 적용: Y축 회전(R) → 파인 바닥 자리(T).
+    // 오른쪽부터 적용: Y축 회전(R) → 파인 바닥 자리(T) → 부모 좌표계.
     glm::mat4 base = glm::translate(world, glm::vec3(itemX, 0.0f, itemZ)) *
                      glm::rotate(glm::mat4(1.0f), glm::radians(Hash(seed + 2880) * 180.0f), AXIS_Y);
     int kind = static_cast<int>(Hash(seed + 2900) * 3.0f) % 3;
@@ -1172,6 +1172,7 @@ static void DrawAlcoveContent(const glm::mat4 &world, const WallBlock &block, Wa
     {
         glm::vec3 leaf = style == WallStyle::Forest ? glm::vec3(0.22f, 0.19f, 0.16f) : glm::vec3(0.42f, 0.40f, 0.26f);
         RockCube(base, {0.0f, 0.22f, 0.0f}, {0.62f, 0.42f, 0.58f}, leaf * 0.9f);
+        // 오른쪽부터 적용: 윗 덤불을 돌리고(R) → 아랫 덤불 위로 옮겨(T) 파인 자리의 부모 행렬을 적용한다.
         glm::mat4 top = base * glm::translate(glm::mat4(1.0f), glm::vec3(0.10f, 0.40f, 0.06f)) *
                         glm::rotate(glm::mat4(1.0f), glm::radians(32.0f), AXIS_Y);
         RockCube(top, {0.0f, 0.0f, 0.0f}, {0.42f, 0.30f, 0.42f}, leaf * 1.08f);
@@ -1245,7 +1246,7 @@ static void DrawCollapsedBlock(const glm::mat4 &world, const WallBlock &block, W
             float maxY = CameraSideMaxY(rockX - halfSpanX, 0.25f);
             rockY = std::min(rockY, std::max(maxY - halfSpanY, 0.1f));
         }
-        // 오른쪽부터 적용: Z축 비탈 기울임(R) → 돌무더기 자리(T).
+        // 오른쪽부터 적용: Z축 비탈 기울임(R) → 돌무더기 자리(T) → 부모 좌표계.
         glm::mat4 rubble = glm::translate(world, glm::vec3(block.side * rockX, rockY, centerZ + zOffsets[i])) *
                            glm::rotate(glm::mat4(1.0f), glm::radians(tiltDeg), AXIS_Z);
         RockCube(rubble, {0.0f, 0.0f, 0.0f}, {rockW, rockH, rockZLen},
@@ -1268,7 +1269,7 @@ static void DrawCollapsedBlock(const glm::mat4 &world, const WallBlock &block, W
             float clampedH = std::min(stoneH, maxTop - baseY);
             if (clampedH < 0.10f) { continue; }
             float yawDeg = (Hash(seed + i * 31 + 3230) - 0.5f) * 32.0f;
-            // 오른쪽부터 적용: Y축 회전(R) → 뒷벽 윗면 자리(T).
+            // 오른쪽부터 적용: Y축 회전(R) → 뒷벽 윗면 자리(T) → 부모 좌표계.
             glm::mat4 cap = glm::translate(world, glm::vec3(block.side * baseX, baseY + clampedH * 0.5f, centerZ + capOffsets[i])) *
                             glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), AXIS_Y);
             RockCube(cap, {0.0f, 0.0f, 0.0f}, {stoneW, clampedH, stoneZ},

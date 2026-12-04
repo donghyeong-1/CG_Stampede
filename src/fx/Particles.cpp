@@ -50,6 +50,14 @@ static void Add(Particle particle)
     }
 }
 
+static void AddFromAnimal(Particle particle, const glm::mat4 &emitterToLeg)
+{
+    // 위치(w = 1)는 회전과 이동, 속도(w = 0)는 회전만 적용한다. 이후에는 조각이 생긴 구간에 남는다.
+    particle.position = glm::vec3(emitterToLeg * glm::vec4(particle.position, 1.0f));
+    particle.velocity = glm::vec3(emitterToLeg * glm::vec4(particle.velocity, 0.0f));
+    Add(particle);
+}
+
 void UpdateParticles(float dt)
 {
     for (Particle &p : particles)
@@ -157,12 +165,16 @@ void EmitFire(const glm::vec3 &position, float scale, float dt)
     }
 }
 
-void EmitEmbers(const glm::vec3 &center, float dt)
+void EmitEmbers(const GameState &state, const glm::vec3 &center, float dt)
 {
     for (int i = CountFor(10.0f, dt); i > 0; --i)
     {
         Particle p;
         p.position = center + glm::vec3(RandomRange(-7.0f, 7.0f), RandomRange(0.5f, 7.0f), RandomRange(-6.0f, 34.0f));
+        // 추적점에서 앞뒤로 퍼지므로 조각마다 실제 생성점이 속하는 구간에서 내보낸다.
+        int leg = LegOf(state, p.position.z);
+        if (!LegDecided(state, leg)) { continue; }
+        SetParticleLeg(leg);
         p.velocity = glm::vec3(RandomRange(-0.5f, 0.5f), RandomRange(0.3f, 1.4f), RandomRange(-0.5f, 0.5f)) + WIND * 2.0f;
         p.life = p.maxLife = RandomRange(1.8f, 3.2f);
         p.sizeStart = RandomRange(0.05f, 0.09f);
@@ -174,7 +186,7 @@ void EmitEmbers(const glm::vec3 &center, float dt)
     }
 }
 
-void EmitDust(const glm::vec3 &position, float perSecond, float dt)
+void EmitDust(const glm::vec3 &position, const glm::mat4 &emitterToLeg, float perSecond, float dt)
 {
     for (int i = CountFor(perSecond, dt); i > 0; --i)
     {
@@ -188,7 +200,7 @@ void EmitDust(const glm::vec3 &position, float perSecond, float dt)
         p.colorEnd = {0.86f, 0.74f, 0.58f};
         p.lift = -4.5f; // 흙 조각은 튀었다가 다시 떨어진다.
         p.drag = 0.8f;
-        Add(p);
+        AddFromAnimal(p, emitterToLeg);
     }
 }
 
@@ -231,7 +243,7 @@ void EmitSmoke(const glm::vec3 &position, float scale, float dt)
     }
 }
 
-void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, float perSecond, float dt)
+void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, const glm::mat4 &emitterToLeg, float perSecond, float dt)
 {
     // 물줄기: 코끝 방향으로 빠르게 날아가다 중력으로 떨어진다.
     glm::vec3 forward = glm::normalize(direction);
@@ -248,7 +260,7 @@ void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, float perS
         p.lift = -9.8f;
         p.drag = 0.3f;
         p.glow = true; // 붉은 산불 조명 아래에서도 물빛이 흐려지지 않게 조명 없이 색 그대로 그린다.
-        Add(p);
+        AddFromAnimal(p, emitterToLeg);
     }
 }
 
