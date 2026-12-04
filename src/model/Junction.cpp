@@ -329,35 +329,19 @@ void DrawForkSigns(const GameState &state, int leg)
     }
 }
 
-// ── 고르지 않은 길의 끝 ──
+// ── 미리 보기 길의 끝 ──
+// 들어갈 수 있는 길 위에 낙석 더미를 두면 넘는 순간 사라져야 하므로 두지 않는다. 미리 보기 끝(BRANCH_VIEW_LENGTH)만
+// 지평선(안개) 색의 반투명 판 네 겹으로 가린다(먼 것부터 그려지도록 반투명 목록에 넣는다).
 void DrawBranchBlock(const GameState &state, int leg)
 {
     if (leg < 1 || leg >= state.legCount) { return; }
-    const float zEnd = state.legs[leg].zStart + BRANCH_PREVIEW_LENGTH;
-    const glm::vec3 rock = JunctionRockColor(state);
-    // 낙석 더미: 크기·높이가 조금씩 다른 바위가 길 폭 전체(절벽 면까지)를 막는다.
-    const float xs[7]{-5.2f, -3.5f, -1.7f, 0.0f, 1.8f, 3.6f, 5.3f};
-    const float hs[7]{4.2f, 2.6f, 3.4f, 2.2f, 3.0f, 2.4f, 4.0f};
-    for (int i = 0; i < 7; ++i)
+    const float zEnd = state.legs[leg].zStart + BRANCH_VIEW_LENGTH;
+    // 안개색에 바위색을 조금 섞어(밝은 새벽 하늘에서 하얀 벽처럼 빛나지 않게) 끝으로 갈수록 진하게 겹친다.
+    glm::vec3 haze = glm::mix(WorldSkyColor(state), JunctionRockColor(state), 0.3f);
+    for (int i = 0; i < 4; ++i)
     {
-        float dz = (i % 2 == 0) ? 0.0f : 0.7f;
-        RockBox(glm::mat4(1.0f), {xs[i], (hs[i] - GROUND_DEPTH) * 0.5f, zEnd + dz}, {2.1f, hs[i] + GROUND_DEPTH, 2.0f},
-                rock * (0.82f + 0.05f * static_cast<float>(i % 3)));
-    }
-    RockBox(glm::mat4(1.0f), {0.0f, 2.5f, zEnd + 2.2f}, {12.0f, 7.0f, 2.4f}, rock * 0.75f); // 뒤쪽 더미.
-    // 바닥에 흩어진 돌.
-    for (int i = 0; i < 5; ++i)
-    {
-        float x = -3.6f + 1.8f * static_cast<float>(i);
-        RockBox(glm::mat4(1.0f), {x, 0.2f, zEnd - 1.6f - 0.5f * static_cast<float>(i % 2)}, {0.6f, 0.5f, 0.6f}, rock * 0.8f);
-    }
-    // 흙먼지 안개: 지평선(안개) 색의 반투명 판 세 겹(먼 것부터 그려지도록 반투명 목록에 넣는다).
-    // 안개색에 바위색을 조금 섞어(밝은 새벽 하늘에서 하얀 벽처럼 빛나지 않게) 뒤로 갈수록 진하게 겹친다.
-    glm::vec3 haze = glm::mix(WorldSkyColor(state), rock, 0.35f);
-    for (int i = 0; i < 3; ++i)
-    {
-        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 2.4f, zEnd - 1.2f - 1.3f * static_cast<float>(i)}, {12.0f, 5.2f, 0.5f}, haze,
-                            0.18f + 0.06f * static_cast<float>(2 - i), false);
+        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 4.0f, zEnd - 0.6f - 1.6f * static_cast<float>(i)}, {22.0f, 8.5f, 0.5f}, haze,
+                            0.2f + 0.08f * static_cast<float>(3 - i), false);
     }
 }
 

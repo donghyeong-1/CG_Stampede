@@ -43,6 +43,7 @@ struct WorldClip
     bool enabled = false;
     float zMin = -1.0e9f, zMax = 1.0e9f;
     float xMin = -1.0e9f; // 이보다 -X 쪽(규칙 좌표)의 물체는 그리지 않는다(왼쪽으로 꺾은 뒤 카메라 옆에 오는 지나온 구간의 건너편 절벽).
+    float xMax = 1.0e9f;  // 이 값 이상(+X 쪽)의 물체는 그리지 않는다(위 절벽을 넘는 순간부터 가라앉히며 따로 그릴 때 그쪽만 남긴다).
     int bandCount = 0;
     glm::mat4 bandInverse[MAX_CLIP_BANDS]; // 다른 구간 행렬의 역행렬(월드 → 그 구간의 규칙 좌표).
     float bandZMin[MAX_CLIP_BANDS]{}, bandZMax[MAX_CLIP_BANDS]{};
