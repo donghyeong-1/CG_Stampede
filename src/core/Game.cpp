@@ -808,6 +808,7 @@ static void UpdatePlaying(float dt)
         if (traceRun)
         {
             std::cout << "RECORD completed=" << now.lap << " distance=" << now.distance << " hp=" << player.hp
+                      << " rescued=" << gameState.rescueCount << " score=" << gameState.score << " speed=" << gameState.speedScale
                       << " seed=" << gameState.runSeed << '\n';
         }
     }
@@ -820,7 +821,11 @@ static void UpdatePlaying(float dt)
     if (gameState.mode == GameMode::Result)
     {
         FinishResult();
-        if (autoPlay) { std::cout << "result " << (gameState.resultSuccess ? "success" : "fail") << " " << gameState.time << "s hp " << gameState.player.hp << std::endl; }
+        if (autoPlay)
+        {
+            std::cout << "result " << (gameState.resultSuccess ? "success" : "fail") << " " << gameState.time << "s hp " << gameState.player.hp
+                      << " rescued " << gameState.rescueCount << " score " << gameState.score << std::endl;
+        }
         if (record) { sound = gameState.newRecord && bestScore == 0 ? Sfx::Clear : Sfx::Land; }
         else { sound = gameState.resultSuccess ? (gameState.newRabbitUnlock ? Sfx::Start : Sfx::Clear) : Sfx::Fail; }
         if (traceRun)
