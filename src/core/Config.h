@@ -64,15 +64,21 @@ constexpr float COUNTDOWN_TIME = 3.0f;
 // 아기 동물 구조(plan_v4 2.1).
 constexpr float BABY_RESCUE_RADIUS = 1.6f; // 탄 동물 중심이 아기에게 이 거리(xz) 안으로 지나가면 구한다.
 constexpr float BABY_SIDE_X = 2.4f;        // 아기가 서 있는 길가(벽 쪽)의 |x|.
-constexpr int BABY_SCORE = 30;             // 기록 모드에서 아기 한 마리를 구하면 받는 점수.
+constexpr int BABY_SCORE = 50;             // 기록 모드에서 아기 한 마리를 구하면 받는 점수.
+// 근거(V4-규칙 2): 험한 쪽은 위험 점수가 쉬운 쪽보다 5 이상 높고(물결·통나무), 피해 한 번은 체력 1과 속도 0.05를 잃는다.
+// 30점(30m 달리기)으로는 위험을 무릅쓸 값이 작아 50점(구간 하나의 2/3쯤)으로 올렸다.
 
 // 마주 달려오는 동물(plan_v4 2.3).
-constexpr float ONCOMER_TRIGGER = 22.0f;    // 플레이어가 이 거리 안으로 오면 달리기 시작한다.
-constexpr float ONCOMER_SPEED = 5.0f;       // -Z 방향 속도(m/s).
-constexpr float ONCOMER_LINE_X = 0.6f;      // 달려오는 줄의 |x|(가운데에서 아기 반대쪽으로 조금 치우친 줄. 길가 통나무와 겹치지 않는다).
+// 달리기 시작하는 때(V4-규칙 2): 부딪히기까지 남은 시간이 ONCOMER_REACT_TIME이 되는 순간. 빨리 달릴수록 멀리서 켜진다.
+// 단, ONCOMER_TRIGGER보다 멀리서는 켜지지 않는다. 켜진 뒤 마주 오는 동물이 달려오는 거리는 늘 REACT × SPEED(9m)라서
+// 배치 검사가 "어디서 만나는가"를 빠르기와 관계없이 정할 수 있다.
+constexpr float ONCOMER_TRIGGER = 22.0f;    // 이 거리 밖에서는 켜지지 않는다.
+constexpr float ONCOMER_REACT_TIME = 1.8f;  // 근거: 켜진 직후 능력(2배)을 써도 이야기 1.2배·기록 1.5배에서 1.2초 이상 남는다.
+constexpr float ONCOMER_SPEED = 5.0f;       // -Z 방향 속도(m/s). 무리의 시간 배율(speedScale)은 곱하지 않는다.
+constexpr float ONCOMER_LINE_X = 0.6f;      // (V4-규칙 2부터 규칙은 쓰지 않는다. 줄은 스테이지 표·기록 생성이 물결마다 정한다.)
 constexpr float ONCOMER_LEAVE_BEHIND = 25.0f; // 플레이어보다 이만큼 뒤로 가면 사라진다(active = false).
 constexpr float ONCOMER_DODGE_SCALE = 2.0f; // 피하기를 내다보는 거리 배율(마주 오므로 통나무보다 빨리 가까워진다).
-constexpr int ONCOMER_RECORD_LAP = 1;       // 기록 모드에서 이 바퀴(0부터)부터 험한 길에 나온다.
+constexpr int ONCOMER_RECORD_LAP = 0;       // 기록 모드에서 이 바퀴(0부터)부터 험한 길에 나온다(1바퀴째부터).
 
 // 시간이 지날수록 빨라짐(plan_v4 2.4). state.speedScale이 무리 전체의 달리는 속도에 곱해진다.
 constexpr float SPEED_RAMP = 0.0025f;             // 플레이 1초마다 오르는 배율(이야기 80초 ≈ +0.2).
@@ -118,7 +124,7 @@ constexpr float INPUT_BUFFER_TIME = 0.15f; // 조금 이른 한 번 누르기를
 
 // 기록 모드와 토끼.
 constexpr int RECORD_LEG_MIN = 55;
-constexpr int RECORD_LEG_MAX = 75;
+constexpr int RECORD_LEG_MAX = 80;
 constexpr int RECORD_ATTEMPTS = 20;
 constexpr int RECORD_EXTRA_OBSTACLE_LAP = 3; // 0부터 세는 바퀴 번호.
 constexpr int RECORD_SPARE_UNTIL_LAP = 3;
@@ -134,3 +140,18 @@ constexpr int RABBIT_START_HP = 2;
 // 절벽·동물·장애물 텍스처 스위치(false로 두면 기존처럼 단색 상자로 그린다).
 constexpr bool USE_WALL_TEXTURES = true;
 constexpr bool USE_MODEL_TEXTURES = true;
+
+// 험한 길·쉬운 길의 배치 규칙(V4-규칙 2). LegLayout.cpp의 검사와 기록 모드 생성이 함께 쓴다.
+constexpr float RIDER_SPEED = 3.0f;          // 복귀할 때 타는 동물의 기본 빠르기(m/s). 갈아탄 무리는 2.6.
+constexpr float LANE_SHIFT_TIME = CANYON_HALF_WIDTH / STEER_SPEED + 0.4f; // 옆으로 옮길 시간: 길 폭의 절반 + 0.4초 = 1.4초.
+constexpr float LOG_SHIFT_TIME = 1.0f;       // 통나무 다음 통나무(지그재그)까지의 최소 시간.
+constexpr float TOGETHER_TIME = 0.5f;        // 이 시간 안에 차례로 닿는 통나무·마주 오는 동물은 한 물결(한 벽)로 본다.
+constexpr float ABILITY_CLEAR_LENGTH = 6.0f; // 능력을 써야 하는 장애물 앞 이 거리 안에는 통나무·마주 오는 동물을 두지 않는다.
+constexpr float WAVE_GAP_MARGIN = 0.8f;      // 물결이 남기는 틈 = 가장 넓은 탄 동물 폭(코끼리 1.4m) + 이 값.
+constexpr float WAVE_CLOSED_GAP = 1.0f;      // 물결의 나머지 틈은 이보다 좁다(들소 폭 1.1m가 못 지나간다).
+constexpr int EASY_DANGER_MAX = 1;           // 쉬운 길의 위험 점수 상한.
+constexpr int HARD_DANGER_MARGIN = 5;        // 험한 길은 쉬운 길보다 위험 점수가 이만큼 높다(스테이지 1의 첫 갈림길은 2).
+constexpr int FIRST_FORK_DANGER_MARGIN = 2;
+constexpr int RECORD_WAVE_MAX = 3;           // 기록 모드 험한 쪽 물결 수: 1바퀴째 1번, 2바퀴째 2번, 3바퀴째부터 3번(자리가 없으면 하나 적게).
+constexpr int RECORD_HAZARD_TRIES = 25;      // 기록 모드에서 물결·통나무 하나를 놓을 자리를 뽑아 보는 횟수.
+constexpr int RECORD_HARD_LEG_MIN = 66;      // 기록 모드 갈림길 뒤 구간의 최소 길이(험한 쪽 물결·통나무·아기를 놓을 자리).

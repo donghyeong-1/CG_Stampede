@@ -84,9 +84,8 @@ static bool AbilityTime(const Animal &mount, const Obstacle &next)
     return false;
 }
 
-// 험한 길의 아기 쪽으로 붙는 조향 방향(x 이동 방향 +1/-1, 붙어 있거나 구할 아기가 없으면 0).
-// 아기 14m 앞부터 아기보다 1m 안쪽 줄(|x| ≈ 1.4)로 옮겨 가 구조 반경 안을 지난다.
-static float BabyDirection(const GameState &state, const Animal &mount)
+// 험한 길에서 구할 아기가 앞 14m 안에 있으면 붙을 x(아기보다 1.2m 안쪽 줄, |x| ≈ 1.2)를 goal에 쓴다.
+static bool BabyGoal(const GameState &state, const Animal &mount, float &goal)
 {
     for (int i = 0; i < state.babyCount; ++i)
     {
@@ -94,12 +93,197 @@ static float BabyDirection(const GameState &state, const Animal &mount)
         if (baby.rescued || baby.missed || baby.leg != state.legIndex || state.legs[baby.leg].turn != baby.turn) { continue; }
         float ahead = baby.position.z - mount.position.z;
         if (ahead < -BABY_RESCUE_RADIUS || ahead > 14.0f) { continue; }
-        float goal = baby.position.x - (baby.position.x > 0.0f ? 1.0f : -1.0f);
-        float dx = goal - mount.position.x;
-        if (std::abs(dx) < 0.15f) { return 0.0f; }
-        return dx > 0.0f ? 1.0f : -1.0f;
+        goal = baby.position.x - (baby.position.x > 0.0f ? 1.2f : -1.2f); // 구조 반경 1.6m 안쪽으로 0.4m 여유.
+        return true;
     }
-    return 0.0f;
+    return false;
+}
+
+// 다음 장애물에 맞는 동물로 갈아타야 하는데 사거리 안에 없으면, 가장 가까운 그 동물의 x를 goal에 쓴다(옆으로 붙어 사거리에 넣는다).
+static bool SwitchGoal(const GameState &state, const Animal &mount, float &goal)
+{
+    const Obstacle *next = NextObstacle(state);
+    if (!next || CounterAnimal(next->type) == mount.type || next->position.z >= state.legs[state.legIndex].zEnd) { return false; }
+    float nearest = 1.0e9f;
+    bool inRange = false;
+    for (const Animal &animal : state.animals)
+    {
+        if (animal.type != CounterAnimal(next->type) || animal.id == mount.id || animal.position.z > next->position.z) { continue; }
+        float distance = glm::distance(animal.position, state.player.position);
+        if (distance < JumpRange(state)) { inRange = true; }
+        if (std::abs(animal.position.z - mount.position.z) < nearest)
+        {
+            nearest = std::abs(animal.position.z - mount.position.z);
+            goal = animal.position.x;
+        }
+    }
+    return !inRange && nearest < 1.0e8f;
+}
+
+// ── 봇의 조향 계획 ──
+// 앞으로 닿을 통나무·마주 오는 동물(위협)을 닿는 시각 순으로 모은다. 탄 동물 중심 x가 [left, right] 안이면 부딪힌다.
+struct Threat
+{
+    float time;        // 닿기 시작하는 시각(초 뒤).
+    float end;         // 꼬리까지 다 지나가는 시각.
+    float left, right;
+};
+
+// 탄 동물의 지금 빠르기(능력 2배 포함, 강 감속은 무시해 조금 이르게 본다).
+static float BotMountSpeed(const GameState &state, const Animal &mount)
+{
+    float speed = mount.speed * state.speedScale;
+    if (state.player.abilityActive && mount.type != AnimalType::Elephant) { speed *= ABILITY_SPEED_SCALE; }
+    return std::max(speed, 0.5f);
+}
+
+static std::vector<Threat> CollectThreats(const GameState &state, const Animal &mount, float horizon)
+{
+    std::vector<Threat> threats;
+    float speed = BotMountSpeed(state, mount);
+    float nose = mount.position.z + mount.halfSize.z, tail = mount.position.z - mount.halfSize.z;
+    const float margin = 0.15f;
+    // 아직 고르지 않은 다음 구간(갈림길 너머)의 것은 보지 않는다(왼쪽 길 예고일 뿐이다).
+    float legEnd = state.legs[state.legIndex].zEnd;
+    for (const Hazard &hazard : state.hazards)
+    {
+        if (hazard.broken || hazard.position.z + hazard.halfSize.z < tail || hazard.position.z > legEnd) { continue; }
+        float time = std::max(0.0f, hazard.position.z - hazard.halfSize.z - nose) / speed;
+        float end = std::max(0.0f, hazard.position.z + hazard.halfSize.z - tail) / speed;
+        float need = hazard.halfSize.x + mount.halfSize.x + margin;
+        if (time <= horizon) { threats.push_back({time, end, hazard.position.x - need, hazard.position.x + need}); }
+    }
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        if (oncomer.passed || oncomer.position.z + oncomer.halfSize.z < tail) { continue; }
+        float gap = std::max(0.0f, oncomer.position.z - oncomer.halfSize.z - nose);
+        float time = gap / (speed + oncomer.speed);
+        float pass = (2.0f * oncomer.halfSize.z + 2.0f * mount.halfSize.z) / (speed + oncomer.speed); // 나란히 지나는 시간.
+        if (!oncomer.active)
+        {
+            // 아직 서 있으면: 켜지는 거리까지 달려간 뒤 남은 시간(ONCOMER_REACT_TIME 안팎)에 닿는다.
+            float wake = OncomerWakeDistance(oncomer, speed, mount.halfSize.z);
+            float until = std::max(0.0f, oncomer.position.z - mount.position.z - wake) / speed;
+            time = until + std::min(time, ONCOMER_REACT_TIME);
+        }
+        float end = gap > 0.0f ? time + pass : std::max(0.0f, oncomer.position.z + oncomer.halfSize.z - tail) / (speed + oncomer.speed);
+        float need = oncomer.halfSize.x + mount.halfSize.x + margin;
+        if (time <= horizon) { threats.push_back({time, end, oncomer.position.x - need, oncomer.position.x + need}); }
+    }
+    std::sort(threats.begin(), threats.end(), [](const Threat &a, const Threat &b) { return a.time < b.time; });
+    return threats;
+}
+
+static bool Blocked(const std::vector<Threat> &threats, size_t first, size_t last, float x)
+{
+    for (size_t i = first; i < last; ++i)
+    {
+        if (x > threats[i].left && x < threats[i].right) { return true; }
+    }
+    return false;
+}
+
+// 닿는 시각이 가까운 위협끼리 묶고(같은 물결), 묶음마다 비어 있는 x를 골라 움직일 거리의 합이 가장 작게 이어 간다.
+// 묶음 사이에 조향 빠르기로 닿을 수 있는 x만 잇는다. 첫 묶음에서 고른 x를 목표로 돌려준다. 위협이 없으면 false.
+// preferX가 있으면(아기 쪽) 마지막 자리가 그쪽에 가까운 길을 조금 더 좋게 본다.
+static bool PlanLane(const GameState &state, const Animal &mount, bool hasPrefer, float preferX, float &targetX)
+{
+    std::vector<Threat> threats = CollectThreats(state, mount, 3.5f);
+    if (threats.empty()) { return false; }
+    // 지나는 동안이 겹치는(또는 0.15초 안에 이어지는) 위협끼리 한 묶음: 그동안은 모두를 함께 피해야 한다.
+    std::vector<size_t> starts; // 묶음의 첫 위협 번호.
+    std::vector<float> ends;    // 묶음이 다 지나가는 시각.
+    for (size_t i = 0; i < threats.size(); ++i)
+    {
+        if (starts.empty() || threats[i].time > ends.back() + 0.15f)
+        {
+            starts.push_back(i);
+            ends.push_back(threats[i].end);
+        }
+        else { ends.back() = std::max(ends.back(), threats[i].end); }
+    }
+    if (starts.size() > 4)
+    {
+        starts.resize(4);
+        ends.resize(4);
+    }
+    const float step = 0.2f;
+    const float limit = CANYON_HALF_WIDTH - mount.halfSize.x;
+    const int count = static_cast<int>(2.0f * limit / step) + 1;
+    const float x0 = mount.position.x;
+    std::vector<float> cost(count, 1.0e9f), next(count, 1.0e9f);
+    std::vector<std::vector<int>> from(starts.size(), std::vector<int>(count, -1));
+    float previousTime = 0.0f;
+    size_t used = 0;
+    for (size_t g = 0; g < starts.size(); ++g)
+    {
+        size_t first = starts[g], last = g + 1 < starts.size() ? starts[g + 1] : threats.size();
+        float time = threats[first].time;
+        // 앞 묶음이 다 지나간 뒤부터 이 묶음이 닿기 전까지만 옆으로 움직일 수 있다.
+        float reach = STEER_SPEED * std::max(0.0f, time - previousTime) * 0.9f;
+        bool any = false;
+        for (int i = 0; i < count; ++i)
+        {
+            float x = -limit + step * static_cast<float>(i);
+            next[i] = 1.0e9f;
+            if (Blocked(threats, first, last, x)) { continue; }
+            if (g == 0)
+            {
+                // 첫 묶음: 격자 한 칸(step) 안의 자리는 지금 x에서 바로 닿는다고 본다(아주 가까워졌을 때 길을 잃지 않게).
+                if (std::abs(x - x0) <= reach + step) { next[i] = std::abs(x - x0); }
+            }
+            else
+            {
+                for (int j = 0; j < count; ++j)
+                {
+                    float px = -limit + step * static_cast<float>(j);
+                    if (cost[j] >= 1.0e8f || std::abs(x - px) > reach + 0.05f) { continue; }
+                    // 뒤 묶음에서 움직일수록 비용을 크게 쳐서, 미리 움직일 수 있으면 미리 움직인다.
+                    float c = cost[j] + std::abs(x - px) * (1.0f + 0.3f * static_cast<float>(g));
+                    if (c < next[i])
+                    {
+                        next[i] = c;
+                        from[g][i] = j;
+                    }
+                }
+            }
+            any = any || next[i] < 1.0e8f;
+        }
+        if (!any) { break; } // 이 묶음은 피할 길이 없다(먼 앞날은 나중에 다시 계획한다).
+        cost = next;
+        previousTime = ends[g];
+        used = g + 1;
+    }
+    if (used == 0) { return false; }
+    int best = -1;
+    float bestCost = 1.0e9f;
+    for (int i = 0; i < count; ++i)
+    {
+        float x = -limit + step * static_cast<float>(i);
+        float c = cost[i] + (hasPrefer ? 1.5f * std::abs(x - preferX) : 0.0f);
+        if (cost[i] < 1.0e8f && c < bestCost)
+        {
+            bestCost = c;
+            best = i;
+        }
+    }
+    for (size_t g = used - 1; g > 0; --g) { best = from[g][best]; }
+    targetX = -limit + step * static_cast<float>(best);
+    return true;
+}
+
+// 점프할 동물 기준으로 본 위협: 착지(JUMP_TIME) 뒤 남은 시간에 조향으로 비킬 수 없을 만큼 가까우면 기다린다.
+static bool LandingSafe(const GameState &state, const Animal &target)
+{
+    for (const Threat &threat : CollectThreats(state, target, JUMP_TIME + 1.2f))
+    {
+        float x = target.position.x;
+        if (x <= threat.left || x >= threat.right) { continue; }
+        float need = std::min(x - threat.left, threat.right - x);
+        float possible = STEER_SPEED * (threat.time - JUMP_TIME - 0.15f);
+        if (need > possible) { return false; }
+    }
+    return true;
 }
 
 void AutoPlayStep(GameState &state)
@@ -116,10 +300,38 @@ void AutoPlayStep(GameState &state)
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
     if (!mount) { return; }
 
-    // 조향: 앞쪽 통나무를 피한다. x 이동 = steerInput × STEER_RIGHT_SIGN 이므로 부호를 맞춘다.
-    // 피할 것이 없으면 험한 길의 아기 쪽으로 붙는다(피하기가 먼저다).
-    float direction = DodgeDirection(state, *mount, 8.0f);
-    if (direction == 0.0f) { direction = BabyDirection(state, *mount); }
+    // 조향: 앞으로 닿을 통나무·마주 오는 동물을 피할 x를 계획하고(PlanLane), 그쪽으로 움직인다.
+    // x 이동 = steerInput × STEER_RIGHT_SIGN 이므로 부호를 맞춘다. 피할 것이 없으면 험한 길의 아기 쪽으로 붙는다.
+    float goal = 0.0f, target = 0.0f;
+    bool babyGoal = BabyGoal(state, *mount, goal);
+    bool hasGoal = babyGoal || SwitchGoal(state, *mount, goal);
+    // 아기가 다음 위협보다 먼저 닿으면 아기 쪽으로 곧장 붙는다.
+    std::vector<Threat> ahead = CollectThreats(state, *mount, 3.5f);
+    bool babyFirst = false;
+    for (int i = 0; babyGoal && i < state.babyCount; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || baby.leg != state.legIndex) { continue; }
+        float toBaby = (baby.position.z - mount->position.z) / BotMountSpeed(state, *mount);
+        babyFirst = ahead.empty() || ahead.front().time > toBaby + 0.2f;
+    }
+    float direction = 0.0f;
+    if (babyFirst)
+    {
+        direction = std::abs(goal - mount->position.x) > 0.06f ? (goal > mount->position.x ? 1.0f : -1.0f) : 0.0f;
+    }
+    else if (PlanLane(state, *mount, hasGoal, goal, target))
+    {
+        direction = std::abs(target - mount->position.x) > 0.06f ? (target > mount->position.x ? 1.0f : -1.0f) : 0.0f;
+    }
+    else if (!CollectThreats(state, *mount, 3.5f).empty())
+    {
+        direction = DodgeDirection(state, *mount, 8.0f); // 계획이 안 서면 가까운 것부터 피한다.
+    }
+    else if (hasGoal && std::abs(goal - mount->position.x) > 0.06f)
+    {
+        direction = goal > mount->position.x ? 1.0f : -1.0f;
+    }
     player.steerInput = direction * STEER_RIGHT_SIGN;
     // 튜토리얼 조향 단계: 왼쪽(steerInput -1 → +X)으로, 다음에 오른쪽으로 조금씩 움직인다.
     if (state.tutorial.active && state.tutorial.step == TutorialStep::Steer && player.steerInput == 0.0f)
@@ -143,21 +355,44 @@ void AutoPlayStep(GameState &state)
     AnimalType needed = CounterAnimal(next->type); // 규칙표의 맞는 동물.
     if (mount->type != needed)
     {
-        // 맞는 종류 중 사거리 안에서 가장 가까운 동물로 갈아탄다.
+        // 맞는 종류 중 사거리 안에서 가장 가까운 동물로 갈아탄다. 구할 아기가 바로 앞이면 아기 쪽에 있는 동물을 먼저 고른다
+        // (그 동물에 내려앉으면서 구한다).
+        float rescueX = 0.0f;
+        bool babyAhead = BabyGoal(state, *mount, rescueX);
         int best = -1;
-        float bestDistance = JumpRange(state);
+        float bestScore = 1.0e9f;
         for (const Animal &animal : state.animals)
         {
             if (animal.type != needed || animal.id == mount->id || animal.yOffset < -(SWIM_DEPTH + 0.05f)) { continue; }
             if (animal.position.z > next->position.z) { continue; } // 장애물 너머의 동물은 고르지 않는다.
             float distance = glm::distance(animal.position, player.position);
-            if (distance < bestDistance)
+            if (distance >= JumpRange(state)) { continue; }
+            float score = distance + (babyAhead ? 3.0f * std::abs(animal.position.x - rescueX) : 0.0f);
+            if (score < bestScore)
             {
-                bestDistance = distance;
+                bestScore = score;
                 best = animal.id;
             }
         }
-        if (best >= 0) { StartJump(state, best); }
+        const Animal *landing = best >= 0 ? FindAnimal(state, best) : nullptr;
+        // 바로 앞의 아기를 구하러 건너가는 중이면(다음 장애물이 아기보다 5m 넘게 뒤) 구한 뒤에 갈아탄다(점프 중에는 조향할 수 없다).
+        // 고른 동물이 이미 아기 쪽에 있으면 기다리지 않는다.
+        bool rescuing = babyAhead && std::abs(rescueX - mount->position.x) > 0.3f &&
+                        !(landing && std::abs(landing->position.x - rescueX) < 0.8f);
+        // 아기 쪽에도 맞는 동물이 서 있으면(아직 사거리 밖이어도) 반대쪽 동물로 먼저 뛰지 않고 그쪽으로 옮겨 가서 뛴다.
+        float toObstacle = next->position.z - next->halfSize.z - mount->position.z;
+        bool babySideWaiting = false;
+        for (const Animal &animal : state.animals)
+        {
+            if (!babyAhead || animal.type != needed || animal.id == mount->id || animal.position.z > next->position.z) { continue; }
+            if (std::abs(animal.position.x - rescueX) < 1.0f && !(landing && landing->id == animal.id) && toObstacle > 4.0f) { babySideWaiting = true; }
+        }
+        for (int i = 0; rescuing && i < state.babyCount; ++i)
+        {
+            const Baby &baby = state.babies[i];
+            if (!baby.rescued && !baby.missed && baby.leg == state.legIndex && next->position.z - next->halfSize.z < baby.position.z + 5.0f) { rescuing = false; }
+        }
+        if (landing && !rescuing && !babySideWaiting && LandingSafe(state, *landing)) { StartJump(state, best); }
         return;
     }
     if (!player.abilityActive && player.abilityCooldownLeft <= 0.0f && AbilityTime(*mount, *next)) { UseAbility(state); }
@@ -362,7 +597,7 @@ static void TestHazards()
     // 가젤 도약은 통나무를 뛰어넘는다.
     GameState leap = NewGame();
     leap.animals[0].type = AnimalType::Gazelle;
-    Run(leap, 20.0f, false, [](const GameState &s) { return s.player.position.z > 11.5f; });
+    Run(leap, 20.0f, false, [](const GameState &s) { return s.player.position.z > 11.0f; });
     UseAbility(leap);
     Run(leap, 2.0f, false, [](const GameState &s) { return s.player.position.z > 16.0f; });
     Check(!leap.hazards[0].broken && leap.player.hp == START_HP, "통나무: 가젤 도약으로 뛰어넘음");
@@ -578,6 +813,8 @@ struct BotRun
     std::string hardPath;         // 갈림길마다 험한 쪽(L/R).
     int rescued = 0;              // 구한 아기 수.
     int savedMask = 0;            // 클리어 뒤 저장에 남은 이 스테이지의 구한 아기 비트.
+    float steer = 0.0f;           // 조향으로 옆으로 움직인 거리의 합(m). 같은 동물을 탄 채 x가 바뀐 만큼(점프는 빼고 센다).
+    float minReact = 99.0f;       // 마주 오는 동물이 켜진 뒤 탄 동물 앞끝 z까지 오는 데 걸린 가장 짧은 시간(초).
 };
 
 // 스테이지별 봇 클리어: 안내 패널은 봇이 닫아 가며 진행한다(최대 300초).
@@ -587,11 +824,30 @@ static BotRun BotClear(int stageIndex, float fixedSpeed = 0.0f, bool quiet = fal
     GameState state = NewStage(stageIndex);
     BotRun run;
     float lastRespawn = 0.0f;
+    int lastMountId = -1;
+    float lastMountX = 0.0f;
+    std::vector<float> reacted; // 이미 잰 마주 오는 동물의 켜진 시각(구간마다 새로 놓이므로 시각으로 구별한다).
     for (float t = 0.0f; t < 300.0f && state.mode == GameMode::Playing; t += DT)
     {
         if (fixedSpeed > 0.0f) { state.speedScale = fixedSpeed; }
+        SetSpeedCapForTest(fixedSpeed); // 고정 배율이 상한(1.2)에 잘리지 않고 탄 동물·무리 모두에 걸리게 한다.
         AutoPlayStep(state);
         StepSimulation(state, DT);
+        SetSpeedCapForTest(0.0f);
+        // 조향 기록: 같은 동물을 탄 채 옆으로 움직인 거리(점프로 바뀐 x와 피해 복귀는 세지 않는다).
+        const Animal *ride = state.player.isJumping ? nullptr : FindAnimal(state, state.player.mountedAnimalId);
+        if (ride && ride->id == lastMountId && state.player.respawnTimer <= 0.0f) { run.steer += std::abs(ride->position.x - lastMountX); }
+        lastMountId = ride ? ride->id : -1;
+        lastMountX = ride ? ride->position.x : 0.0f;
+        // 마주 오는 동물의 반응 시간: 켜진 시각부터 그 뒤끝이 탄 동물 앞끝 z에 닿을 때까지.
+        float nose = ride ? ride->position.z + ride->halfSize.z : state.player.position.z + 1.1f;
+        for (const Oncomer &oncomer : state.oncomers)
+        {
+            if (!oncomer.active || oncomer.activeTime < 0.0f || oncomer.position.z - oncomer.halfSize.z > nose) { continue; }
+            if (std::find(reacted.begin(), reacted.end(), oncomer.activeTime) != reacted.end()) { continue; }
+            reacted.push_back(oncomer.activeTime);
+            run.minReact = std::min(run.minReact, state.time - oncomer.activeTime);
+        }
         // 튜토리얼은 체력이 줄지 않으므로 피해 연출이 시작될 때를 센다.
         if (state.player.respawnTimer > 0.0f && lastRespawn <= 0.0f)
         {
@@ -896,31 +1152,38 @@ static void TestLayoutRules()
                 float startZ = incomingFork ? FORK_ENTRY_MARGIN : def.startZ;
                 AnimalType startAnimal = incomingFork ? AnimalType::Elephant : def.startAnimal;
                 LegLayoutCheck check = CheckLegLayout(leg, startZ, startAnimal, incomingFork, outgoingFork);
-                bool layout = check.positions;
+                bool layout = check.positions && check.hazards;
                 bool gap = check.gaps;
                 if (!layout || !gap)
                 {
                     std::cout << "    (스테이지 " << stage + 1 << ", 구간 " << legIndex + 1 << ", 방향 " << turn
-                              << ": 배치 " << layout << ", 갈림길 여유 " << gap << ")\n";
+                              << ": 배치 " << layout << ", 갈림길 여유 " << gap << ", " << check.problem << ")\n";
                 }
                 positions = positions && layout;
                 forkGaps = forkGaps && gap;
             }
         }
     }
-    Check(positions, "배치 규칙: 양쪽 길에서 맞는 동물은 사거리 안, 장애물 너머 동물은 사거리 밖, 복귀·대기 자리는 안전");
+    Check(positions, "배치 규칙: 양쪽 길에서 맞는 동물은 사거리 안, 장애물 너머 동물은 사거리 밖, 복귀·대기 자리는 안전, "
+                     "위험 사이 옆으로 옮길 시간, 능력 장애물 앞 6m 비움, 두 마리 물결은 한쪽 틈, 아기는 마지막 위험의 반대편");
     Check(forkGaps, "갈림길 배치: 양쪽 6m에 동물 없음, 직후 10m에 장애물·통나무 없음");
     Check(connected, "구간 정의: 본 스테이지 4구간·훈련장 1구간, 모든 경계가 이어지고 마지막이 출구");
 }
 
 static void TestForcedPaths()
 {
+    float steerEasy = 0.0f, steerHard = 0.0f, minReact = 99.0f;
+    bool steerEachStage = true;
     for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
     {
+        float stageEasy = 0.0f, stageHard = 0.0f;
         for (const char *path : {"LLL", "RRR", "LRL", "RLR", "easy", "hard"})
         {
             SetAutoPlayPath(path);
             BotRun run = BotClear(stage);
+            minReact = std::min(minReact, run.minReact);
+            if (std::string(path) == "easy") { stageEasy = run.steer; }
+            if (std::string(path) == "hard") { stageHard = run.steer; }
             std::string name = path;
             // 지나간 갈림길 가운데 험한 쪽을 고른 수만큼 아기를 구한다(봇은 험한 길에서 항상 아기 쪽으로 붙는다).
             int hardTaken = 0;
@@ -933,15 +1196,88 @@ static void TestForcedPaths()
                 for (char &c : expectedPath) { c = c == 'L' ? 'R' : 'L'; }
             }
             std::cout << "  스테이지 " << stage + 1 << " " << path << ": " << run.time << "초, 체력 " << run.hp
-                      << ", 실제 경로 " << run.path << "(험한 쪽 " << run.hardPath << "), 구한 아기 " << run.rescued << "\n";
+                      << ", 실제 경로 " << run.path << "(험한 쪽 " << run.hardPath << "), 구한 아기 " << run.rescued
+                      << ", 조향 " << run.steer << "m\n";
             bool rescues = run.rescued == hardTaken && CountBits(run.savedMask) == run.rescued;
             if (name == "hard") { rescues = rescues && run.rescued == BABIES_PER_STAGE; }
             if (name == "easy") { rescues = rescues && run.rescued == 0 && run.savedMask == 0; }
             Check(run.path == expectedPath && run.success && run.hurts.empty() && run.hp == START_HP && rescues,
                   "자동 플레이: 스테이지 " + std::to_string(stage + 1) + " 경로 " + path + " 무피해 클리어, 험한 길에서만 아기 구조");
         }
+        steerEasy += stageEasy;
+        steerHard += stageHard;
+        steerEachStage = steerEachStage && stageHard >= 1.5f * stageEasy;
     }
     SetAutoPlayPath(nullptr);
+    std::cout << "  봇 조향 거리 합: 쉬운 길만 " << steerEasy << "m, 험한 길만 " << steerHard << "m (" << steerHard / std::max(steerEasy, 0.01f)
+              << "배), 마주 오는 동물의 가장 짧은 반응 시간 " << minReact << "초\n";
+    Check(steerEachStage && steerHard >= 1.5f * steerEasy, "험한 길: 봇이 좌우로 움직인 거리가 스테이지마다 쉬운 길의 1.5배 이상");
+    Check(minReact >= 1.2f, "마주 오는 동물: 켜진 뒤 탄 동물에 닿기까지 1.2초 이상(모든 경로)");
+}
+
+// 갈림길마다 쉬운 쪽·험한 쪽의 통나무·마주 오는 동물·장애물 수와 위험 점수를 출력하고 규칙을 검사한다.
+// 위험 점수 = 통나무 + 마주 오는 동물 × 2 + (장애물 − 적은 쪽 장애물) × 2. 쉬운 쪽 ≤ 1, 험한 쪽 ≥ 쉬운 쪽 + 5(첫 갈림길은 + 2).
+// 험한 쪽은 통나무가 2~4개 더 있고, 마주 오는 동물이 물결 2~3번(첫 갈림길은 물결 1번에 1마리)으로 나온다.
+// 험한 쪽 점수는 스테이지 안에서 갈림길 순서대로, 같은 갈림길은 스테이지 순서대로 오른다.
+static void TestDanger()
+{
+    bool margins = true, waves = true, logs = true, rising = true;
+    int previousStage[MAX_LEGS]{};
+    std::cout << "  위험 점수(통나무/마주 오는 동물/장애물/점수, 쉬운 쪽 → 험한 쪽):\n";
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        const StageDef &def = STAGES[stage];
+        int previousFork = -1;
+        for (int leg = 1; leg < static_cast<int>(def.legs.size()); ++leg)
+        {
+            int hardTurn = def.legs[static_cast<size_t>(leg)].hardTurn;
+            TrackLegDef hard = StageLegForTurn(def, leg, hardTurn), easy = StageLegForTurn(def, leg, -hardTurn);
+            int fewest = static_cast<int>(std::min(hard.obstacles.size(), easy.obstacles.size()));
+            int hardScore = DangerScore(hard, fewest), easyScore = DangerScore(easy, fewest);
+            int waveCount = OncomerWaves(hard); // 지나는 동안이 겹치는 것은 한 물결로 센다(검사와 같은 기준).
+            std::cout << "    스테이지 " << stage + 1 << " 갈림길 " << leg << ": 쉬운 " << easy.logs.size() << "/" << easy.oncomers.size()
+                      << "/" << easy.obstacles.size() << "/" << easyScore << " → 험한 " << hard.logs.size() << "/" << hard.oncomers.size()
+                      << "(물결 " << waveCount << ")/" << hard.obstacles.size() << "/" << hardScore << "\n";
+            bool first = stage == 0 && leg == 1;
+            margins = margins && easy.oncomers.empty() && easyScore <= EASY_DANGER_MAX &&
+                      hardScore >= easyScore + (first ? FIRST_FORK_DANGER_MARGIN : HARD_DANGER_MARGIN);
+            waves = waves && (first ? hard.oncomers.size() == 1 && waveCount == 1 : waveCount >= 2 && waveCount <= 3);
+            int extraLogs = static_cast<int>(hard.logs.size()) - static_cast<int>(easy.logs.size());
+            logs = logs && extraLogs >= 2 && extraLogs <= 4;
+            rising = rising && hardScore > previousFork && hardScore > previousStage[leg];
+            previousFork = hardScore;
+            previousStage[leg] = hardScore;
+        }
+    }
+    Check(margins, "위험 점수: 모든 갈림길에서 쉬운 쪽 ≤ 1, 험한 쪽 ≥ 쉬운 쪽 + 5(스테이지 1의 첫 갈림길은 + 2)");
+    Check(waves && logs, "험한 길: 마주 오는 동물 물결 2~3번(첫 갈림길은 1번에 1마리), 통나무는 쉬운 길보다 2~4개 더");
+    Check(rising, "험한 길: 위험 점수가 스테이지 안에서 갈림길 순서대로, 같은 갈림길은 스테이지 순서대로 오른다");
+}
+
+// 험한 길만 가는 봇이 속도 배율 상한(이야기 1.2)과 2.0 고정에서도 모든 스테이지를 무피해로 지나고 아기 3마리를 구한다.
+static void TestHardPathSpeeds()
+{
+    for (float scale : {STORY_SPEED_MAX, 2.0f})
+    {
+        bool clean = true;
+        float minReact = 99.0f;
+        SetAutoPlayPath("hard");
+        for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+        {
+            BotRun run = BotClear(stage, scale);
+            if (scale <= STORY_SPEED_MAX) { minReact = std::min(minReact, run.minReact); }
+            if (!run.success || !run.hurts.empty() || run.rescued != BABIES_PER_STAGE)
+            {
+                clean = false;
+                std::cout << "  (험한 길 " << scale << "배 스테이지 " << stage + 1 << ": 성공 " << run.success << ", 피해 " << run.hurts.size()
+                          << ", 아기 " << run.rescued << ")\n";
+            }
+        }
+        SetAutoPlayPath(nullptr);
+        std::string label = scale <= STORY_SPEED_MAX ? "상한 1.2" : "2.0";
+        if (scale <= STORY_SPEED_MAX) { std::cout << "  험한 길 1.2배 고정: 가장 짧은 반응 시간 " << minReact << "초\n"; }
+        Check(clean && minReact >= 1.2f, "험한 길: 속도 배율 " + label + " 고정에서도 세 스테이지 무피해, 아기 3마리씩 구조");
+    }
 }
 
 static void PlaceAtFork(GameState &state, float x, AnimalType type)
@@ -1033,7 +1369,7 @@ static void TestMirroredLegs()
         for (int i = 1; i < MAX_LEGS; ++i)
         {
             TrackLegDef left = StageLegForTurn(def, i, -1), right = StageLegForTurn(def, i, 1);
-            bool same = stage == 0 && i == 1;
+            bool same = (stage == 0 && i == 1) || def.legs[static_cast<size_t>(i)].sameBothWays;
             for (size_t k = 0; k < left.obstacles.size(); ++k)
             {
                 const ObstacleSpawn &a = left.obstacles[k], &b = right.obstacles[k];
@@ -1049,7 +1385,7 @@ static void TestMirroredLegs()
             }
         }
     }
-    Check(swapped, "좌우 맞바꾸기: 오른쪽은 짝 장애물과 맞는 동물, 협곡 첫 갈림길은 양쪽이 같음");
+    Check(swapped, "좌우 맞바꾸기: 오른쪽은 짝 장애물과 맞는 동물, 협곡 첫 갈림길과 sameBothWays 구간은 양쪽이 같음");
 }
 
 static void TestInputBuffer()
@@ -1168,6 +1504,7 @@ static void TestBabies()
 
     // 곁을 지나가면 구하고, 피해를 받아도 구한 아기는 그대로다.
     GameState nearRun = EnterHardLeg(1);
+    nearRun.oncomers.clear(); // 마주 오는 동물은 TestOncomers에서 본다.
     const Baby &target = nearRun.babies[0];
     PlaceBeforeBaby(nearRun, target, target.position.x - (target.position.x > 0.0f ? 1.0f : -1.0f));
     Run(nearRun, 3.0f, false, [](const GameState &s) { return s.babies[0].rescued; });
@@ -1179,6 +1516,7 @@ static void TestBabies()
 
     // 반대쪽 줄로 지나치면 못 구하고, 그 뒤에 곁으로 돌아와도 그 판에서는 못 구한다.
     GameState farRun = EnterHardLeg(1);
+    farRun.oncomers.clear();
     const Baby &passed = farRun.babies[0];
     PlaceBeforeBaby(farRun, passed, passed.position.x > 0.0f ? -2.5f : 2.5f);
     Run(farRun, 3.0f, false, [](const GameState &s) { return s.babies[0].missed; });
@@ -1209,21 +1547,34 @@ static void PlaceBeforeOncomer(GameState &state, float x, float distance)
 
 static void TestOncomers()
 {
-    // 배치: 험한 길에만 있고 쉬운 길에는 없다. 스테이지 2의 첫 험한 구간에는 하나.
+    // 배치: 험한 길에만 있고 쉬운 길에는 없다. 스테이지 2의 첫 험한 구간에는 물결 두 번.
     GameState hard = EnterHardLeg(1);
     GameState easy = NewStage(1, true);
     PlaceAtFork(easy, static_cast<float>(easy.hardTurn[1]), AnimalType::Bison);
     StepSimulation(easy, DT);
-    Check(hard.oncomers.size() == 1 && !hard.oncomers[0].active && !hard.oncomers[0].passed && easy.oncomers.empty() &&
-              hard.oncomers[0].position.x * hard.babies[0].position.x < 0.0f,
-          "마주 오는 동물: 험한 길에만 있고 아기 반대쪽 줄에서 기다림");
+    bool standing = !hard.oncomers.empty();
+    for (const Oncomer &oncomer : hard.oncomers) { standing = standing && !oncomer.active && !oncomer.passed; }
+    Check(hard.oncomers.size() >= 2 && standing && easy.oncomers.empty(), "마주 오는 동물: 험한 길에만 있고 처음 자리에서 기다림");
 
-    // 22m 안으로 오면 달리기 시작하고(시각 기록) -Z로 온다. 그 줄에 그대로 있으면 부딪혀 체력 -1, 통나무처럼 체크포인트에서 복귀.
+    // 켜지는 거리: 부딪히기까지 ONCOMER_REACT_TIME이 남는 거리. 빠를수록 멀고, ONCOMER_TRIGGER를 넘지 않는다.
+    // 상한 속도에서 켜진 직후 능력(2배)을 써도 1.2초 이상 남는다.
+    const Oncomer &first = hard.oncomers[0];
+    float cruise = RIDER_SPEED * STORY_SPEED_MAX, boost = cruise * ABILITY_SPEED_SCALE;
+    float slow = OncomerWakeDistance(first, RIDER_SPEED, 1.1f);
+    float fast = OncomerWakeDistance(first, boost, 1.1f);
+    float contact = first.halfSize.z + 1.1f;
+    float reactBoosted = (fast - contact) / (boost + ONCOMER_SPEED);
+    float reactBoostAfter = (OncomerWakeDistance(first, cruise, 1.1f) - contact) / (boost + ONCOMER_SPEED);
+    Check(std::abs(slow - (contact + ONCOMER_REACT_TIME * (RIDER_SPEED + ONCOMER_SPEED))) < 1.0e-3f && fast <= ONCOMER_TRIGGER &&
+              reactBoosted >= 1.2f && reactBoostAfter >= 1.2f,
+          "마주 오는 동물: 부딪히기 1.8초 전에 켜짐(22m 넘지 않음), 상한 속도에서 켜진 뒤 바로 능력을 써도 1.2초 이상");
+
+    // 켜질 거리 안으로 오면 달리기 시작하고(시각 기록) -Z로 온다. 그 줄에 그대로 있으면 부딪혀 체력 -1, 통나무처럼 체크포인트에서 복귀.
     GameState hit = hard;
     PlaceBeforeOncomer(hit, hit.oncomers[0].position.x, ONCOMER_TRIGGER + 0.5f);
     StepSimulation(hit, DT);
     bool waiting = !hit.oncomers[0].active;
-    Run(hit, 1.0f, false, [](const GameState &s) { return s.oncomers[0].active; });
+    Run(hit, 4.0f, false, [](const GameState &s) { return s.oncomers[0].active; });
     bool started = hit.oncomers[0].active && hit.oncomers[0].activeTime > 0.0f;
     float z0 = hit.oncomers[0].position.z;
     Run(hit, 5.0f, false, [](const GameState &s) { return s.player.respawnTimer > 0.0f; });
@@ -1232,11 +1583,11 @@ static void TestOncomers()
     Run(hit, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
     const Obstacle &lastPassed = hit.obstacles[hit.player.checkpoint - 1];
     Check(waiting && started && hurt && hit.player.position.z < lastPassed.position.z + lastPassed.halfSize.z + CHECKPOINT_MARGIN + 3.0f,
-          "마주 오는 동물: 22m 안에서 달려오기 시작, 그 줄에 있으면 체력 -1(원인 Oncoming), 지난 장애물 뒤에서 복귀");
+          "마주 오는 동물: 켜질 거리 안에서 달려오기 시작, 그 줄에 있으면 체력 -1(원인 Oncoming), 지난 장애물 뒤에서 복귀");
 
     // 복귀 지점에서 멀리 있던 것은 처음 자리로 돌아가 다시 기다리고, 가까우면 지나간 것으로 둔다.
     bool restored = true, cases[2]{};
-    for (int passedObstacles : {1, 2}) // 첫 장애물 뒤(멀다) / 마지막 장애물 뒤(가깝다)에서 복귀.
+    for (int passedObstacles : {0, 1}) // 구간 입구(멀다) / 첫 장애물 뒤(가깝다)에서 복귀.
     {
         GameState reset = hard;
         PlaceBeforeOncomer(reset, 0.0f, 30.0f);
@@ -1246,12 +1597,12 @@ static void TestOncomers()
         SpawnHerd(reset, reset.player.checkpoint);
         const Animal *mount = FindAnimal(reset, reset.player.mountedAnimalId);
         const Oncomer &oncomer = reset.oncomers[0];
-        bool distant = oncomer.startZ - mount->position.z > ONCOMER_TRIGGER;
+        bool distant = oncomer.startZ - mount->position.z > OncomerWakeDistance(oncomer, mount->speed * reset.speedScale, mount->halfSize.z);
         cases[distant ? 0 : 1] = true;
         restored = restored && (distant ? (!oncomer.active && !oncomer.passed && oncomer.position.z == oncomer.startZ) : oncomer.passed);
     }
     Check(restored && cases[0] && cases[1],
-          "마주 오는 동물: 피해 뒤 복귀하면 멀리 있던 것은 처음 자리에서 다시 기다리고, 22m 안이면 지나간 것으로 둠");
+          "마주 오는 동물: 피해 뒤 복귀하면 멀리 있던 것은 처음 자리에서 다시 기다리고, 켜질 거리 안이면 지나간 것으로 둠");
 
     // 조향으로 피하면 무사하고, 지나간 것은 더는 부딪히지 않는다. 타지 않은 동물도 스스로 비킨다.
     GameState dodge = hard;
@@ -1386,22 +1737,23 @@ static void TestTricks()
               !StartTrick(panel, Trick::Dance),
           "묘기: 피해를 받으면 무효, 이야기 모드는 점수 없음, 훈련장·안내 종이가 떠 있으면 시작하지 않음");
 
-    // 점수 = 거리(버림) + 구한 아기 × 30 + 묘기. 새 기록은 점수로 판정하고, 더 먼 거리는 따로 남긴다.
+    // 점수 = 거리(버림) + 구한 아기 × BABY_SCORE + 묘기. 새 기록은 점수로 판정하고, 더 먼 거리는 따로 남긴다.
     GameState result;
     StartRecordRun(result, 9u);
     result.mode = GameMode::Result;
     result.distance = 400.7f;
     result.rescueCount = 2;
     result.trickScore = 35;
-    result.save.recordScore[0] = 500;
+    const int previousBest = 400 + 2 * BABY_SCORE + 40; // 이번 판(묘기 35)보다 조금 높은 기록.
+    result.save.recordScore[0] = previousBest;
     result.save.recordDistance[0] = 380.0f;
     bool changed = ApplyRecordToSave(result);
     bool lowerScore = changed && !result.newRecord && result.score == 400 + 2 * BABY_SCORE + 35 &&
-                      result.save.recordScore[0] == 500 && result.save.recordDistance[0] == 400.7f;
+                      result.save.recordScore[0] == previousBest && result.save.recordDistance[0] == 400.7f;
     result.trickScore = 60;
     ApplyRecordToSave(result);
-    Check(lowerScore && result.newRecord && result.save.recordScore[0] == 520 && IsNewRecord(result),
-          "기록 점수: 거리 + 아기 × 30 + 묘기, 새 기록은 점수로 판정하고 더 먼 거리는 따로 남김");
+    Check(lowerScore && result.newRecord && result.save.recordScore[0] == 400 + 2 * BABY_SCORE + 60 && IsNewRecord(result),
+          "기록 점수: 거리 + 아기 × BABY_SCORE + 묘기, 새 기록은 점수로 판정하고 더 먼 거리는 따로 남김");
 
     // 봇이 묘기를 써도(--tricks) 피해 없이 달리고, 점수가 공식과 맞는다.
     SetAutoPlayTricks(true);
@@ -1484,6 +1836,8 @@ int RunSelfTest()
     TestFirstMeeting();
     TestLayoutRules();
     TestForcedPaths();
+    TestDanger();
+    TestHardPathSpeeds();
     TestFork();
     TestMirroredLegs();
     TestInputBuffer();

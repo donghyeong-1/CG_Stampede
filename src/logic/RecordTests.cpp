@@ -63,7 +63,8 @@ static void TestGeneration(int &failures)
     const SaveData cleared = ClearedStory();
     std::set<std::string> different;
     bool reproducible = true, types = true;
-    int valid = 0, variants = 0, oncomersEarly = 0, oncomersLater = 0, babies = 0;
+    int valid = 0, variants = 0, babies = 0;
+    int waveSum[3]{}, hardSides[3]{}, noWave = 0, easyOver = 0, marginLow = 0, logsLow = 0;
     for (unsigned int seed = 0; seed < 200; ++seed)
     {
         std::string path;
@@ -79,12 +80,25 @@ static void TestGeneration(int &failures)
                     std::string signature = LegSignature(leg);
                     reproducible = reproducible && signature == LegSignature(StageLegForTurn(second, i, turn));
                     path += signature;
-                    LegLayoutCheck check = CheckLegLayout(leg, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, i + 1 < MAX_LEGS);
+                    LegLayoutCheck check = CheckLegLayout(leg, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, i + 1 < MAX_LEGS,
+                                                          RIDER_SPEED * RECORD_TOTAL_SPEED_MAX);
                     ++variants;
-                    if (check.positions && check.gaps && leg.length >= RECORD_LEG_MIN && leg.length <= RECORD_LEG_MAX) { ++valid; }
+                    if (check.positions && check.gaps && check.hazards && leg.length >= RECORD_LEG_MIN && leg.length <= RECORD_LEG_MAX) { ++valid; }
                     types = types && CanUseTypes(leg, lap + 2);
-                    (lap < ONCOMER_RECORD_LAP ? oncomersEarly : oncomersLater) += static_cast<int>(leg.oncomers.size());
                     babies += leg.hasBaby ? 1 : 0;
+                    if (i > 0 && turn == first.legs[static_cast<size_t>(i)].hardTurn)
+                    {
+                        // 험한 쪽: 이야기와 같은 원칙(물결·통나무·아기). 쉬운 쪽과 위험 점수를 견준다.
+                        TrackLegDef easy = StageLegForTurn(first, i, -turn);
+                        int fewest = static_cast<int>(std::min(leg.obstacles.size(), easy.obstacles.size()));
+                        int waves = OncomerWaves(leg, RIDER_SPEED * RECORD_TOTAL_SPEED_MAX);
+                        waveSum[lap] += waves;
+                        ++hardSides[lap];
+                        noWave += waves == 0 ? 1 : 0;
+                        easyOver += DangerScore(easy, fewest) > EASY_DANGER_MAX || !easy.oncomers.empty() ? 1 : 0;
+                        marginLow += DangerScore(leg, fewest) < DangerScore(easy, fewest) + HARD_DANGER_MARGIN ? 1 : 0;
+                        logsLow += static_cast<int>(leg.logs.size()) - static_cast<int>(easy.logs.size()) < 2 ? 1 : 0;
+                    }
                 }
             }
         }
@@ -102,10 +116,16 @@ static void TestGeneration(int &failures)
     std::cout << "  시드 200개 × 3바퀴: 배치 " << valid << '/' << variants
               << ", 추첨 " << stats.attempts << "회, 후보 통과율 " << acceptRate << "%, 다시 뽑기 "
               << stats.retried << '/' << stats.legs << " (" << retryRate << "%), 기본 구간 "
-              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개, 아기 " << babies
-              << ", 마주 오는 동물 1바퀴 " << oncomersEarly << " / 2·3바퀴 " << oncomersLater << "\n";
-    Check(babies == 200 * 3 * (MAX_LEGS - 1) && oncomersEarly == 0 && oncomersLater > 200,
-          "기록 생성: 바퀴마다 험한 쪽 구간 3곳에 아기, 마주 오는 동물은 2바퀴째부터 험한 쪽에만", failures);
+              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개, 아기 " << babies << "\n";
+    float average[3]{};
+    for (int lap = 0; lap < 3; ++lap) { average[lap] = static_cast<float>(waveSum[lap]) / static_cast<float>(std::max(1, hardSides[lap])); }
+    std::cout << "  험한 쪽 평균 물결 수 1·2·3바퀴: " << average[0] << " / " << average[1] << " / " << average[2]
+              << ", 물결 없음 " << noWave << ", 쉬운 쪽 위험 1 초과 " << easyOver << ", 위험 점수 차 부족 " << marginLow
+              << ", 통나무 2개 미만 추가 " << logsLow << "\n";
+    Check(babies == 200 * 3 * (MAX_LEGS - 1) && noWave == 0 && average[0] < average[1] && average[1] < average[2],
+          "기록 생성: 바퀴마다 험한 쪽 구간 3곳에 아기, 마주 오는 동물은 1바퀴째부터 험한 쪽에만, 바퀴가 늘수록 물결이 늘어남", failures);
+    Check(easyOver == 0 && marginLow == 0 && logsLow == 0,
+          "기록 생성: 쉬운 쪽 위험 1 이하, 험한 쪽은 위험 점수 + 5 이상·통나무 2개 이상 더", failures);
     Check(reproducible && different.size() == 200, "기록 생성: 같은 시드는 같은 정의, 시드 200개에 서로 다른 길 200개", failures);
     Check(valid == variants && stats.fallbacks == 0, "기록 생성: 좌우 배치 검사 통과, 기본 구간 사용 0개", failures);
     Check(types, "기록 생성: 바퀴와 이야기 진행으로 아직 열리지 않은 장애물은 양쪽 길에 없음", failures);

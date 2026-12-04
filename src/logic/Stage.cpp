@@ -20,6 +20,13 @@ static TrackLegDef MakeLeg(float length, ObstacleType first, float firstZ, Obsta
     };
 }
 
+// 양쪽 길의 장애물·동물을 같게 둔다(맞바꾸지 않는다).
+static TrackLegDef SameBothWays(TrackLegDef leg)
+{
+    leg.sameBothWays = true;
+    return leg;
+}
+
 TrackLegDef WithHardSide(TrackLegDef leg, int hardTurn, const BabySpawn &baby, const std::vector<LogSpawn> &hardLogs,
                          const std::vector<OncomerSpawn> &oncomers)
 {
@@ -59,17 +66,22 @@ const StageDef STAGES[]{
         AnimalType::Bison,
         2.0f,
         {
-            MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 36.0f, 6.0f, {{0.3f, 14.0f}, {-2.4f, 48.0f}}),
-            // 험한 길(WithHardSide): 방향, 아기(종류, x, z), 더 놓는 통나무, 마주 오는 동물(종류, 줄 x, z).
-            // 마주 오는 동물은 마지막 장애물을 지난 뒤에 켜지도록(뒷면 + ONCOMER_TRIGGER 뒤) 갈림길 가까이에 둔다. 자리가 없는 구간은 뺐다.
-            // 마주 오는 동물이 있는 구간은 아기 뒤의 통나무를 아기 반대쪽에 둔다(아기 쪽 줄이 비켜 설 자리다).
-            // 첫 갈림길은 장애물·동물이 같고 통나무 하나만 다르다.
-            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 19.0f, ObstacleType::Rock, 36.0f, 7.5f, {{2.4f, 11.0f}, {-2.4f, 45.0f}}),
-                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 39.0f}, {{-2.4f, 24.0f}}),
-            WithHardSide(MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {2.4f, 49.0f}}),
-                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.5f}, {{2.4f, 27.0f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 59.0f}}),
-            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 22.0f, ObstacleType::Rock, 43.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 34.0f}, {0.0f, 53.0f}}),
-                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 33.0f}, {{-2.4f, 27.5f}}),
+            MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 36.0f, 6.0f, {{0.3f, 13.5f}, {-2.4f, 48.0f}}),
+            // 험한 길(WithHardSide): 방향, 아기(종류, x, z), 더 놓는 통나무(x, z), 마주 오는 동물(종류, 줄 x, 서 있는 z).
+            // 쉬운 길은 통나무 0~1개, 마주 오는 동물 없음. 험한 길은 물결(함께 지나가는 마주 오는 동물, 또는 마주 오는 동물 + 통나무 벽)과
+            // 좌우를 번갈아 놓은 통나무를 더하고, 아기는 마지막 위험을 피해 가 있게 되는 쪽의 반대편 길가에 둔다.
+            // 규칙은 LegLayout.cpp의 CheckHazards가 검사한다(위치는 그 검사를 통과하는 자리 가운데 좌우로 가장 많이 움직이게 하는 것을 골랐다).
+            // 위험 점수(통나무 + 마주 오는 동물 × 2) 험한/쉬운: 5/1, 6/0, 8/0. 첫 갈림길은 연습 자리라 물결 1번에 1마리다.
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 18.0f, ObstacleType::Rock, 36.0f, 7.5f, {{-1.8f, 28.25f}}),
+                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 39.0f}, {{-0.6f, 10.5f}, {2.5f, 19.75f}}, {{AnimalType::Bison, 0.1f, 30.5f}}),
+            // 갈림길 2는 양쪽 장애물이 같다(바위가 먼저라 갈림길 1에서 타고 온 들소로 바로 넘는다. 균열이 먼저면 입구에서 가젤로 갈아타야 해
+            // 빠른 무리를 놓친다). 쉬운 쪽과 험한 쪽의 차이는 통나무·마주 오는 동물·아기뿐이다.
+            WithHardSide(SameBothWays(MakeLeg(60.0f, ObstacleType::Rock, 14.0f, ObstacleType::Crack, 36.0f, 7.5f, {})),
+                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.0f}, {{1.9f, 15.25f}, {-2.2f, 24.5f}},
+                         {{AnimalType::Bison, -0.4f, 25.5f}, {AnimalType::Bison, 0.5f, 33.5f}}),
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 43.0f, 7.5f, {}),
+                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 40.0f}, {{0.0f, 12.5f}, {-2.0f, 31.0f}},
+                         {{AnimalType::Bison, 2.85f, 32.75f}, {AnimalType::Bison, 0.9f, 32.75f}, {AnimalType::Bison, 0.7f, 40.75f}}),
         },
         {1.0f, 0.95f, 0.80f}, // 시작: 따뜻한 낮빛.
         {1.0f, 0.55f, 0.35f}, // 끝: 산불의 붉은빛(수업 조명 식으로 바꾼 뒤 화면 밝기에 맞춘 값).
@@ -95,12 +107,17 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(65.0f, ObstacleType::FireWall, 22.0f, ObstacleType::Crack, 41.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 50.0f}}),
-            WithHardSide(MakeLeg(65.0f, ObstacleType::FireWall, 23.0f, ObstacleType::Rock, 40.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 50.0f}}),
-                         1, {AnimalType::Elephant, BABY_SIDE_X, 43.5f}, {{-2.4f, 37.0f}}, {{AnimalType::Bison, -ONCOMER_LINE_X, 63.0f}}),
-            WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {2.4f, 54.0f}}),
-                         -1, {AnimalType::Bison, -BABY_SIDE_X, 43.0f}, {{2.4f, 26.5f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 62.0f}}),
-            WithHardSide(MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 38.0f}, {0.0f, 61.0f}}),
-                         1, {AnimalType::Hippo, BABY_SIDE_X, 41.0f}, {{2.4f, 36.0f}}),
+            // 위험 점수 험한/쉬운: 6/0, 8/0, 10/0. 마지막 갈림길의 가운데 물결은 숲의 코끼리 두 마리다.
+            WithHardSide(MakeLeg(65.0f, ObstacleType::FireWall, 17.0f, ObstacleType::Rock, 41.0f, 7.5f, {}),
+                         1, {AnimalType::Elephant, -BABY_SIDE_X, 45.0f}, {{0.0f, 12.0f}, {-2.0f, 30.0f}},
+                         {{AnimalType::Bison, 1.9f, 30.5f}, {AnimalType::Bison, 0.5f, 38.25f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 21.0f, ObstacleType::FireWall, 36.0f, 7.5f, {}),
+                         -1, {AnimalType::Bison, -BABY_SIDE_X, 44.75f}, {{-1.2f, 12.0f}, {2.0f, 22.25f}},
+                         {{AnimalType::Bison, -0.6f, 33.25f}, {AnimalType::Bison, -2.55f, 47.0f}, {AnimalType::Bison, -0.55f, 47.0f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {}),
+                         1, {AnimalType::Hippo, -BABY_SIDE_X, 43.0f}, {{0.0f, 11.0f}, {-2.4f, 34.0f}},
+                         {{AnimalType::Bison, -2.5f, 21.5f}, {AnimalType::Elephant, 2.45f, 36.0f}, {AnimalType::Elephant, 0.2f, 36.0f},
+                          {AnimalType::Bison, 0.25f, 43.75f}}),
         },
         {0.50f, 0.58f, 0.85f}, // 밤: 약하고 푸른 달빛.
         {0.46f, 0.52f, 0.80f},
@@ -125,12 +142,17 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(70.0f, ObstacleType::River, 22.0f, ObstacleType::Rock, 44.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 58.0f}}),
-            WithHardSide(MakeLeg(70.0f, ObstacleType::FireWall, 24.0f, ObstacleType::Crack, 43.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 56.0f}}),
-                         1, {AnimalType::Hippo, BABY_SIDE_X, 47.5f}, {{-2.4f, 39.5f}}, {{AnimalType::Bison, -ONCOMER_LINE_X, 66.0f}}),
-            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {2.4f, 61.0f}}),
-                         1, {AnimalType::Elephant, -BABY_SIDE_X, 48.5f}, {{2.4f, 30.0f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 67.0f}}),
-            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 24.0f, ObstacleType::Crack, 49.0f, 7.5f, {{2.4f, 13.0f}, {-2.4f, 39.0f}, {0.0f, 61.0f}}),
-                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 42.0f}, {{2.4f, 36.0f}}),
+            // 위험 점수 험한/쉬운: 8/0, 9/0, 12/0. 강기슭이라 뒤쪽 물결 일부는 하마 두 마리다.
+            WithHardSide(MakeLeg(70.0f, ObstacleType::FireWall, 26.0f, ObstacleType::Crack, 45.0f, 7.5f, {}),
+                         1, {AnimalType::Hippo, -BABY_SIDE_X, 50.0f}, {{2.0f, 12.25f}, {-2.4f, 20.75f}},
+                         {{AnimalType::Bison, -0.5f, 21.5f}, {AnimalType::Bison, -2.6f, 41.75f}, {AnimalType::Bison, -0.55f, 41.75f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 22.0f, ObstacleType::River, 41.0f, 7.5f, {}),
+                         1, {AnimalType::Elephant, BABY_SIDE_X, 50.0f}, {{-0.6f, 11.5f}, {2.6f, 24.75f}, {-1.8f, 33.25f}},
+                         {{AnimalType::Bison, 0.05f, 33.5f}, {AnimalType::Hippo, 2.5f, 52.25f}, {AnimalType::Hippo, 0.45f, 52.25f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 23.0f, ObstacleType::Crack, 52.0f, 7.5f, {}),
+                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 48.75f}, {{0.0f, 15.25f}, {-2.0f, 39.75f}},
+                         {{AnimalType::Bison, -2.55f, 34.5f}, {AnimalType::Bison, -0.95f, 34.5f}, {AnimalType::Hippo, 2.5f, 41.75f},
+                          {AnimalType::Hippo, 0.45f, 41.75f}, {AnimalType::Bison, 0.65f, 49.25f}}),
         },
         {1.0f, 0.50f, 0.30f},  // 시작: 산불의 붉은빛.
         {0.85f, 0.92f, 1.0f},  // 끝: 산불에서 벗어난 새벽의 푸르고 밝은 빛.
@@ -433,14 +455,16 @@ static void SpawnHerdAt(GameState &state, int checkpoint, AnimalType mountType, 
     AddLegAnimals(state, leg, checkpoint);
 
     // 마주 오는 동물: 복귀 지점보다 앞에 있던 것은 처음 자리로 되돌려 다시 경고하며 달려오게 한다.
-    // 복귀하자마자 켜질 만큼 가까우면(ONCOMER_TRIGGER 안) 피할 틈이 없으므로 지나간 것으로 둔다.
+    // 복귀하자마자 켜질 만큼 가까우면(OncomerWakeDistance 안) 피할 틈이 없으므로 지나간 것으로 둔다.
+    const Animal &ride = state.animals[0];
     for (Oncomer &oncomer : state.oncomers)
     {
         if (oncomer.startZ <= mountZ) { continue; }
         oncomer.active = false;
         oncomer.activeTime = -1.0f;
         oncomer.position.z = oncomer.startZ;
-        oncomer.passed = oncomer.startZ - mountZ <= ONCOMER_TRIGGER;
+        float wake = OncomerWakeDistance(oncomer, ride.speed * state.speedScale, ride.halfSize.z);
+        oncomer.passed = oncomer.startZ - mountZ <= wake;
     }
 
     PlayerState &player = state.player;
