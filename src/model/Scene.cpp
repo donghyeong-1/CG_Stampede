@@ -20,7 +20,11 @@ static constexpr float VISIBLE_BEHIND = 30.0f, VISIBLE_AHEAD = 120.0f;
 static constexpr float MINIMAP_VISIBLE_BEHIND = 12.0f, MINIMAP_VISIBLE_AHEAD = 50.0f;
 
 static constexpr float PROP_VISIBLE_BEHIND = 12.0f, PROP_VISIBLE_AHEAD = 90.0f; // DrawProps가 그리는 구간(Props.cpp와 같다).
-static constexpr float BRANCH_BLOCK_DEPTH = 3.5f; // 미리 보기 길 끝의 낙석 더미가 차지하는 길이.
+// 지나온 구간을 그리지 않게 되는 거리: 갈림길에서 이만큼 지나면 카메라(플레이어 뒤 약 9m)도 지나온 구간의 길 띠
+// (새 길 방향으로 10m 안)보다 20m 넘게 앞에 있어, 내려다보는 시선으로도 그 구간이 화면에 들어오지 않는다.
+static constexpr float PASSED_LEG_DROP = 40.0f;
+static constexpr float PASSED_SINK_TIME = 0.3f; // 꺾은 순간부터 지나온 구간의 안쪽 절벽을 땅속으로 가라앉히는 시간(초).
+static constexpr float PASSED_SINK_DEPTH = 14.0f; // 그동안 가라앉히는 깊이(m). 가장 높은 절벽보다 깊게.
 static constexpr float CLIP_BAND_HALF_WIDTH = 10.0f; // 구간의 길 띠 반폭: 바닥 + 절벽 두 층의 바깥 면까지.
 
 static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 위치(스테이지마다 다시 계산).
@@ -100,11 +104,11 @@ void BuildStageWorld(const GameState &state)
             float a = std::max(piece.zStart, lo), b = std::min(piece.zEnd, hi);
             if (a < b) { grouped.push_back({a, b, leg}); }
         }
-        // 미리 보기 길: 구멍 없이 낙석 더미까지.
+        // 미리 보기 길: 구멍 없이 안개 판까지(BRANCH_VIEW_LENGTH).
         if (leg >= 1)
         {
             float zJ = state.legs[leg].zStart;
-            grouped.push_back({zJ + FLOOR_HALF_WIDTH, zJ + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, PreviewFloorGroup(leg)});
+            grouped.push_back({zJ + FLOOR_HALF_WIDTH, zJ + BRANCH_VIEW_LENGTH, PreviewFloorGroup(leg)});
         }
     }
     BuildFloor(grouped, FLOOR_HALF_WIDTH);
@@ -213,6 +217,7 @@ struct LegView
     int leg;
     bool preview;
     float xMin; // 이보다 -X 쪽은 그리지 않는다(지나온 구간의 건너편).
+    float xMax; // 이 값 이상(+X 쪽)은 그리지 않는다(지나온 구간의 길 띠 밖).
 };
 static constexpr int MAX_LEG_VIEWS = MAX_CLIP_BANDS + 1;
 
@@ -223,14 +228,14 @@ static int CollectLegViews(const GameState &state, float behind, float ahead, Le
     int count = 0;
     const float focusZ = state.player.position.z;
     const int legCount = std::max(state.legCount, 1), playerLeg = LegOf(state, focusZ);
-    auto add = [&](const glm::mat4 &matrix, float zMin, float zMax, int leg, bool preview, float xMin = -1.0e9f)
+    auto add = [&](const glm::mat4 &matrix, float zMin, float zMax, int leg, bool preview, float xMin = -1.0e9f, float xMax = 1.0e9f)
     {
-        if (count < MAX_LEG_VIEWS && zMin < zMax) { views[count++] = {matrix, zMin, zMax, leg, preview, xMin}; }
+        if (count < MAX_LEG_VIEWS && zMin < zMax) { views[count++] = {matrix, zMin, zMax, leg, preview, xMin, xMax}; }
     };
     for (int leg = 0; leg < legCount; ++leg)
     {
         const TrackLeg &track = state.legs[leg];
-        bool nearJunction = leg >= 1 && track.zStart > focusZ - behind - BRANCH_PREVIEW_LENGTH && track.zStart < focusZ + ahead;
+        bool nearJunction = leg >= 1 && track.zStart > focusZ - behind - BRANCH_VIEW_LENGTH && track.zStart < focusZ + ahead;
         if (!LegDecided(state, leg))
         {
             // 아직 고르지 않은 갈림길: 양쪽 길을 미리 보기로만 그린다.
@@ -238,7 +243,7 @@ static int CollectLegViews(const GameState &state, float behind, float ahead, Le
             {
                 if (nearJunction)
                 {
-                    add(BranchMatrix(state, leg, turn), track.zStart, track.zStart + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, leg, true);
+                    add(BranchMatrix(state, leg, turn), track.zStart, track.zStart + BRANCH_VIEW_LENGTH, leg, true);
                 }
             }
             break;
@@ -247,16 +252,24 @@ static int CollectLegViews(const GameState &state, float behind, float ahead, Le
         float lo = std::max(zMin, focusZ - behind), hi = std::min(zMax, focusZ + ahead);
         // 지나온 구간: 갈림길에서 PASSED_LEG_VISIBLE만. 왼쪽으로 꺾은 뒤에는 지나온 구간이 카메라 쪽(진행 방향의 왼쪽 뒤)에
         // 놓여, 그 구간의 건너편(-X) 절벽과 구조물이 카메라 바로 옆에서 화면 왼쪽을 덮는다. 그쪽은 길 바깥만 그리지 않는다.
-        float xMin = -1.0e9f;
+        float xMin = -1.0e9f, xMax = 1.0e9f;
         if (leg < playerLeg)
         {
-            lo = std::max(lo, track.zEnd - PASSED_LEG_VISIBLE);
-            if (state.legs[leg + 1].turn < 0) { xMin = -FLOOR_HALF_WIDTH; }
+            // 범위는 갈림길에서 PASSED_LEG_VISIBLE로 고정하고 추적점 뒤 거리(behind)로 앞에서부터 깎지 않는다. 깎으면 꺾은 뒤
+            // 옆에 보이던 지나온 절벽 덩어리가 하나씩 통째로 사라지고, 그 띠에 가려져 있던 새 구간의 덩어리가 튀어나온다.
+            // 대신 플레이어가 갈림길에서 PASSED_LEG_DROP만큼 지나 이 구간이 카메라 뒤로 완전히 넘어간 뒤에 한꺼번에 그리지 않는다.
+            if (focusZ > track.zEnd + PASSED_LEG_DROP) { continue; }
+            lo = std::max(zMin, track.zEnd - PASSED_LEG_VISIBLE);
+            hi = track.zEnd;
+            // 길 띠(|x| < CLIP_BAND_HALF_WIDTH) 밖의 절벽 윗단·구조물은 꺾은 뒤 새 길 옆에 높이 솟아 새 길(통나무까지)을 가린다.
+            // 그쪽은 그리지 않고 넘는 순간부터 가라앉힌다(DrawWorld).
+            xMin = state.legs[leg + 1].turn < 0 ? -FLOOR_HALF_WIDTH : -CLIP_BAND_HALF_WIDTH;
+            xMax = CLIP_BAND_HALF_WIDTH;
         }
-        add(LegMatrix(state, leg), lo, hi, leg, false, xMin);
+        add(LegMatrix(state, leg), lo, hi, leg, false, xMin, xMax);
         if (nearJunction) // 고르지 않은 쪽 길.
         {
-            add(BranchMatrix(state, leg, -track.turn), track.zStart, track.zStart + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, leg, true);
+            add(BranchMatrix(state, leg, -track.turn), track.zStart, track.zStart + BRANCH_VIEW_LENGTH, leg, true);
         }
     }
     return count;
@@ -270,6 +283,7 @@ static WorldClip MakeLegClip(const LegView views[], int count, int index)
     clip.zMin = views[index].zMin;
     clip.zMax = views[index].zMax;
     clip.xMin = views[index].xMin;
+    clip.xMax = views[index].xMax;
     clip.bandHalfWidth = CLIP_BAND_HALF_WIDTH;
     for (int i = 0; i < count && clip.bandCount < MAX_CLIP_BANDS; ++i)
     {
@@ -431,76 +445,98 @@ static glm::mat4 PlayerTrickMatrix(const PlayerState &player)
     return glm::mat4(1.0f);
 }
 
-// 타이틀 3D 장면: 타이틀 카메라(eye = (2.5, 0.4, -3.5))에서 메뉴 판에 가려지지 않는 오른쪽 아래~가운데 자리에
-// 따뜻한 바위 턱을 놓고 원숭이·토끼·아기 동물 네 마리를 세운다.
-//  - 앞쪽(오른쪽): 우는 아기 가젤을 원숭이가 다가가 달랜다.
-//  - 옆·뒤쪽(가운데): 토끼 옆에서 아기 코끼리·아기 하마·아기 들소가 웃으며 통통 뛴다.
+// 타이틀 3D 장면: 타이틀 카메라(눈 = (2.5, 0.4~3, 출발점 - 5.5))에서 왼쪽 메뉴 판과 오른쪽 위 표지판 사이(화면 가운데 아래)에
+// 따뜻한 바위 턱을 놓고, 인물을 두 무리로 떼어 세운다(무리 사이 약 0.8m).
+//  - 오른쪽 무리(-X): 우는 아기 가젤과 그 옆에서 달래는 원숭이.
+//  - 왼쪽 무리(+X): 토끼와 웃으며 통통 뛰는 아기 들소·하마, 그 뒤 한 단 높은 자리의 아기 코끼리.
+// 인물은 모델의 1.4~1.6배로 키워 화면 높이의 1/6 이상이 되게 하고, 인물 앞에 타이틀에서만 켜는 불빛(TitleFillLight)을 둔다.
+static constexpr float TITLE_DECK_Y = 1.15f; // 바위 턱 윗면 높이.
+
+glm::vec3 TitleFillLight()
+{
+    return glm::vec3(0.1f, TITLE_DECK_Y + 1.3f, 1.2f); // 인물들 앞 약 1.8m, 머리 높이(Sky.cpp가 불빛 후보로 넣는다).
+}
+
 static void DrawTitleDiorama(float time)
 {
     const glm::vec3 axisX(1.0f, 0.0f, 0.0f), axisY(0.0f, 1.0f, 0.0f);
-    const glm::vec3 rock(0.58f, 0.36f, 0.24f), rockTop(0.68f, 0.46f, 0.31f), rockShade(0.46f, 0.27f, 0.18f);
+    const glm::vec3 rock(0.62f, 0.40f, 0.27f), rockTop(0.74f, 0.52f, 0.36f), rockShade(0.50f, 0.30f, 0.20f);
+    const float deckY = TITLE_DECK_Y;
 
-    // 1) 캐릭터들이 올라설 협곡 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다).
+    // 1) 인물들이 올라설 협곡 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다)과 뒤쪽의 한 단 높은 턱.
     SetWorldBase(glm::mat4(1.0f));
-    DrawCube(glm::mat4(1.0f), {-0.15f, 0.52f, 3.00f}, {4.3f, 1.04f, 3.0f}, rock);
-    DrawCube(glm::mat4(1.0f), {-0.15f, 1.09f, 3.00f}, {4.4f, 0.12f, 3.1f}, rockTop); // 윗면 y = 1.15
-    DrawCube(glm::mat4(1.0f), {-1.55f, 0.46f, 2.20f}, {1.6f, 0.92f, 1.5f}, rockShade);
-    DrawCube(glm::mat4(1.0f), {1.35f, 0.45f, 3.60f}, {1.5f, 0.90f, 1.8f}, rockShade);
+    DrawCube(glm::mat4(1.0f), {-0.05f, 0.52f, 3.00f}, {4.9f, 1.04f, 3.0f}, rock);
+    DrawCube(glm::mat4(1.0f), {-0.05f, 1.09f, 3.00f}, {5.0f, 0.12f, 3.1f}, rockTop); // 윗면 y = 1.15
+    DrawCube(glm::mat4(1.0f), {1.35f, 1.40f, 3.95f}, {1.5f, 0.50f, 1.0f}, rockTop * 0.92f); // 코끼리가 서는 뒤쪽 단(윗면 1.65)
+    DrawCube(glm::mat4(1.0f), {-1.75f, 0.46f, 2.20f}, {1.6f, 0.92f, 1.5f}, rockShade);
+    DrawCube(glm::mat4(1.0f), {1.55f, 0.45f, 3.60f}, {1.5f, 0.90f, 1.8f}, rockShade);
 
-    const float deckY = 1.15f;
-
-    // 2) 앞쪽 오른쪽: 우는 아기 가젤을 원숭이가 다가가 바라보며 달랜다.
+    // 2) 오른쪽 무리: 우는 아기 가젤을 원숭이가 옆에서 달랜다.
     {
-        // 아기 가젤: 원숭이와 카메라 사이를 보며 울고 있다.
-        // 오른쪽부터 적용: 크기(S) → 카메라·원숭이 쪽 Y축 회전(R) → 바위 턱 위 자리로 이동(T).
-        glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.45f, deckY, 2.25f)) *
-                             glm::rotate(glm::mat4(1.0f), glm::radians(132.0f), axisY) *
-                             glm::scale(glm::mat4(1.0f), glm::vec3(1.04f));
+        // 아기 가젤: 카메라 쪽을 보고 운다(우는 얼굴과 눈물이 보이게).
+        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 Y축 회전(R) → 바위 턱 위 자리로 이동(T).
+        glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.85f, deckY, 2.45f)) *
+                             glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(1.6f));
         DrawBaby(gazelleM, AnimalType::Gazelle, false, time);
 
-        // 원숭이: 아기 가젤 쪽으로 몸을 돌리고 얼굴이 보이게 살짝 비튼 채 달래듯 끄덕인다.
+        // 원숭이: 얼굴이 카메라 쪽을 보게 하고 아기 쪽으로 살짝 돌려 달래듯 끄덕인다.
         float pat = std::sin(time * 4.5f) * 6.0f;
         // 오른쪽부터 적용: 크기(S) → 달래는 끄덕임(Rx) → 아기 가젤·카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 monkeyBase = glm::translate(glm::mat4(1.0f), glm::vec3(-0.78f, deckY + 0.08f, 2.45f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(-136.0f), axisY) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(8.0f + pat), axisX) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(1.16f));
+        glm::mat4 monkeyBase = glm::translate(glm::mat4(1.0f), glm::vec3(-1.05f, deckY + 0.02f, 2.55f)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(6.0f + pat), axisX) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         SetWorldBase(monkeyBase);
         DrawMonkey(glm::vec3(0.0f), time * 0.7f, false);
     }
 
-    // 3) 가운데: 토끼와 웃으며 뛰노는 아기 들소·아기 코끼리·아기 하마(겹치지 않게 부채꼴 배치).
+    // 3) 왼쪽 무리: 토끼와 웃으며 뛰노는 아기 들소·하마(앞줄), 아기 코끼리(뒤 단).
     {
         // 토끼: 카메라 쪽을 향해 신나게 뛴다.
         // 오른쪽부터 적용: 크기 보정(S) → 카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 rabbitBase = glm::translate(glm::mat4(1.0f), glm::vec3(1.12f, deckY, 3.55f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(160.0f), axisY) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(0.84f));
+        glm::mat4 rabbitBase = glm::translate(glm::mat4(1.0f), glm::vec3(1.85f, deckY, 2.85f)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(200.0f), axisY) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.1f));
         SetWorldBase(rabbitBase);
         DrawRabbitBuddy(glm::vec3(0.0f), time * 0.85f);
 
         SetWorldBase(glm::mat4(1.0f));
-        // 아기 들소: 토끼 바로 옆에서 웃으며 뛴다.
+        // 아기 들소: 토끼 옆에서 웃으며 뛴다.
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.62f, deckY, 3.15f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(0.98f));
+        glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.8f, deckY, 2.5f)) *
+                           glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         DrawBaby(bisonM, AnimalType::Bison, true, time + 1.8f);
 
-        // 아기 코끼리: 가운데에서 웃으며 통통 뛴다.
+        // 아기 하마: 들소 오른쪽 앞줄(원숭이 무리와 0.5m 넘게 떨어진다).
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 3.35f)) *
-                              glm::rotate(glm::mat4(1.0f), glm::radians(164.0f), axisY) *
-                              glm::scale(glm::mat4(1.0f), glm::vec3(1.00f));
-        DrawBaby(elephantM, AnimalType::Elephant, true, time + 0.4f);
-
-        // 아기 하마: 코끼리 오른쪽에서 웃으며 뛴다.
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(-0.52f, deckY, 3.50f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(156.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(1.02f));
+        glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 2.65f)) *
+                           glm::rotate(glm::mat4(1.0f), glm::radians(175.0f), axisY) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         DrawBaby(hippoM, AnimalType::Hippo, true, time + 1.1f);
+
+        // 아기 코끼리: 토끼와 들소 사이 뒤쪽의 한 단 높은 자리에서 웃으며 통통 뛴다.
+        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 뒤 단 위 자리(T).
+        glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(1.3f, deckY + 0.5f, 3.9f)) *
+                              glm::rotate(glm::mat4(1.0f), glm::radians(185.0f), axisY) *
+                              glm::scale(glm::mat4(1.0f), glm::vec3(1.4f));
+        DrawBaby(elephantM, AnimalType::Elephant, true, time + 0.4f);
     }
+}
+
+// 꺾은 순간부터 지난 시간(초). 플레이어의 구간 번호가 하나 늘어난 순간의 state.time을 기억한다(복귀·재시작으로 줄면 지운다).
+// 본 화면과 미니맵이 한 프레임에 두 번 불러도 같은 값을 돌려준다.
+static float SecondsSinceTurn(const GameState &state)
+{
+    static int lastLegIndex = -1;
+    static float turnTime = -1.0e9f;
+    if (state.legIndex != lastLegIndex)
+    {
+        turnTime = (lastLegIndex >= 0 && state.legIndex == lastLegIndex + 1) ? state.time : -1.0e9f;
+        lastLegIndex = state.legIndex;
+    }
+    return state.time - turnTime;
 }
 
 void DrawWorld(const GameState &state, float time, bool decorations)
@@ -528,7 +564,28 @@ void DrawWorld(const GameState &state, float time, bool decorations)
             continue;
         }
         // 길가·절벽 위의 구조물(규칙과 무관한 장식). DrawProps는 추적점 기준 범위를 그리므로 이 구간과 겹칠 때만 부른다.
-        if (decorations && view.zMax > focusZ - PROP_VISIBLE_BEHIND && view.zMin < focusZ + PROP_VISIBLE_AHEAD) { DrawProps(state, time); }
+        bool propsInView = decorations && view.zMax > focusZ - PROP_VISIBLE_BEHIND && view.zMin < focusZ + PROP_VISIBLE_AHEAD;
+        if (propsInView) { DrawProps(state, time); }
+        // 지나온 구간에서 그리지 않는 쪽(왼쪽으로 꺾은 뒤 카메라를 가리는 건너편(-X)과 길 띠 밖의 절벽 윗단·구조물)이 넘는 순간
+        // 한꺼번에 없어지지 않도록, 처음 0.3초 동안은 그쪽만 따로 땅속으로 가라앉히며 그린다(smoothstep으로 0 → 14m).
+        float sinceTurn = SecondsSinceTurn(state);
+        if ((view.xMin > -1.0e8f || view.xMax < 1.0e8f) && sinceTurn >= 0.0f && sinceTurn < PASSED_SINK_TIME)
+        {
+            float u = sinceTurn / PASSED_SINK_TIME;
+            float drop = u * u * (3.0f - 2.0f * u) * PASSED_SINK_DEPTH;
+            for (int part = 0; part < 2; ++part)
+            {
+                WorldClip sinking = MakeLegClip(views, viewCount, i);
+                if (part == 0) { sinking.xMin = -1.0e9f; sinking.xMax = view.xMin; } // -X 쪽 바깥.
+                else { sinking.xMin = view.xMax; sinking.xMax = 1.0e9f; }           // +X 쪽 바깥.
+                if (sinking.xMin >= sinking.xMax) { continue; }
+                // 오른쪽부터 적용: 아래로 내리고(T) → 구간 행렬.
+                SetWorldBase(view.matrix * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -drop, 0.0f)));
+                SetWorldClip(sinking);
+                DrawCanyonWalls(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), stage.wallColor, StageWallStyle(state), view.zMin, view.zMax);
+                if (propsInView) { DrawProps(state, time); }
+            }
+        }
     }
     // 2) 갈림길의 바위(정면 절벽·쐐기·모퉁이)와 표지판: 들어오는 구간의 행렬로 그린다.
     for (int leg = 1; leg < legCount; ++leg)
@@ -637,6 +694,26 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         else
         {
             DrawBabies(state, time);
+        }
+        // 길가 아기의 말풍선: 플레이 카메라를 향하는 판이라 플레이 중의 본 화면에서만(미니맵·전시·타이틀 제외) 그린다.
+        if (decorations && !showcaseActive && state.mode == GameMode::Playing)
+        {
+            SetWorldBase(glm::mat4(1.0f));
+            DrawBabyBubbles(state, time);
+        }
+        // 전시 장면 13: 원숭이 자세·표정 4가지(탑승·점프·피해·묘기)와 탄 토끼를 동물 등 높이의 받침 위에 나란히 놓는다.
+        if (showcaseActive && showcaseViewIndex == 13)
+        {
+            SetWorldBase(glm::mat4(1.0f));
+            const float xs[5]{1.6f, 0.6f, -0.4f, -1.4f, 2.7f};
+            const MonkeyFace faces[4]{MonkeyFace::Normal, MonkeyFace::Normal, MonkeyFace::Hurt, MonkeyFace::Joy};
+            for (int i = 0; i < 5; ++i)
+            {
+                DrawCube(glm::mat4(1.0f), {xs[i], 0.2f, 5.0f}, {0.8f, 0.4f, 0.9f}, glm::vec3(0.42f, 0.36f, 0.30f)); // 동물 등 대신 받침.
+                glm::vec3 seat(xs[i], 0.4f, 5.0f);
+                if (i < 4) { DrawMonkey(seat + glm::vec3(0.0f, i == 1 ? 0.25f : 0.0f, 0.0f), time, i == 1, faces[i]); }
+                else { DrawRabbitRider(seat, time, false); }
+            }
         }
         // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
         if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
@@ -770,6 +847,10 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 10: // 마주 달려오는 동물과 바닥의 붉은 경고 띠.
         eye = glm::vec3(2.4f, 4.4f, 2.0f);
         target = glm::vec3(-1.1f, 1.0f, 13.0f);
+        break;
+    case 13: // 원숭이 자세·표정 4가지와 탄 토끼를 정면 조금 위에서 가까이.
+        eye = glm::vec3(0.6f, 1.7f, 9.8f);
+        target = glm::vec3(0.6f, 0.75f, 5.0f);
         break;
     case 11: // 묘기: 덤블링 중간 장면(코끼리 등 위 원숭이 가까이).
     case 12: // 묘기: 춤 중간 장면(코끼리 등 위 원숭이 가까이).

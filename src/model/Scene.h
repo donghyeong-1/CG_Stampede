@@ -27,6 +27,9 @@ int WorldLegClips(const GameState &state, bool decorations, glm::mat4 bases[], W
 // 불 위치 목록: 절벽의 불타는 나무 + 구조물(AppendPropFireSpots)의 불. 불꽃 조각을 내는 자리이며 불빛 광원 후보이기도 하다.
 const std::vector<FireSpot> &WorldFireSpots();
 
+// 타이틀 장면에서만 켜는 약한 불빛의 자리(월드 좌표). 인물들 앞에 두어 어두운 절벽 턱 앞의 인물을 밝힌다(Sky.cpp).
+glm::vec3 TitleFillLight();
+
 // ── 전시 장면(--showcase) ──
 // 동물 4종(코끼리는 코를 든 것·내린 것, 하마는 물속 하나·땅 위 하나)과 장애물 4종 + 통나무를 한 화면에 늘어놓는다.
 // 규칙 없이 state에 직접 채우며, 불길 하나는 꺼지는 중(절반쯤 옅어진 상태)으로 멈춰 둔다.

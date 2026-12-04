@@ -13,5 +13,13 @@ void DrawBaby(const glm::mat4 &parent, AnimalType type, bool happy, float time);
 // Scene.cpp의 DrawWorld에서 호출한다.
 void DrawBabies(const GameState &state, float time);
 
+// 길가 아기의 말풍선(우는 얼굴, 구한 직후 0.4초는 웃는 얼굴로 사라짐)을 반투명 목록에 넣는다. 본 화면에서만 부른다
+// (말풍선은 플레이 카메라를 향하므로 미니맵에서는 그리지 않는다). 부르기 전에 SetWorldBase(단위행렬)로 거르기를 끈다.
+void DrawBabyBubbles(const GameState &state, float time);
+
+// 말풍선 하나: tipWorld(꼬리 끝, 월드 좌표)에서 위로 꼬리 → 둥근 네모 몸통 → 아기 얼굴 그림을 카메라를 향하는 판으로 그린다.
+// size는 몸통 한 변(m). 지금 구간 행렬이 무엇이든 그 역행렬로 되돌려 넣으므로 호출하는 쪽의 구간 행렬을 바꾸지 않는다.
+void DrawBabyBubble(const glm::vec3 &tipWorld, AnimalType type, bool happy, float size, float alpha);
+
 // 검증(--proptest)용: nullptr이 아니면 DrawBaby가 OpenGL로 그리지 않고 각 상자의 모델 행렬을 boxes에 기록한다.
 void SetBabyBoxRecorder(std::vector<glm::mat4> *boxes);

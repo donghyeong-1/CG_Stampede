@@ -248,7 +248,7 @@ bool WorldClipAllows(const WorldClip &clip, const glm::mat4 &base, const glm::ve
 {
     if (!clip.enabled) { return true; }
     if (local.z < clip.zMin || local.z >= clip.zMax) { return false; } // 다른 구간의 물체.
-    if (local.x < clip.xMin) { return false; }
+    if (local.x < clip.xMin || local.x >= clip.xMax) { return false; }
     if (clip.bandCount == 0) { return true; }
     // 월드로 옮긴 뒤(구간 행렬), 다른 구간의 역행렬로 그 구간의 규칙 좌표로 바꿔 그 길 띠 안인지 본다.
     glm::vec4 world = base * glm::vec4(local, 1.0f);

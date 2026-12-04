@@ -233,6 +233,66 @@ static void SignPicture(const glm::mat4 &parent, float centerX, float centerY, f
     DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f, false); // 조명 없이 그림 색 그대로(밤에도 읽히게).
 }
 
+// 갈림길 leg의 험한 쪽 길에서 기다리는 아기. 없으면 nullptr(험한 쪽이 없거나 그 길에 아기가 없다).
+static const Baby *ForkBaby(const GameState &state, int leg)
+{
+    if (leg < 1 || leg >= MAX_LEGS || state.hardTurn[leg] == 0) { return nullptr; }
+    for (int i = 0; i < std::clamp(state.babyCount, 0, BABIES_PER_STAGE); ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.leg == leg && baby.turn == state.hardTurn[leg]) { return &baby; }
+    }
+    return nullptr;
+}
+
+// 저장에 이미 구해 둔 아기인가(이야기 모드만. 기록 모드는 바퀴마다 새로 놓이므로 늘 우는 얼굴).
+static bool ForkBabySaved(const GameState &state, const Baby &baby)
+{
+    if (state.playMode == PlayMode::Record || state.stageIndex < 0 || state.stageIndex >= PLAY_STAGE_COUNT || baby.leg < 1) { return false; }
+    return ((state.save.rescued[state.stageIndex] >> (baby.leg - 1)) & 1) != 0;
+}
+
+// 험한 쪽 표지(기둥 하나): 위 = 위험 판(노란 세모 안 달려드는 들소), 가운데 = 그 길 아기의 얼굴 판(위아래로 살짝 흔들림),
+// 아래 = 길 쪽을 가리키는 화살표 판. 판은 붉은 기가 도는 짙은 나무. 판 면과 그림은 조명 없이 그려 밤에도 읽힌다.
+static void DrawHardSign(const GameState &state, const glm::mat4 &sign, float side, const Baby *baby, int leg)
+{
+    const glm::vec3 post(0.34f, 0.20f, 0.15f), board(0.50f, 0.24f, 0.18f), trim(0.34f, 0.15f, 0.11f);
+    DrawCube(sign, {0.0f, 1.7f, 0.08f}, {0.16f, 3.4f, 0.16f}, post);
+    // 위험 판.
+    DrawCube(sign, {0.0f, 2.85f, 0.03f}, {1.3f, 1.2f, 0.1f}, trim);
+    DrawGlowCube(sign, {0.0f, 2.85f, 0.0f}, {1.18f, 1.08f, 0.1f}, board * 0.9f);
+    SignPicture(sign, 0.0f, 2.86f, 1.08f, UiTexture(UiImage::SignDanger), false);
+    // 아기 얼굴 판: 위아래로 살짝 흔들려 눈길을 끈다. 저장에 구해 둔 아기면 웃는 얼굴(기록 모드는 늘 우는 얼굴).
+    if (baby)
+    {
+        float bob = 0.06f * std::sin(state.time * 4.0f + static_cast<float>(leg));
+        // 오른쪽부터 적용: 흔들림만큼 위아래로 옮긴다(T) → 표지판 좌표계.
+        glm::mat4 face = sign * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bob, 0.0f));
+        DrawCube(face, {0.0f, 1.72f, 0.03f}, {1.0f, 0.95f, 0.1f}, trim);
+        DrawGlowCube(face, {0.0f, 1.72f, 0.0f}, {0.9f, 0.85f, 0.1f}, glm::vec3(0.93f, 0.86f, 0.72f));
+        bool happy = ForkBabySaved(state, *baby);
+        int image = static_cast<int>(UiImage::BabyGazelleCry) + static_cast<int>(baby->type) * 2 + (happy ? 1 : 0);
+        SignPicture(face, 0.0f, 1.72f, 0.84f, uiTextures[image], false);
+    }
+    // 화살표 판(왼쪽 길 판은 화살표를 뒤집어 왼쪽을 가리킨다).
+    DrawCube(sign, {0.0f, 0.9f, 0.03f}, {0.9f, 0.46f, 0.1f}, trim);
+    DrawGlowCube(sign, {0.0f, 0.9f, 0.0f}, {0.8f, 0.36f, 0.1f}, board * 0.9f);
+    SignPicture(sign, 0.0f, 0.9f, 0.42f, UiTexture(UiImage::Arrow), side > 0.0f);
+}
+
+// 쉬운 쪽 표지(기둥 둘): 풀빛 판에 안전 그림(해·완만한 언덕·굽은 길·새싹), 아래에 화살표 판.
+static void DrawEasySign(const glm::mat4 &sign, float side)
+{
+    const glm::vec3 post(0.40f, 0.29f, 0.19f), board(0.42f, 0.62f, 0.30f), trim(0.27f, 0.42f, 0.18f);
+    for (float x : {-0.55f, 0.55f}) { DrawCube(sign, {x, 1.25f, 0.08f}, {0.13f, 2.5f, 0.13f}, post); }
+    DrawCube(sign, {0.0f, 2.05f, 0.03f}, {1.4f, 1.3f, 0.1f}, trim);
+    DrawGlowCube(sign, {0.0f, 2.05f, 0.0f}, {1.28f, 1.18f, 0.1f}, board * 0.9f);
+    SignPicture(sign, 0.0f, 2.05f, 1.14f, UiTexture(UiImage::SignSafe), false);
+    DrawCube(sign, {0.0f, 0.95f, 0.03f}, {0.9f, 0.46f, 0.1f}, trim);
+    DrawGlowCube(sign, {0.0f, 0.95f, 0.0f}, {0.8f, 0.36f, 0.1f}, board * 0.9f);
+    SignPicture(sign, 0.0f, 0.95f, 0.42f, UiTexture(UiImage::Arrow), side > 0.0f);
+}
+
 void DrawForkSigns(const GameState &state, int leg)
 {
     ObstacleType types[2];
@@ -242,6 +302,8 @@ void DrawForkSigns(const GameState &state, int leg)
     float z = std::max(zJ - FORK_SIGN_DISTANCE, state.legs[leg - 1].zStart + 14.0f);
     z = std::min(z, zJ - JUNCTION_CORNER - 1.0f);
     const glm::vec3 wood(0.62f, 0.46f, 0.30f), woodDark(0.40f, 0.29f, 0.19f), plank(0.74f, 0.58f, 0.40f);
+    const int hard = leg < MAX_LEGS ? state.hardTurn[leg] : 0;
+    const Baby *baby = ForkBaby(state, leg);
     for (int i = 0; i < 2; ++i)
     {
         // i = 0: 왼쪽 길(+X 길가), i = 1: 오른쪽 길(-X 길가). 판은 다가오는 쪽(-Z)을 보되 길 가운데로 20° 돌린다.
@@ -249,10 +311,17 @@ void DrawForkSigns(const GameState &state, int leg)
         // 오른쪽부터 적용: Y축으로 돌리고(R) → 길가 자리로 옮긴다(T).
         glm::mat4 sign = glm::translate(glm::mat4(1.0f), glm::vec3(side * 3.75f, 0.0f, z)) *
                          glm::rotate(glm::mat4(1.0f), glm::radians(side * 20.0f), AXIS_Y);
+        // 험한 쪽이 정해진 갈림길(state.hardTurn: -1 왼쪽 = +X 판, +1 오른쪽 = -X 판): 위험 / 안전 표지(사용자 지시).
+        if (hard != 0)
+        {
+            if (side == -static_cast<float>(hard)) { DrawHardSign(state, sign, side, baby, leg); }
+            else { DrawEasySign(sign, side); }
+            continue;
+        }
+        // 험한 쪽이 없는 갈림길: 그 길의 첫 장애물에 맞는 동물 + 길 쪽을 가리키는 화살표(왼쪽 판은 화살표를 뒤집는다).
         for (float x : {-0.6f, 0.6f}) { DrawCube(sign, {x, 1.0f, 0.06f}, {0.13f, 2.0f, 0.13f}, woodDark); }
         DrawCube(sign, {0.0f, 1.55f, 0.0f}, {1.75f, 1.05f, 0.09f}, plank);
         DrawCube(sign, {0.0f, 2.12f, 0.0f}, {1.85f, 0.1f, 0.12f}, wood); // 윗테.
-        // 그림: 그 길의 첫 장애물에 맞는 동물 + 길 쪽을 가리키는 화살표(왼쪽 판은 화살표를 뒤집어 왼쪽을 가리킨다).
         int animal = static_cast<int>(UiImage::AnimalGazelle) + static_cast<int>(CounterAnimal(types[i]));
         float arrowX = side * 0.55f, pictureX = -side * 0.25f;
         SignPicture(sign, pictureX, 1.55f, 0.95f, uiTextures[animal], false);
@@ -260,35 +329,19 @@ void DrawForkSigns(const GameState &state, int leg)
     }
 }
 
-// ── 고르지 않은 길의 끝 ──
+// ── 미리 보기 길의 끝 ──
+// 들어갈 수 있는 길 위에 낙석 더미를 두면 넘는 순간 사라져야 하므로 두지 않는다. 미리 보기 끝(BRANCH_VIEW_LENGTH)만
+// 지평선(안개) 색의 반투명 판 네 겹으로 가린다(먼 것부터 그려지도록 반투명 목록에 넣는다).
 void DrawBranchBlock(const GameState &state, int leg)
 {
     if (leg < 1 || leg >= state.legCount) { return; }
-    const float zEnd = state.legs[leg].zStart + BRANCH_PREVIEW_LENGTH;
-    const glm::vec3 rock = JunctionRockColor(state);
-    // 낙석 더미: 크기·높이가 조금씩 다른 바위가 길 폭 전체(절벽 면까지)를 막는다.
-    const float xs[7]{-5.2f, -3.5f, -1.7f, 0.0f, 1.8f, 3.6f, 5.3f};
-    const float hs[7]{4.2f, 2.6f, 3.4f, 2.2f, 3.0f, 2.4f, 4.0f};
-    for (int i = 0; i < 7; ++i)
+    const float zEnd = state.legs[leg].zStart + BRANCH_VIEW_LENGTH;
+    // 안개색에 바위색을 조금 섞어(밝은 새벽 하늘에서 하얀 벽처럼 빛나지 않게) 끝으로 갈수록 진하게 겹친다.
+    glm::vec3 haze = glm::mix(WorldSkyColor(state), JunctionRockColor(state), 0.3f);
+    for (int i = 0; i < 4; ++i)
     {
-        float dz = (i % 2 == 0) ? 0.0f : 0.7f;
-        RockBox(glm::mat4(1.0f), {xs[i], (hs[i] - GROUND_DEPTH) * 0.5f, zEnd + dz}, {2.1f, hs[i] + GROUND_DEPTH, 2.0f},
-                rock * (0.82f + 0.05f * static_cast<float>(i % 3)));
-    }
-    RockBox(glm::mat4(1.0f), {0.0f, 2.5f, zEnd + 2.2f}, {12.0f, 7.0f, 2.4f}, rock * 0.75f); // 뒤쪽 더미.
-    // 바닥에 흩어진 돌.
-    for (int i = 0; i < 5; ++i)
-    {
-        float x = -3.6f + 1.8f * static_cast<float>(i);
-        RockBox(glm::mat4(1.0f), {x, 0.2f, zEnd - 1.6f - 0.5f * static_cast<float>(i % 2)}, {0.6f, 0.5f, 0.6f}, rock * 0.8f);
-    }
-    // 흙먼지 안개: 지평선(안개) 색의 반투명 판 세 겹(먼 것부터 그려지도록 반투명 목록에 넣는다).
-    // 안개색에 바위색을 조금 섞어(밝은 새벽 하늘에서 하얀 벽처럼 빛나지 않게) 뒤로 갈수록 진하게 겹친다.
-    glm::vec3 haze = glm::mix(WorldSkyColor(state), rock, 0.35f);
-    for (int i = 0; i < 3; ++i)
-    {
-        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 2.4f, zEnd - 1.2f - 1.3f * static_cast<float>(i)}, {12.0f, 5.2f, 0.5f}, haze,
-                            0.18f + 0.06f * static_cast<float>(2 - i), false);
+        DrawTransparentCube(glm::mat4(1.0f), {0.0f, 4.0f, zEnd - 0.6f - 1.6f * static_cast<float>(i)}, {22.0f, 8.5f, 0.5f}, haze,
+                            0.2f + 0.08f * static_cast<float>(3 - i), false);
     }
 }
 

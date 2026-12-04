@@ -1,4 +1,5 @@
 #include "model/Babies.h"
+#include "logic/Camera.h"
 #include "model/Track.h"
 #include "render/Renderer.h"
 
@@ -323,20 +324,100 @@ void DrawBaby(const glm::mat4 &parent, AnimalType type, bool happy, float time)
     }
 }
 
-// 길가 아기 머리 위 발광 눈물방울 표시(멀리서도 보이게 DrawGlowCube 3조각).
-static void DrawTearBeacon(const glm::vec3 &babyPos, float time)
+// ── 말풍선(카메라를 향하는 판) ──
+// 아기 얼굴 그림 번호: 가젤·들소·코끼리·하마 순서로 우는 얼굴, 웃는 얼굴이 번갈아 있다(render/Texture.h의 UiImage).
+static GLuint BabyFaceTexture(AnimalType type, bool happy)
 {
-    float bob = 1.18f + 0.11f * std::sin(time * 4.2f);
-    // 오른쪽부터 적용: Y축으로 천천히 회전(R) → 아기 머리 위 둥실거리는 높이로 이동(T).
-    glm::mat4 beacon = glm::translate(glm::mat4(1.0f), babyPos + glm::vec3(0.0f, bob, 0.0f)) *
-                       glm::rotate(glm::mat4(1.0f), glm::radians(time * 90.0f), AXIS_Y);
-    const glm::vec3 bright(0.45f, 0.88f, 1.0f), tip(0.75f, 0.96f, 1.0f);
-    DrawGlowCube(beacon, {0.0f, 0.0f, 0.0f}, {0.17f, 0.15f, 0.17f}, bright);
-    DrawGlowCube(beacon, {0.0f, 0.12f, 0.0f}, {0.11f, 0.11f, 0.11f}, bright);
-    DrawGlowCube(beacon, {0.0f, 0.21f, 0.0f}, {0.055f, 0.09f, 0.055f}, tip);
+    int index = static_cast<int>(UiImage::BabyGazelleCry) + static_cast<int>(type) * 2 + (happy ? 1 : 0);
+    return uiTextures[index];
 }
 
-static constexpr float RESCUE_HOP_TIME = 0.4f; // 길가에서 등으로 폴짝 뛰어오르는 시간(초).
+// 월드 좌표의 사각형 하나를 지금 구간 행렬의 규칙 좌표로 되돌려 DrawTransparentQuad에 넣는다.
+// center·right·up은 월드 좌표, uvs는 (왼위, 왼아래, 오른아래, 오른위) 꼭짓점 순서.
+static void BillboardQuad(const glm::mat4 &invBase, const glm::vec3 &center, const glm::vec3 &right, const glm::vec3 &up,
+                          const glm::vec2 uvs[4], GLuint texture, const glm::vec3 &color, float alpha)
+{
+    const glm::vec3 world[4]{center - right + up, center - right - up, center + right - up, center + right + up};
+    glm::vec3 corners[4];
+    for (int i = 0; i < 4; ++i) { corners[i] = glm::vec3(invBase * glm::vec4(world[i], 1.0f)); }
+    // 조명 없이 그림 색 그대로(밤에도 읽히게), 안개도 섞지 않는다(멀리서도 보여야 하는 표지).
+    DrawTransparentQuad(corners, uvs, texture, color, alpha, false, false);
+}
+
+void DrawBabyBubble(const glm::vec3 &tipWorld, AnimalType type, bool happy, float size, float alpha)
+{
+    if (size <= 0.0f || alpha <= 0.0f) { return; }
+    // 카메라를 향하는 판: 보기 행렬(view)의 회전 부분의 행이 곧 카메라의 오른쪽·위·뒤 방향(월드 좌표)이다.
+    // 판의 두 변을 이 방향으로 잡으면 카메라가 어디서 보든 판이 화면과 나란하다(월드 글자 대신 쓰는 빌보드).
+    const glm::mat4 view = ViewMatrix();
+    const glm::vec3 right(view[0][0], view[1][0], view[2][0]);
+    const glm::vec3 up(view[0][1], view[1][1], view[2][1]);
+    const glm::vec3 back(view[0][2], view[1][2], view[2][2]); // 카메라 쪽.
+    // 넣는 쪽의 구간 행렬이 무엇이든 그대로 두도록, 월드 꼭짓점을 그 역행렬로 규칙 좌표에 되돌려 넣는다.
+    const glm::mat4 invBase = glm::inverse(WorldBase());
+
+    // 꼬리: 그림은 끝이 왼쪽(u = 0)을 가리키므로 UV를 90° 돌려 끝이 아래를 가리키게 한다. 몸통 테두리 뒤에 숨게 조금 뒤로.
+    const float tailW = size * 0.30f, tailH = size * 0.34f;
+    const glm::vec3 tailCenter = tipWorld + up * (tailH * 0.5f) - back * 0.06f;
+    const glm::vec2 tailUv[4]{{1, 0}, {0, 0}, {0, 1}, {1, 1}};
+    BillboardQuad(invBase, tailCenter, right * (tailW * 0.5f), up * (tailH * 0.5f), tailUv, UiTexture(UiImage::SpeechTail),
+                  glm::vec3(1.13f, 1.16f, 1.2f), alpha); // 꼬리 그림이 몸통보다 조금 어두워 색을 맞춘다.
+
+    // 몸통(둥근 네모)과 그 위의 아기 얼굴. 얼굴은 카메라 쪽으로 조금 띄워 몸통보다 나중에(위에) 그려지게 한다.
+    const glm::vec3 bodyCenter = tipWorld + up * (tailH * 0.84f + size * 0.5f);
+    const glm::vec2 uv[4]{{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+    BillboardQuad(invBase, bodyCenter, right * (size * 0.5f), up * (size * 0.5f), uv, UiTexture(UiImage::Bubble), glm::vec3(1.0f), alpha);
+    BillboardQuad(invBase, bodyCenter + back * 0.06f, right * (size * 0.39f), up * (size * 0.39f), uv, BabyFaceTexture(type, happy),
+                  glm::vec3(1.0f), alpha);
+}
+
+// 길가 아기를 그릴 구간 행렬. 그 구간을 고른 길(turn 일치)이면 구간 행렬, 바로 앞 갈림길이 아직 정해지지 않았으면
+// 그 갈림길에서 그쪽으로 꺾은 행렬(미리 보기). 그 밖(반대쪽 길이나 아직 보이지 않는 구간)은 false.
+static bool RoadsideBase(const GameState &state, const Baby &baby, glm::mat4 &base)
+{
+    const int legCount = std::max(state.legCount, 1);
+    if (baby.leg < 0 || baby.leg >= legCount) { return false; }
+    if (LegDecided(state, baby.leg))
+    {
+        if (baby.leg >= 1 && state.legs[baby.leg].turn != baby.turn) { return false; }
+        base = LegMatrix(state, baby.leg);
+        return true;
+    }
+    if (baby.leg <= 0 || !LegDecided(state, baby.leg - 1)) { return false; }
+    base = BranchMatrix(state, baby.leg, baby.turn);
+    return true;
+}
+
+static constexpr float ROADSIDE_SCALE = 1.7f;    // 길가 아기 크기(플레이 카메라에서 읽히게 모델의 1.7배).
+static constexpr float LEDGE_HEIGHT = 0.2f;      // 아기가 앉은 돌 턱의 높이(m).
+static constexpr float BUBBLE_TIP_Y = 1.9f;      // 말풍선 꼬리 끝 높이(돌 턱 + 1.7배 아기 머리 위).
+static constexpr float BUBBLE_SIZE = 1.45f;      // 가까이 왔을 때 말풍선 몸통 한 변(m).
+static constexpr float BUBBLE_FAR = 22.0f;       // 이보다 멀면 작은 말풍선.
+static constexpr float BUBBLE_NEAR = 10.0f;      // 이보다 가까우면 가장 큰 말풍선.
+static constexpr float BUBBLE_FADE_TIME = 0.4f;  // 구한 뒤 웃는 얼굴로 바뀐 말풍선이 사라지는 시간(초).
+static constexpr float RESCUE_HOP_TIME = 0.4f;   // 길가에서 등으로 폴짝 뛰어오르는 시간(초).
+static constexpr float HEART_TIME = 0.6f;        // 등에 앉은 직후 머리 위로 하트가 튀어 오르는 시간(초).
+
+// 길가 아기 자리의 낮은 돌 턱: 바닥과 구분되는 밝은 돌판 + 아래 어두운 단(2상자).
+static void DrawBabyLedge(const glm::mat4 &model)
+{
+    BabyCube(model, {0.0f, LEDGE_HEIGHT * 0.35f, 0.0f}, {1.25f, LEDGE_HEIGHT * 0.7f, 1.15f}, glm::vec3(0.46f, 0.42f, 0.38f));
+    BabyCube(model, {0.0f, LEDGE_HEIGHT * 0.85f, 0.02f}, {1.05f, LEDGE_HEIGHT * 0.3f, 0.95f}, glm::vec3(0.78f, 0.74f, 0.66f));
+}
+
+// 하트 조각 하나(스스로 빛남): 위쪽 둥근 두 덩이 + 45° 돌린 아래쪽 네모(3상자).
+static void DrawGlowHeart(const glm::mat4 &parent, const glm::vec3 &position, float size)
+{
+    const glm::vec3 pink(1.0f, 0.36f, 0.52f);
+    // 오른쪽부터 적용: 하트 크기(S) → 하트 자리로 이동(T) → 부모 좌표계.
+    glm::mat4 heart = parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), glm::vec3(size));
+    BabyGlowCube(heart, {-0.26f, 0.22f, 0.0f}, {0.5f, 0.5f, 0.4f}, pink);
+    BabyGlowCube(heart, {0.26f, 0.22f, 0.0f}, {0.5f, 0.5f, 0.4f}, pink);
+    // 오른쪽부터 적용: Z축 45° 돌린 네모(R) → 아래쪽으로 이동(T) → 하트 좌표계.
+    glm::mat4 tip = heart * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.06f, 0.0f)) *
+                    glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), AXIS_Z);
+    BabyGlowCube(tip, glm::vec3(0.0f), {0.56f, 0.56f, 0.38f}, pink);
+}
 
 void DrawBabies(const GameState &state, float time)
 {
@@ -347,7 +428,7 @@ void DrawBabies(const GameState &state, float time)
     const float focusZ = player.position.z;
     const int legCount = std::max(state.legCount, 1);
 
-    // 1) 구하지 않은 아기: 길가에서 울고 있다(머리 위 눈물방울 발광 표시 포함).
+    // 1) 구하지 않은 아기: 길가의 낮은 돌 턱 위에서 1.7배 크기로 울고 있다(말풍선은 DrawBabyBubbles).
     int rescuedOrder[BABIES_PER_STAGE]{};
     int rescuedCount = 0;
     for (int i = 0; i < count; ++i)
@@ -358,32 +439,23 @@ void DrawBabies(const GameState &state, float time)
             rescuedOrder[rescuedCount++] = i;
             continue;
         }
-        if (baby.leg < 0 || baby.leg >= legCount) { continue; }
         if (baby.position.z < focusZ - 20.0f || baby.position.z > focusZ + 95.0f) { continue; }
-
-        if (LegDecided(state, baby.leg))
-        {
-            // 구간이 정해졌으면 고른 길(turn 일치)일 때만 구간 행렬로 그린다(반대쪽 길은 그리지 않는다).
-            if (baby.leg >= 1 && state.legs[baby.leg].turn != baby.turn) { continue; }
-            SetWorldBase(LegMatrix(state, baby.leg));
-        }
-        else
-        {
-            // 아직 정해지지 않은 갈림길 너머: 바로 앞 구간이 정해진 경우에만 갈림길 행렬로 그린다.
-            if (baby.leg <= 0 || !LegDecided(state, baby.leg - 1)) { continue; }
-            SetWorldBase(BranchMatrix(state, baby.leg, baby.turn));
-        }
+        glm::mat4 base;
+        if (!RoadsideBase(state, baby, base)) { continue; }
+        SetWorldBase(base);
 
         // 길 안쪽과 다가오는 플레이어(-Z)를 향하도록 돌려 우는 얼굴과 눈물이 잘 보이게 한다.
         float yaw = baby.position.x < 0.0f ? 145.0f : -145.0f;
         // 오른쪽부터 적용: 플레이어 쪽으로 Y축 회전(R) → 길가 자리로 이동(T).
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), baby.position) *
-                          glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y);
+        glm::mat4 spot = glm::translate(glm::mat4(1.0f), baby.position) * glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y);
+        DrawBabyLedge(spot);
+        // 오른쪽부터 적용: 아기 크기 1.7배(S) → 돌 턱 위로 올림(T) → 길가 자리 좌표계.
+        glm::mat4 model = spot * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, LEDGE_HEIGHT, 0.0f)) *
+                          glm::scale(glm::mat4(1.0f), glm::vec3(ROADSIDE_SCALE));
         DrawBaby(model, baby.type, false, time + static_cast<float>(i) * 0.7f);
-        if (!baby.missed) { DrawTearBeacon(baby.position, time + static_cast<float>(i) * 1.1f); }
     }
 
-    // 2) 구한 아기: 구한 순서대로 정렬해 탄 동물 등(원숭이·토끼 뒤)에 한 줄로 앉아 웃는다(최대 3마리).
+    // 2) 구한 아기: 구한 순서대로 정렬해 탄 동물 등(원숭이·토끼 뒤)에 앉아 웃는다(최대 3마리).
     if (rescuedCount <= 0 || player.position.y <= -6.0f) { return; }
     for (int a = 0; a < rescuedCount; ++a)
     {
@@ -399,43 +471,100 @@ void DrawBabies(const GameState &state, float time)
     const Animal *mount = player.isJumping ? nullptr : FindAnimal(state, player.mountedAnimalId);
     const glm::mat4 rideBase = mount ? AnimalDrawBase(state, *mount) : PlayerDrawBase(state);
     const glm::vec3 anchor = mount ? RiderPosition(*mount) : player.position;
-    const float firstBack = mount ? (mount->type == AnimalType::Gazelle ? 0.42f : 0.48f) : 0.46f;
-    const float seatStep = mount ? (mount->type == AnimalType::Gazelle ? 0.32f : 0.38f) : 0.36f;
-    const float seatScale = 0.56f;
+    // 자리: 원숭이(토끼)에서 firstBack만큼 떨어진 뒤쪽부터 seatStep 간격. 등이 넓은 동물(들소·코끼리·하마)은
+    // 좌우로 stagger만큼 어긋나게 앉혀 앞뒤 간격을 줄이고, 등이 좁은 가젤은 한 줄로 앉힌다.
+    float firstBack = 0.72f, seatStep = 0.42f, stagger = 0.0f;
+    if (mount)
+    {
+        switch (mount->type)
+        {
+        case AnimalType::Gazelle: firstBack = 0.56f; seatStep = 0.3f; stagger = 0.0f; break;
+        case AnimalType::Bison: firstBack = 0.74f; seatStep = 0.36f; stagger = 0.17f; break;
+        case AnimalType::Elephant: firstBack = 0.8f; seatStep = 0.42f; stagger = 0.27f; break;
+        case AnimalType::Hippo: firstBack = 0.76f; seatStep = 0.4f; stagger = 0.24f; break;
+        }
+    }
+    const float seatScale = mount && mount->type == AnimalType::Gazelle ? 0.62f : 0.73f; // 지난 0.56의 1.3배(가젤은 등이 좁아 조금 작게).
 
     SetWorldBase(rideBase);
     const glm::mat4 invRideBase = glm::inverse(rideBase);
     for (int slot = 0; slot < rescuedCount; ++slot)
     {
         const Baby &baby = state.babies[rescuedOrder[slot]];
-        glm::vec3 seatPos = anchor + glm::vec3(0.0f, mount ? 0.0f : -0.04f * static_cast<float>(slot + 1),
+        float side = slot == 1 ? 1.0f : (slot == 2 ? -1.0f : 0.0f);
+        glm::vec3 seatPos = anchor + glm::vec3(side * stagger, mount ? 0.0f : -0.04f * static_cast<float>(slot + 1),
                                                -(firstBack + seatStep * static_cast<float>(slot)));
 
         float dtRescue = state.time - baby.rescueTime;
-        float t = (baby.rescueTime >= 0.0f && dtRescue >= 0.0f && dtRescue < RESCUE_HOP_TIME)
-                      ? std::clamp(dtRescue / RESCUE_HOP_TIME, 0.0f, 1.0f)
-                      : 1.0f;
+        bool justRescued = baby.rescueTime >= 0.0f && dtRescue >= 0.0f;
+        float t = (justRescued && dtRescue < RESCUE_HOP_TIME) ? std::clamp(dtRescue / RESCUE_HOP_TIME, 0.0f, 1.0f) : 1.0f;
 
         glm::mat4 model(1.0f);
         if (t < 1.0f)
         {
-            // 구한 순간 0.4초 동안 길가에서 등 자리로 포물선을 그리며 폴짝 뛰어오른다.
+            // 구한 순간 0.4초 동안 길가에서 등 자리로 포물선을 그리며 폴짝 뛰어오른다(길가 크기에서 등 크기로).
             int leg = std::clamp(baby.leg, 0, legCount - 1);
             glm::vec3 startLocal = glm::vec3(invRideBase * LegMatrix(state, leg) * glm::vec4(baby.position, 1.0f));
+            startLocal.y += LEDGE_HEIGHT;
             glm::vec3 pos = glm::mix(startLocal, seatPos, t);
             pos.y += 4.0f * t * (1.0f - t) * 1.15f;
             float startYaw = baby.position.x < 0.0f ? 145.0f : -145.0f;
             float yaw = glm::mix(startYaw, 0.0f, t);
-            float scale = glm::mix(1.0f, seatScale, t);
+            float scale = glm::mix(ROADSIDE_SCALE, seatScale, t);
             // 오른쪽부터 적용: 탑승 크기 보간(S) → 진행 방향으로 회전 보간(R) → 포물선 위치로 이동(T).
             model = glm::translate(glm::mat4(1.0f), pos) * glm::rotate(glm::mat4(1.0f), glm::radians(yaw), AXIS_Y) *
                     glm::scale(glm::mat4(1.0f), glm::vec3(scale));
         }
         else
         {
-            // 오른쪽부터 적용: 등에 앉는 크기(S) → 원숭이·토끼 뒤 한 줄 자리로 이동(T).
+            // 오른쪽부터 적용: 등에 앉는 크기(S) → 원숭이·토끼 뒤 자리로 이동(T).
             model = glm::translate(glm::mat4(1.0f), seatPos) * glm::scale(glm::mat4(1.0f), glm::vec3(seatScale));
         }
         DrawBaby(model, baby.type, true, time + static_cast<float>(slot) * 0.55f);
+
+        // 등에 앉은 직후 0.6초: 머리 위로 작은 하트 세 조각이 튀어 올라 퍼지며 작아진다.
+        float heartAge = justRescued ? dtRescue - RESCUE_HOP_TIME : -1.0f;
+        if (heartAge >= 0.0f && heartAge < HEART_TIME)
+        {
+            float h = heartAge / HEART_TIME;
+            const float spread[3]{-1.0f, 0.0f, 1.0f};
+            for (int k = 0; k < 3; ++k)
+            {
+                float rise = 0.7f + 1.0f * h - (k == 1 ? 0.0f : 0.15f);
+                glm::vec3 p = seatPos + glm::vec3(spread[k] * (0.16f + 0.4f * h), rise, -0.05f * static_cast<float>(k));
+                float s = 0.34f * (k == 1 ? 1.15f : 0.9f) * std::sin(3.14159265f * std::min(h * 1.6f, 1.0f) * 0.5f + 0.25f) * (1.0f - h * 0.6f);
+                DrawGlowHeart(glm::mat4(1.0f), p, s);
+            }
+        }
+    }
+}
+
+void DrawBabyBubbles(const GameState &state, float time)
+{
+    const int count = std::clamp(state.babyCount, 0, BABIES_PER_STAGE);
+    const float focusZ = state.player.position.z;
+    for (int i = 0; i < count; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.missed) { continue; } // 지나친 아기의 말풍선은 내린다.
+        // 구한 아기: 0.4초 동안 웃는 얼굴로 바뀌어 위로 떠오르며 작아지고 옅어진다.
+        float fade = 1.0f;
+        if (baby.rescued)
+        {
+            float dt = state.time - baby.rescueTime;
+            if (baby.rescueTime < 0.0f || dt < 0.0f || dt >= BUBBLE_FADE_TIME) { continue; }
+            fade = 1.0f - dt / BUBBLE_FADE_TIME;
+        }
+        float ahead = baby.position.z - focusZ;
+        if (ahead < -6.0f || ahead > 60.0f) { continue; }
+        glm::mat4 base;
+        if (!RoadsideBase(state, baby, base)) { continue; }
+
+        // 거리에 따른 크기: 22m 밖은 0.7배, 10m 안은 1배, 그 사이는 선형 보간. 둥실둥실 위아래로 떠오르내린다.
+        float closeness = std::clamp((BUBBLE_FAR - ahead) / (BUBBLE_FAR - BUBBLE_NEAR), 0.0f, 1.0f);
+        float size = BUBBLE_SIZE * (0.7f + 0.3f * closeness) * (0.55f + 0.45f * fade);
+        float bob = 0.12f * std::sin(time * 3.0f + static_cast<float>(i) * 1.7f) + (1.0f - fade) * 0.6f;
+        glm::vec3 tip = glm::vec3(base * glm::vec4(baby.position + glm::vec3(0.0f, BUBBLE_TIP_Y + bob, 0.0f), 1.0f));
+        DrawBabyBubble(tip, baby.type, baby.rescued, size, fade);
     }
 }

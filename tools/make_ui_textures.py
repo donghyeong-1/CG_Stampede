@@ -23,6 +23,8 @@
  - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
  - aim_ring.png, aim_ring_thin.png   조준 원(흰 고리 + 안팎의 짙은 갈색 가는 선. 게임이 크림색으로 물들이고 투명도를 바꾼다)
  - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
+ - sign_danger.png                   갈림길 험한 쪽 표지: 노란 세모 + 붉은 테두리 안에 달려드는 들소 옆모습(글자 없음, 256×256)
+ - sign_safe.png                     갈림길 쉬운 쪽 표지: 둥근 네모 안에 해·완만한 언덕·굽은 길·새싹(글자 없음, 256×256)
 
 모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
 색은 게임 월드에서 가져온다: 나무 갈색, 크림색, 짙은 갈색 먹, 불씨 주황, 바랜 잎 초록, 그을린 빨강.
@@ -864,6 +866,58 @@ def check_center_contrast(name, arr, text_rgb, tint=1.0):
     assert ratio >= 4.5, f"{name} contrast below 4.5:1 ({ratio:.2f}:1)"
 
 
+def paint_sign_danger(d, S):
+    """위험 표지: 둥근 모서리의 노란 세모(붉은 테두리) 안에 머리를 숙이고 달려드는 들소, 뒤에 흙먼지 두 덩이."""
+    red, yellow = (204, 52, 34, 255), (250, 204, 58, 255)
+    bison, shag, horn = (88, 54, 32, 255), (60, 38, 24, 255), (240, 230, 206, 255)
+    tri = [(S * 0.5, S * 0.07), (S * 0.94, S * 0.89), (S * 0.06, S * 0.89)]
+    d.polygon(tri, fill=red)
+    for px, py in tri:  # 모서리를 둥글게.
+        d.ellipse([px - S * 0.035, py - S * 0.035, px + S * 0.035, py + S * 0.035], fill=red)
+    inner = [(S * 0.5, S * 0.2), (S * 0.83, S * 0.82), (S * 0.17, S * 0.82)]
+    d.polygon(inner, fill=yellow)
+    # 흙먼지(뒤쪽, 왼편).
+    for cx, cy, r in ((0.27, 0.72, 0.045), (0.33, 0.66, 0.03)):
+        d.ellipse([S * (cx - r), S * (cy - r), S * (cx + r), S * (cy + r)], fill=(196, 150, 96, 255))
+    # 들소: 앞다리를 내뻗고 뒷다리를 차며 오른쪽으로 달려든다.
+    d.polygon([(S * 0.36, S * 0.66), (S * 0.32, S * 0.78), (S * 0.37, S * 0.78), (S * 0.43, S * 0.68)], fill=shag)  # 뒷다리(뒤로 참)
+    d.polygon([(S * 0.58, S * 0.66), (S * 0.66, S * 0.78), (S * 0.71, S * 0.77), (S * 0.64, S * 0.64)], fill=shag)  # 앞다리(앞으로)
+    d.ellipse([S * 0.33, S * 0.52, S * 0.62, S * 0.71], fill=bison)       # 몸통
+    d.ellipse([S * 0.46, S * 0.44, S * 0.66, S * 0.66], fill=shag)       # 어깨 혹
+    d.ellipse([S * 0.58, S * 0.56, S * 0.73, S * 0.72], fill=shag)       # 숙인 머리
+    d.line([(S * 0.66, S * 0.58), (S * 0.71, S * 0.52), (S * 0.69, S * 0.47)], fill=horn, width=int(S * 0.025), joint="curve")  # 뿔
+    d.polygon([(S * 0.34, S * 0.57), (S * 0.27, S * 0.53), (S * 0.3, S * 0.6)], fill=shag)  # 꼬리
+    d.ellipse([S * 0.655, S * 0.6, S * 0.675, S * 0.62], fill=(250, 244, 230, 255))   # 눈
+
+
+def paint_sign_safe(d, S):
+    """안전 표지: 둥근 네모 안에 하늘·해, 완만한 풀빛 언덕 두 겹, 가운데로 굽어 들어가는 모랫길, 앞의 새싹."""
+    sky, sun = (190, 228, 236, 255), (252, 214, 80, 255)
+    hill_far, hill_near, path, sprout = (150, 196, 96, 255), (112, 170, 70, 255), (236, 210, 156, 255), (84, 150, 56, 255)
+    d.rounded_rectangle([S * 0.05, S * 0.05, S * 0.95, S * 0.95], radius=S * 0.16, fill=sky)
+    d.ellipse([S * 0.62, S * 0.14, S * 0.84, S * 0.36], fill=sun)
+    d.ellipse([S * -0.2, S * 0.42, S * 0.75, S * 1.1], fill=hill_far)
+    d.ellipse([S * 0.3, S * 0.48, S * 1.25, S * 1.15], fill=hill_far)
+    d.ellipse([S * -0.1, S * 0.6, S * 1.1, S * 1.4], fill=hill_near)
+    # 굽은 길: 앞(아래 가운데)에서 넓게 시작해 언덕 너머로 가늘어진다.
+    d.polygon([(S * 0.36, S * 0.95), (S * 0.64, S * 0.95), (S * 0.56, S * 0.8), (S * 0.6, S * 0.66), (S * 0.53, S * 0.55),
+               (S * 0.5, S * 0.55), (S * 0.53, S * 0.66), (S * 0.46, S * 0.8)], fill=path)
+    # 새싹 둘(길 양옆 앞쪽): 줄기와 잎 두 장.
+    for cx in (0.22, 0.8):
+        d.line([(S * cx, S * 0.9), (S * cx, S * 0.76)], fill=sprout, width=int(S * 0.025))
+        d.ellipse([S * (cx - 0.09), S * 0.72, S * cx, S * 0.79], fill=sprout)
+        d.ellipse([S * cx, S * 0.7, S * (cx + 0.09), S * 0.77], fill=sprout)
+    # 둥근 네모 안쪽만 남기도록 바깥을 지운다(언덕 원이 밖으로 나간 부분).
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([S * 0.05, S * 0.05, S * 0.95, S * 0.95], radius=S * 0.16, fill=255)
+    d._image.putalpha(Image.composite(d._image.split()[3], Image.new("L", (S, S), 0), mask))
+
+
+def make_signs():
+    outlined("sign_danger.png", paint_sign_danger, 256)
+    outlined("sign_safe.png", paint_sign_safe, 256)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     # 밝은 판: 따뜻한 소나무 톤, 짙은 판: 차분한 훈제 월넛 톤(글자 대비 4.5:1 이상 넉넉히 확보).
@@ -918,6 +972,7 @@ def main():
     aim_ring("aim_ring_thin.png", 0.022, 52)
     gradient("shade_v.png", False)
     gradient("shade_h.png", True)
+    make_signs()
     print("saved to", OUT_DIR)
 
 

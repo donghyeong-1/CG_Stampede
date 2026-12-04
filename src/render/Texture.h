@@ -19,7 +19,7 @@ enum class UiImage
     Rabbit, RabbitOops, SpeechTail, Check, Mouse, Dot, Ring, MonkeyGuide, MonkeyOops,
     BabyGazelleCry, BabyGazelleSmile, BabyBisonCry, BabyBisonSmile,
     BabyElephantCry, BabyElephantSmile, BabyHippoCry, BabyHippoSmile, Bubble,
-    AimRing, AimRingThin, Count
+    AimRing, AimRingThin, SignDanger, SignSafe, Count
 };
 constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
 extern GLuint uiTextures[UI_IMAGE_COUNT];
