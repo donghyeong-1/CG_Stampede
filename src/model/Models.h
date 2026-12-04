@@ -59,12 +59,14 @@ struct WallTheme
 
 // 장애물 앞뒤의 절벽 강약 구역: 직전은 좁은 목(Narrow), 직후 복귀 지점은 무너짐(Collapsed).
 // avoidFeature가 true면 장애물 자리 ±2m 안에서 기둥·굴·폭포 같은 눈에 띄는 큰 모양을 피해 단순한 벽만 둔다.
+// maxHeight > 0이면 갈림길 전후처럼 양쪽 절벽과 나무 모두 그 높이(m) 이하로 낮춘다.
 struct WallReliefZone
 {
     float zStart = 0.0f;
     float zEnd = 0.0f;
-    WallBlockKind forcedKind = WallBlockKind::Basic; // Basic이면 강제하지 않고 avoidFeature만 적용.
+    WallBlockKind forcedKind = WallBlockKind::Basic; // Basic이면 강제하지 않고 avoidFeature·maxHeight만 적용.
     bool avoidFeature = false;
+    float maxHeight = 0.0f;
 };
 
 // zStart~zEnd가 스테이지 전체 범위(덩어리 모양의 기준)이고, 그중 visibleStart~visibleEnd에 걸친 덩어리만 그린다.

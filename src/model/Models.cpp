@@ -112,28 +112,39 @@ static constexpr float BISON_BODY_Y = BISON_LEG_LENGTH + BISON_BODY_H * 0.5f;
 
 static void DrawBison(const Animal &animal, bool boosted, float legPhase, float highlight)
 {
-    const glm::vec3 coat = Highlight({0.42f, 0.27f, 0.18f}, highlight), mane = Highlight({0.24f, 0.15f, 0.1f}, highlight);
-    const glm::vec3 horn = Highlight({0.92f, 0.88f, 0.78f}, highlight), nose = Highlight({0.12f, 0.08f, 0.06f}, highlight);
+    // 밤의 재 바닥과 갈리도록 위에서 아래로 명암을 둔다(코끼리와 같은 3띠 방식, 겉 치수는 그대로):
+    // 등과 어깨 혹 윗면은 한 단계 밝은 황갈색, 옆면은 갈색, 배와 다리는 짙은 고동색으로 바닥과 뚜렷이 나눈다.
+    const glm::vec3 backTop = Highlight({0.86f, 0.70f, 0.50f}, highlight), humpTop = Highlight({0.76f, 0.58f, 0.38f}, highlight);
+    const glm::vec3 coat = Highlight({0.36f, 0.22f, 0.14f}, highlight), mane = Highlight({0.14f, 0.09f, 0.06f}, highlight);
+    const glm::vec3 dark = Highlight({0.08f, 0.05f, 0.035f}, highlight);
+    const glm::vec3 horn = Highlight({0.96f, 0.92f, 0.82f}, highlight), nose = Highlight({0.09f, 0.06f, 0.05f}, highlight);
     const glm::mat4 body = AnimalModel(animal, boosted);
 
-    DrawCube(body, {0, BISON_BODY_Y, 0}, {BISON_BODY_W, BISON_BODY_H, BISON_BODY_D}, coat);
-    DrawCube(body, {0, BISON_BODY_Y + 0.45f, 0.52f}, {0.92f, 0.5f, 0.86f}, mane);  // 어깨 혹.
+    const float bellyBand = 0.18f, backBand = 0.24f, sideBand = BISON_BODY_H - bellyBand - backBand;
+    const float bodyBottom = BISON_BODY_Y - BISON_BODY_H * 0.5f;
+    DrawCube(body, {0, bodyBottom + bellyBand * 0.5f, 0}, {BISON_BODY_W, bellyBand, BISON_BODY_D}, dark);
+    DrawCube(body, {0, bodyBottom + bellyBand + sideBand * 0.5f, 0}, {BISON_BODY_W, sideBand, BISON_BODY_D}, coat);
+    DrawCube(body, {0, BISON_BODY_Y + BISON_BODY_H * 0.5f - backBand * 0.5f, 0}, {BISON_BODY_W, backBand, BISON_BODY_D}, backTop);
+    // 어깨 혹(전체 높이 0.50 유지): 아래 갈기 0.34 + 윗면 밝은 띠 0.16.
+    DrawCube(body, {0, BISON_BODY_Y + 0.37f, 0.52f}, {0.92f, 0.34f, 0.86f}, mane);
+    DrawCube(body, {0, BISON_BODY_Y + 0.62f, 0.52f}, {0.92f, 0.16f, 0.86f}, humpTop);
     DrawCube(body, {0, BISON_BODY_Y - 0.05f, 1.05f}, {0.62f, 0.62f, 0.5f}, mane);  // 낮고 큰 머리.
-    DrawCube(body, {0, BISON_BODY_Y - 0.42f, 1.12f}, {0.24f, 0.24f, 0.2f}, mane);  // 턱수염.
+    DrawCube(body, {0, BISON_BODY_Y + 0.24f, 1.05f}, {0.56f, 0.08f, 0.44f}, humpTop); // 정수리 밝은 띠.
+    DrawCube(body, {0, BISON_BODY_Y - 0.42f, 1.12f}, {0.24f, 0.24f, 0.2f}, dark);  // 턱수염.
     DrawCube(body, {0, BISON_BODY_Y - 0.12f, 1.31f}, {0.34f, 0.2f, 0.04f}, nose);  // 코.
     for (float side : {-1.0f, 1.0f}) // 옆으로 뻗었다가 위로 꺾이는 뿔.
     {
         DrawCube(body, {side * 0.4f, BISON_BODY_Y + 0.2f, 1.05f}, {0.2f, 0.09f, 0.09f}, horn);
         DrawCube(body, {side * 0.47f, BISON_BODY_Y + 0.31f, 1.05f}, {0.08f, 0.2f, 0.08f}, horn);
     }
-    DrawCube(body, {0, BISON_BODY_Y, -0.94f}, {0.08f, 0.5f, 0.08f}, mane); // 꼬리.
+    DrawCube(body, {0, BISON_BODY_Y, -0.94f}, {0.08f, 0.5f, 0.08f}, dark); // 꼬리.
 
     const float swing = std::sin(legPhase) * 30.0f;
     const float x = BISON_BODY_W * 0.5f - BISON_LEG_THICKNESS * 0.5f, z = BISON_BODY_D * 0.5f - BISON_LEG_THICKNESS * 0.5f;
-    DrawLeg(body, {-x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, mane);
-    DrawLeg(body, {x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, mane);
-    DrawLeg(body, {-x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, coat);
-    DrawLeg(body, {x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, coat);
+    DrawLeg(body, {-x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, dark);
+    DrawLeg(body, {x, BISON_LEG_LENGTH, z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, dark);
+    DrawLeg(body, {-x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, -swing, dark);
+    DrawLeg(body, {x, BISON_LEG_LENGTH, -z}, BISON_LEG_LENGTH, BISON_LEG_THICKNESS, swing, dark);
 }
 
 // ── 코끼리: 몸통 → 머리 → 코 3마디(실습19 탱크의 몸체 → 포탑 → 포신처럼 마디마다 T(pivot) * R) → 귀·상아 ──
@@ -471,7 +482,7 @@ void DrawExitMarker(float z, float halfWidth)
 static constexpr float WALL_STEP = WALL_BLOCK_LENGTH;
 static constexpr int MAX_TREES_PER_BLOCK = 3;
 static constexpr int MAX_WALL_THEMES = 16;
-static constexpr int MAX_WALL_RELIEF_ZONES = 48;
+static constexpr int MAX_WALL_RELIEF_ZONES = 96;
 
 static const char *const WALL_BLOCK_KIND_NAMES[WALL_BLOCK_KIND_COUNT]{
     "기본", "계단", "기둥", "움푹", "무너짐", "굴", "폭포", "좁은 목"};
@@ -489,7 +500,7 @@ struct WallTree
 struct WallBlock
 {
     WallBlockKind kind;
-    float side, inner, height, upper, z, tone;
+    float side, inner, height, upper, z, tone, maxHeight;
     int treeCount;
     WallTree trees[MAX_TREES_PER_BLOCK];
 };
@@ -500,7 +511,7 @@ static WallStyle wallStyle = WallStyle::Canyon;
 static float wallTime = 0.0f; // 폭포 물줄기 흐름 시각(초). SetWallTime으로 갱신.
 
 // 구간의 강약 표(SetWallFireZones). 비어 있으면 모든 나무가 탄다.
-static constexpr int MAX_WALL_FIRE_ZONES = 32;
+static constexpr int MAX_WALL_FIRE_ZONES = 64;
 static WallFireZone wallFireZones[MAX_WALL_FIRE_ZONES];
 static int wallFireZoneCount = 0;
 static float wallFireDefaultKeep = 1.0f;
@@ -747,6 +758,21 @@ static WallBlockKind PickBlockKind(int index, int sideIndex, float zStart, float
     return kind;
 }
 
+// z 위치에 적용되는 양쪽 절벽 최대 높이 제한(갈림길 전후 10m 등). 제한이 없으면 0.
+static float ReliefMaxHeightAt(float centerZ)
+{
+    float limit = 0.0f;
+    for (int i = 0; i < wallReliefZoneCount; ++i)
+    {
+        const WallReliefZone &zone = wallReliefZones[i];
+        if (zone.maxHeight > 0.0f && centerZ >= zone.zStart && centerZ < zone.zEnd)
+        {
+            limit = limit <= 0.0f ? zone.maxHeight : std::min(limit, zone.maxHeight);
+        }
+    }
+    return limit;
+}
+
 static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float zStart, float zEnd, WallStyle style)
 {
     int seed = index * 2 + sideIndex;
@@ -756,6 +782,7 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
     float centerZ = block.z + WALL_STEP * 0.5f;
     WallTheme theme = WallThemeAt(centerZ, zEnd, style);
     block.kind = PickBlockKind(index, sideIndex, zStart, zEnd, style, theme);
+    block.maxHeight = ReliefMaxHeightAt(centerZ);
     block.tone = std::clamp((0.90f + Hash(seed + 600) * 0.22f) * theme.shadeBias, 0.78f, 1.18f);
 
     // 안쪽 면 |x|: 좁은 목은 바닥 가장자리(halfWidth) 바로 바깥까지 다가오고, 나머지는 0~0.6m 들쭉날쭉.
@@ -774,7 +801,7 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
         block.upper = (1.1f + Hash(seed + 900) * 1.5f) * theme.upperScale;
         switch (block.kind)
         {
-        case WallBlockKind::Collapsed: // 낮고 트인 비탈 벽(장애물 직후 복귀 지점).
+        case WallBlockKind::Collapsed: // 낮고 트인 비탈 벽(장애물 직후 복귀 지점·갈림길 전후).
             block.height = std::clamp(block.height * 0.58f, 1.25f, 1.95f);
             block.upper = std::clamp(block.upper * 0.45f, 0.45f, 0.95f);
             break;
@@ -799,6 +826,11 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
             block.upper = std::clamp(block.upper, 0.7f, 3.0f);
             break;
         }
+        if (block.maxHeight > 0.0f) // 갈림길 전후: 양쪽 모두 maxHeight(6m) 아래로 낮춘다.
+        {
+            block.height = std::min(block.height, std::max(block.maxHeight * 0.45f, 1.2f));
+            block.upper = std::min(block.upper, std::max(block.maxHeight - block.height - 0.5f, 0.4f));
+        }
         if (block.side > 0.0f) // 카메라 쪽(+X)은 윗면이 원숭이로 가는 시선 아래에 오게 깎는다.
         {
             float lowerSight = CameraSideMaxY(block.inner, 0.25f);
@@ -806,9 +838,10 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
             block.height = std::clamp(block.height, 1.15f, std::max(lowerSight, 1.15f));
             block.upper = std::clamp(block.upper, 0.35f, std::max(upperSight - block.height, 0.35f));
         }
-        // 협곡 턱 위 불타는 나무: 기둥·굴·폭포·무너짐 자리에는 세우지 않아 조형과 푯말이 깨끗이 보인다.
-        bool allowTree = block.kind == WallBlockKind::Basic || block.kind == WallBlockKind::Stepped ||
-                         block.kind == WallBlockKind::Alcove || block.kind == WallBlockKind::Narrow;
+        // 협곡 턱 위 불타는 나무: 기둥·굴·폭포·무너짐·갈림길 전후 자리에는 세우지 않아 조형과 푯말·모퉁이 시야가 깨끗이 보인다.
+        bool allowTree = block.maxHeight <= 0.0f &&
+                         (block.kind == WallBlockKind::Basic || block.kind == WallBlockKind::Stepped ||
+                          block.kind == WallBlockKind::Alcove || block.kind == WallBlockKind::Narrow);
         if (allowTree && Hash(seed + 1200) > 0.15f)
         {
             float treeZ = block.z + WALL_STEP * (0.25f + Hash(seed + 1500) * 0.5f);
@@ -826,31 +859,46 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
         return block;
     }
 
-    // 숲: 낮은 둔덕 두 층 위에 불탄 나무가 줄지어 선다. 굴·무너짐·움푹은 나무 수를 줄여 조형을 드러내고 그리기 수를 아낀다.
+    // 숲: 낮은 둔덕 두 층 위에 불탄 나무를 세운다. 화면이 시끄럽지 않게 나무 수를 줄이되 건너편에는 밤의 숲 실루엣을 남긴다.
+    // 카메라 쪽(+X)은 특히 성기게, 갈림길 전후 10m(maxHeight > 0)는 나무 없이 낮게 비운다.
     block.height = (0.5f + Hash(seed + 300) * 0.5f) * theme.heightScale;
     block.upper = (0.35f + Hash(seed + 900) * 0.45f) * theme.upperScale;
-    int maxTrees = MAX_TREES_PER_BLOCK;
+    int maxTrees = 0;
     if (block.kind == WallBlockKind::Collapsed)
     {
         block.height = std::clamp(block.height * 0.7f, 0.35f, 0.65f);
         block.upper = std::clamp(block.upper * 0.6f, 0.25f, 0.5f);
-        maxTrees = 1;
     }
     else if (block.kind == WallBlockKind::Cave)
     {
         block.height = std::clamp(2.5f + Hash(seed + 300) * 0.45f, 2.5f, 3.0f);
         block.upper = 0.8f + Hash(seed + 900) * 0.5f;
-        maxTrees = 1; // 굴 지붕 바깥쪽에만 나무 1그루.
     }
     else if (block.kind == WallBlockKind::Alcove)
     {
         block.height = std::clamp(block.height * 1.15f, 0.65f, 1.25f);
-        maxTrees = 2;
     }
     else if (block.kind == WallBlockKind::Narrow)
     {
         block.height = std::clamp(block.height * 1.45f, 0.85f, 1.55f);
         block.upper = std::clamp(block.upper * 1.5f, 0.65f, 1.35f);
+    }
+    if (block.maxHeight > 0.0f)
+    {
+        block.height = std::min(block.height, std::max(block.maxHeight * 0.35f, 0.45f));
+        block.upper = std::min(block.upper, std::max(block.maxHeight - block.height - 0.5f, 0.25f));
+        maxTrees = 0; // 갈림길 전후 10m는 양쪽 모두 낮고 트이게 비운다.
+    }
+    else if (block.side < 0.0f) // 건너편(-X): 밤의 숲 느낌을 남기되 2그루 이하로 정리.
+    {
+        if (block.kind == WallBlockKind::Narrow) { maxTrees = 2; }
+        else if (block.kind == WallBlockKind::Cave || block.kind == WallBlockKind::Collapsed) { maxTrees = 1; }
+        else { maxTrees = Hash(seed + 1310) < 0.52f ? 2 : 1; }
+    }
+    else // 카메라 쪽(+X): 길에 가까우므로 특히 성기게(장애물 직전 좁은 목만 1그루, 나머지는 약 1/3 덩어리에만 1그루).
+    {
+        if (block.kind == WallBlockKind::Narrow) { maxTrees = 1; }
+        else { maxTrees = Hash(seed + 1350) < 0.32f ? 1 : 0; }
     }
     if (block.side > 0.0f)
     {
@@ -861,19 +909,20 @@ static WallBlock MakeWallBlock(int index, int sideIndex, float halfWidth, float 
     }
 
     block.treeCount = 0;
+    float burnThreshold = block.side > 0.0f ? 0.65f : 0.45f; // 카메라 쪽 불 후보는 더 드물게.
     for (int t = 0; t < maxTrees; ++t)
     {
-        float offset = 0.3f + Hash(seed * 3 + t + 2100) * 1.8f;
+        float offset = 0.4f + Hash(seed * 3 + t + 2100) * 1.7f;
         if (block.kind == WallBlockKind::Cave) { offset = 1.55f + Hash(seed * 3 + t + 2100) * 0.9f; }
         else if (block.kind == WallBlockKind::Alcove) { offset = 1.25f + Hash(seed * 3 + t + 2100) * 1.0f; }
         float baseY = offset < 1.2f ? block.height : block.height + block.upper;
-        float treeZ = block.z + WALL_STEP * (static_cast<float>(t) + 0.2f + Hash(seed * 3 + t + 1500) * 0.6f) /
+        float treeZ = block.z + WALL_STEP * (static_cast<float>(t) + 0.25f + Hash(seed * 3 + t + 1500) * 0.5f) /
                       static_cast<float>(maxTrees);
-        float height = 2.6f + Hash(seed * 3 + t + 1800) * 1.6f;
+        float height = 2.4f + Hash(seed * 3 + t + 1800) * 1.5f;
         if (block.side > 0.0f) { height = std::min(height, CameraSideTreeLimit(block.inner + offset, baseY)); }
         if (height < MIN_TREE_HEIGHT) { continue; }
         block.trees[block.treeCount++] = {{block.side * (block.inner + offset), baseY, treeZ}, height,
-                                          Hash(seed * 3 + t + 1200) > 0.4f, seed * 3 + t + 5000};
+                                          Hash(seed * 3 + t + 1200) > burnThreshold, seed * 3 + t + 5000};
     }
     return block;
 }
@@ -1432,21 +1481,28 @@ void CanyonWallKindCounts(int counts[WALL_BLOCK_KIND_COUNT])
 
 void DrawBurningLog(const Hazard &hazard, float time)
 {
-    const glm::vec3 bark(0.2f, 0.12f, 0.08f), charred(0.08f, 0.06f, 0.05f);
+    // 밤의 어두운 재 바닥에서도 위험한 장애물로 먼저 보이게, 양 끝 자른 단면을 밝게 두고
+    // 윗면과 앞면에 넓은 발광 숯불 띠를 깐다(치수와 위치는 그대로).
+    const glm::vec3 bark(0.22f, 0.13f, 0.08f), cut(0.80f, 0.64f, 0.42f);
     glm::vec3 size = hazard.halfSize * 2.0f;
     const glm::mat4 base = glm::translate(glm::mat4(1.0f), hazard.position);
     DrawCube(base, {0, hazard.halfSize.y, 0}, size, bark);
-    for (float side : {-1.0f, 1.0f}) // 양 끝의 그을린 단면.
+    for (float side : {-1.0f, 1.0f}) // 양 끝의 밝은 단면(어두운 바닥에서도 통나무 폭이 또렷이 보인다).
     {
-        DrawCube(base, {side * (hazard.halfSize.x + 0.03f), hazard.halfSize.y, 0}, {0.06f, size.y * 0.8f, size.z * 0.8f}, charred);
+        DrawCube(base, {side * (hazard.halfSize.x + 0.03f), hazard.halfSize.y, 0}, {0.06f, size.y * 0.84f, size.z * 0.84f}, cut);
     }
-    // 갈라진 틈으로 보이는 숯불: 조각마다 다른 박자로 밝기와 크기가 일렁인다.
+    float pulse = 0.86f + 0.14f * std::sin(time * 5.2f);
+    // 윗면을 가로지르는 넓은 숯불 바닥 띠 + 다가오는 쪽(-Z) 앞면의 갈라진 불씨 틈.
+    DrawGlowCube(base, {0.0f, size.y + 0.015f, 0.0f}, {size.x * 0.92f, 0.055f, size.z * 0.70f}, glm::vec3(1.0f, 0.58f, 0.14f) * pulse);
+    DrawGlowCube(base, {0.0f, size.y * 0.64f, -hazard.halfSize.z - 0.015f}, {size.x * 0.84f, 0.12f, 0.03f},
+                 glm::vec3(1.0f, 0.68f, 0.18f) * pulse);
+    // 숯불 위에서 밝게 일렁이는 노란 불씨 조각 5개.
     for (int i = 0; i < 5; ++i)
     {
-        float flicker = 0.75f + 0.25f * std::sin(time * (7.0f + static_cast<float>(i) * 1.7f) + static_cast<float>(i));
+        float flicker = 0.86f + 0.14f * std::sin(time * (7.0f + static_cast<float>(i) * 1.7f) + static_cast<float>(i));
         float x = (static_cast<float>(i) - 2.0f) * hazard.halfSize.x * 0.4f;
-        DrawGlowCube(base, {x, size.y + 0.01f, (Hash(i + 500) - 0.5f) * size.z * 0.5f},
-                     {size.x * 0.14f * flicker, 0.06f, size.z * 0.35f}, glm::vec3(1.0f, 0.5f, 0.1f) * flicker);
+        DrawGlowCube(base, {x, size.y + 0.045f, (Hash(i + 500) - 0.5f) * size.z * 0.32f},
+                     {size.x * 0.19f * flicker, 0.085f, size.z * 0.54f}, glm::vec3(1.0f, 0.82f, 0.28f) * flicker);
     }
 }
 

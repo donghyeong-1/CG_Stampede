@@ -455,9 +455,9 @@
 - 무엇을 하는가: 5m 길이의 절벽 덩어리마다 기본·계단·기둥·움푹·무너짐·굴·폭포·좁은 목 8가지 중 하나의 종류를 정한다. 스테이지를 구역으로 나눠 구역마다 종류 비율·벽 높이·색 밝기가 달라지게 하고, 장애물 직전은 좁은 목, 직후 복귀 지점은 무너짐으로 강약을 둔다.
 - 왜 수업 방식으로 안 되는가: 수업 실습은 난수(`Random`)를 실행할 때마다 새로 뽑거나 모든 물체를 고정 배열에 미리 넣어 둔다. 절벽은 매 프레임 보이는 구간(`visibleStart ~ visibleEnd`)만 골라 그리면서도, 어느 구간을 건너뛰어 그려도, 그리고 그리기·불 위치 계산(`CanyonFireSpots`)·구조물 배치(`CanyonWallBlockShape`)·검증(`CanyonWallBoxes`) 중 누가 불러도 늘 똑같은 모양이 나와야 한다.
 - 동작 순서:
-  1) 구역 주제(`SetWallThemes`)와 장애물 강약(`SetWallReliefZones`) 표를 스테이지 시작 시 `Props.cpp:SetupWallThemes`가 채운다(표가 비어 있으면 스테이지 길이를 4등분한 기본 주제를 쓴다).
+  1) 구역 주제(`SetWallThemes`)와 장애물·갈림길 강약(`SetWallReliefZones`) 표를 스테이지 시작 시 `Props.cpp:SetupWallThemes`가 `state.legs[]`의 실제 구간 경계로 채운다(표가 비어 있으면 스테이지 길이를 4등분한 기본 주제를 쓰고, 훈련장은 단일 구역으로 둔다).
   2) `MakeWallBlock(index, sideIndex, ...)`은 덩어리 번호 `index`와 좌우 `sideIndex`(0 = 건너편 −X, 1 = 카메라 쪽 +X)만으로 `centerZ = zStart + (index + 0.5) × 5`를 구한다.
-  3) `RawBlockKind`가 먼저 `WallReliefZone` 표를 확인해 장애물 ±2m·표지판 자리면 큰 모양 회피(`avoidFeature = true`)를 켜고, 장애물 직전이면 `Narrow`, 직후 복귀 지점이면 `Collapsed`를 고른다.
+  3) `RawBlockKind`가 먼저 `WallReliefZone` 표를 확인해 갈림길 직전·직후 10m는 양쪽 모두 6m 이하(`maxHeight = 6.0`, 숲 나무 0그루)의 무너짐(`Collapsed`)으로, 장애물 ±2m·표지판 자리면 큰 모양 회피(`avoidFeature = true`)를 켜고, 장애물 직전이면 `Narrow`, 직후 복귀 지점이면 `Collapsed`를 고른다.
   4) 강제 종류가 없으면 `WallThemeAt(centerZ)`의 가중치 배열 `weights[0..7]`에서 제약에 걸리는 종류(카메라 쪽이나 회피 구역의 기둥·굴·폭포, 숲의 기둥·폭포)의 가중치를 0으로 만든 뒤, `pick = Hash(index × 2 + sideIndex + 1050) × total`로 누적 가중치에서 하나를 뽑는다(`Hash(n) = fract(sin(n × 12.9898) × 43758.5453)`).
   5) `PickBlockKind`는 건너편에서 기둥·굴·폭포가 바로 앞 번호(`index - 1`)의 `RawBlockKind`와 같으면 계단·기본으로 엇갈리게 바꿔 같은 큰 모양의 연속 반복을 막는다.
   6) 높이·안쪽 면·나무 배치·세부 상자(`DrawBasicBlock` ~ `DrawNarrowBlock`)도 모두 `seed = index × 2 + sideIndex`의 `Hash`만으로 결정한다. 카메라 쪽(+X)은 모든 상자의 윗면을 시선 높이 `1.3 + 2 × (minX - 3.2) - 0.25`(최대 6.8m) 아래로 자른다.
