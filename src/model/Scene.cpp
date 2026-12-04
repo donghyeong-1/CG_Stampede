@@ -197,6 +197,7 @@ struct LegView
     float zMin, zMax;
     int leg;
     bool preview;
+    float xMin; // 이보다 -X 쪽은 그리지 않는다(지나온 구간의 건너편).
 };
 static constexpr int MAX_LEG_VIEWS = MAX_CLIP_BANDS + 1;
 
@@ -207,9 +208,9 @@ static int CollectLegViews(const GameState &state, float behind, float ahead, Le
     int count = 0;
     const float focusZ = state.player.position.z;
     const int legCount = std::max(state.legCount, 1), playerLeg = LegOf(state, focusZ);
-    auto add = [&](const glm::mat4 &matrix, float zMin, float zMax, int leg, bool preview)
+    auto add = [&](const glm::mat4 &matrix, float zMin, float zMax, int leg, bool preview, float xMin = -1.0e9f)
     {
-        if (count < MAX_LEG_VIEWS && zMin < zMax) { views[count++] = {matrix, zMin, zMax, leg, preview}; }
+        if (count < MAX_LEG_VIEWS && zMin < zMax) { views[count++] = {matrix, zMin, zMax, leg, preview, xMin}; }
     };
     for (int leg = 0; leg < legCount; ++leg)
     {
@@ -229,8 +230,15 @@ static int CollectLegViews(const GameState &state, float behind, float ahead, Le
         }
         float zMin = leg == 0 ? -1.0e9f : track.zStart, zMax = leg == legCount - 1 ? 1.0e9f : track.zEnd;
         float lo = std::max(zMin, focusZ - behind), hi = std::min(zMax, focusZ + ahead);
-        if (leg < playerLeg) { lo = std::max(lo, track.zEnd - PASSED_LEG_VISIBLE); }
-        add(LegMatrix(state, leg), lo, hi, leg, false);
+        // 지나온 구간: 갈림길에서 PASSED_LEG_VISIBLE만. 왼쪽으로 꺾은 뒤에는 지나온 구간이 카메라 쪽(진행 방향의 왼쪽 뒤)에
+        // 놓여, 그 구간의 건너편(-X) 절벽과 구조물이 카메라 바로 옆에서 화면 왼쪽을 덮는다. 그쪽은 길 바깥만 그리지 않는다.
+        float xMin = -1.0e9f;
+        if (leg < playerLeg)
+        {
+            lo = std::max(lo, track.zEnd - PASSED_LEG_VISIBLE);
+            if (state.legs[leg + 1].turn < 0) { xMin = -FLOOR_HALF_WIDTH; }
+        }
+        add(LegMatrix(state, leg), lo, hi, leg, false, xMin);
         if (nearJunction) // 고르지 않은 쪽 길.
         {
             add(BranchMatrix(state, leg, -track.turn), track.zStart, track.zStart + BRANCH_PREVIEW_LENGTH + BRANCH_BLOCK_DEPTH, leg, true);
@@ -246,6 +254,7 @@ static WorldClip MakeLegClip(const LegView views[], int count, int index)
     clip.enabled = true;
     clip.zMin = views[index].zMin;
     clip.zMax = views[index].zMax;
+    clip.xMin = views[index].xMin;
     clip.bandHalfWidth = CLIP_BAND_HALF_WIDTH;
     for (int i = 0; i < count && clip.bandCount < MAX_CLIP_BANDS; ++i)
     {

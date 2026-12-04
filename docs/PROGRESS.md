@@ -15,7 +15,6 @@
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v3.md` 통합(W0 완료, W1 진행) | `docs/PROGRESS.md`, `plan_v3.md`, 병합 시 공용 파일 | 2026-12-04 |
 | Codex 작업자 W2-모드·캐릭터 (작업 트리 `v3-rules`) | 기록 모드와 캐릭터의 화면 연결: 타이틀 메뉴, 기록 모드 HUD·결과, 캐릭터 판, 플레이 가능한 토끼 모델, 해금 표시, 저장 연결 | `src/ui/`(`WorldGuides.*` 제외), `src/core/Game.*`(진행 부분만), `src/main.cpp`(옵션), `src/model/Rabbit.*`, `tools/make_ui_textures.py`, `assets/textures/ui/` | 2026-12-04 |
-| Claude 작업자 W1-화면 (작업 트리 `v3-track`) | 병합(기록 모드·토끼·절벽) 뒤 꺾이는 길 맞춤, 사거리 `JumpRange`, 캐릭터 그림 | `src/render/`, `src/model/Track.*`·`Scene.cpp`·`Sky.*`·`Shadows.*`·`Junction.*`, `src/logic/Camera.*`·`Picking.*`, `src/ui/WorldGuides.cpp`, `src/fx/`, `src/core/Game.cpp`, `src/main.cpp` | 2026-12-04 |
 | Gemini 작업자 W2 (Antigravity, 작업 트리 `v3-cliffs`) | 절벽 주제를 실제 구간에 맞춤, 밤 스테이지의 들소·통나무 대비, 숲 스테이지 정리, 새 문구 표, `docs/AI_LOG.md` 초안 | `src/model/Models.*`·`Props.*`, `docs/reviews/`, `docs/AI_LOG.md` | 2026-12-04 |
 
 ## 다음 할 일
@@ -85,6 +84,15 @@
 | 2026-12-04 | 수업 방식 정렬은 클래스·네임스페이스 전환까지 전부 한다. 장수현 담당 폴더(`render/`, `model/`, `ui/`)도 함께 고친다. 보고서·발표자료는 사용자가 따로 지시할 때 시작한다 | 사용자 확정 |
 
 ## 작업 로그 (최신순)
+
+### 2026-12-04 밤 · Claude 작업자 W1-화면 — 574e100(기록 모드·토끼·절벽) 병합과 맞춤
+- 한 일: `refactor/course-style`(574e100)을 `donghyeong-1/v3-track`에 병합하고 충돌(`Game.h/.cpp`, `Scene.cpp`, 문서)을 양쪽 다 살려 풀었다.
+  - 기록 모드 시작(`EnterRecord`)과 바퀴 넘어감에서 `ResetTurnBlend` + `SnapCamera`(새 바퀴 첫 구간 방향으로 바로). 바퀴가 넘어간 순간은 구간 변화로 바닥을 한 번 더 만들지 않는다. `TogglePause`의 `ClearInputBuffer`는 한 번만.
+  - `DrawPlayerCharacter`에 탄 동물의 그리기 행렬. 사거리 원·맞는 동물 화살표·피킹 사거리를 `JumpRange(state)`로(토끼 6.5m). 미니맵 표식을 캐릭터에 맞춤(원숭이는 그대로, 토끼는 토끼 얼굴).
+  - 조정자가 본 "꺾은 직후 화면 왼쪽 아래 1/3을 덮는 절벽": 왼쪽으로 꺾으면 지나온 구간의 건너편(-X) 절벽이 카메라 옆에 놓여서였다. 그 구간의 x < -4.7m는 그리지 않는다(`WorldClip::xMin`).
+  - 자동 플레이 출력에 바퀴 넘어간 시각(`lap N at …s`)을 더했다.
+- 검증: Release·Debug 경고 0, `--selftest` 96개 통과, `--savetest` OK, `--proptest` 0(갈림길 높이 포함), `--tracktest` OK. 완주(체력 3): 기본 경로 73.2 / 83.4 / 91.0 / 훈련장 16.3초, 경로 LLL·RRR·LRL × 스테이지 1·2·3 모두 성공. `--autoplay --record 7`: 첫 바퀴 세 갈림길을 꺾고 87.0초에 바퀴가 넘어가며(268m, 체력 3) 카메라가 쓸려 가지 않는다. 토끼(`--character rabbit`) HUD·미니맵·사거리 원 확인. 성능 `--fps --autoplay --stage 2 --exit-after 25` 세 번: draws 1,380~1,392, 평균 0.81~0.86ms(끝까지 LRL 1,463번 0.85ms).
+- 다음 에이전트 참고: 미니맵은 기획대로 지금 구간을 편 모양이고 구간이 바뀔 때 카메라 방향각을 따라 0.4초에 돈다(튀지 않음).
 
 ### 2026-12-04 밤 · Claude 작업자 W1-화면 (작업 트리 `v3-track`, 브랜치 `donghyeong-1/v3-track`) — 꺾이는 길 그리기
 - 한 일: 규칙은 곧은 길 그대로 두고 그릴 때만 구간 행렬로 길을 꺾었다(plan_v3.md 3장). 규칙 쪽 병합본(b3bf3ab)을 받아 실제 구간 4개로 검증했다.

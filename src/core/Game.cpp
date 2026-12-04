@@ -675,6 +675,7 @@ static void UpdatePlaying(float dt)
         ResetTurnBlend();
         SnapCamera();
         shakeLeft = 0.0f;
+        if (autoPlay) { std::cout << "lap " << now.lap << " at " << elapsed << "s" << std::endl; }
         gameState.notice = EXTENSION_COPY.newLap;
         gameState.noticeLeft = 1.55f;
         sound = Sfx::Start;
