@@ -13,7 +13,7 @@ const glm::vec4 UI_SCORCH_INK(0.55f, 0.14f, 0.08f, 1.0f);
 const glm::vec4 UI_LEAF_INK(0.2f, 0.33f, 0.09f, 1.0f);
 
 const ExtensionCopy EXTENSION_COPY{
-    "기록", "기록 결과", "같은 길", "새 바퀴", "새 기록", "토끼 해금", "한쪽으로 붙었어야지!", "원숭이", "토끼",
+    "기록", "기록 끝", "같은 길", "새 바퀴", "새 기록!", "토끼 등장!", "갈림길에선 옆으로 붙었어야지!", "원숭이", "토끼",
 };
 
 std::string DistanceText(float distance)
