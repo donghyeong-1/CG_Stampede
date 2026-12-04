@@ -241,6 +241,8 @@ static int SweepJunction(int stageIndex, int junction, int turn, float x, int &f
             mount.position.x = 0.0f;
         }
         UpdateTurnBlend(state, dt);
+        float forkDistance = NextForkDistance(state);
+        UpdateForkView(forkDistance >= 0.0f && forkDistance <= CAMERA_FORK_VIEW_DISTANCE, dt); // Game.cpp와 같은 갈림길 앞 시선.
         FollowCamera(followPoint(), dt, PlayerLegYaw(state));
         SceneRockInverses(state, rocks, inverses);
         glm::vec3 eye = CameraEye();
@@ -286,6 +288,86 @@ static void TestCameraSweep()
     }
     std::printf("    camera sweep: %d frames, %d bad\n", totalFrames, totalBad);
     Check(totalBad == 0, "카메라: 갈림길을 꺾는 동안 카메라가 바위 속에 들어가거나 원숭이·탄 동물이 가려지는 프레임이 없다");
+}
+
+// 갈림길 앞 카메라(V7): 모든 스테이지의 모든 갈림길에서 탄 동물이 갈림길 d m 앞(길 가운데·양옆 2m)에 있을 때, 시선 옮김을 다 한
+// 카메라(SetForkView(1))로 두 표지판의 가운데와 원숭이·탄 동물을 화면 좌표로 옮겨 본다. 30m 앞에서 두 표지판의 가운데가 화면 안에
+// 있고, 어느 거리에서나 원숭이는 화면 위에서 75% 안(아래 4분의 1 선 위), 탄 동물 몸통은 화면 안에 있어야 한다.
+static void TestForkSignView()
+{
+    const int sizes[2][2]{{1280, 720}, {800, 600}};
+    int signMiss = 0, riderMiss = 0, cases = 0;
+    int topSeen[2]{}, centerSeen[2]{}, signCases = 0; // 30m 앞, 시선 옮김 전(0)·후(1): 판 가운데·윗변이 화면 안인 수(비교용 출력).
+    float lowestRider = 0.0f;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        GameState state;
+        BuildStage(state, stage);
+        for (int junction = 1; junction < state.legCount; ++junction)
+        {
+            for (int k = 1; k < junction; ++k) { state.legs[k].turn = k % 2 == 1 ? -1 : 1; }
+            state.legIndex = junction - 1;
+            glm::vec3 centers[2];
+            ForkSignCenters(state, junction, centers);
+            const glm::mat4 base = LegMatrix(state, junction - 1);
+            for (float ahead : {35.0f, 30.0f, 20.0f, 10.0f})
+            {
+                for (float x : {-2.0f, 0.0f, 2.0f})
+                {
+                    Animal mount = MakeAnimal(0, AnimalType::Bison, x, state.legs[junction - 1].zEnd - ahead, 3.0f, 0);
+                    state.player.position = RiderPosition(mount);
+                    glm::vec3 follow = state.player.position;
+                    follow.y = 1.3f + (std::max(follow.y, 0.0f) - 1.3f) * 0.25f; // Game.cpp CameraTarget과 같은 식.
+                    ResetTurnBlend();
+                    ResetCamera(glm::vec3(base * glm::vec4(follow, 1.0f)), PlayerLegYaw(state));
+                    SetForkView(1.0f);
+                    for (const auto &size : sizes)
+                    {
+                        glm::mat4 viewProjection = ProjectionMatrix(size[0], size[1]) * ViewMatrix();
+                        auto ndc = [&](const glm::vec3 &rule, bool &front) {
+                            glm::vec4 clip = viewProjection * base * glm::vec4(rule, 1.0f);
+                            front = clip.w > 0.0f;
+                            return glm::vec3(clip) / clip.w;
+                        };
+                        bool front = false;
+                        auto onScreen = [&](const glm::vec3 &rule) {
+                            glm::vec3 p = ndc(rule, front);
+                            return front && std::abs(p.x) <= 1.0f && std::abs(p.y) <= 1.0f;
+                        };
+                        if (ahead == 30.0f)
+                        {
+                            for (int view = 0; view < 2; ++view)
+                            {
+                                SetForkView(static_cast<float>(view));
+                                viewProjection = ProjectionMatrix(size[0], size[1]) * ViewMatrix();
+                                for (const glm::vec3 &center : centers)
+                                {
+                                    bool seen = onScreen(center);
+                                    centerSeen[view] += seen ? 1 : 0;
+                                    topSeen[view] += onScreen(center + glm::vec3(0.0f, 1.3f, 0.0f)) ? 1 : 0; // 판 윗변(높이 3.05m)
+                                    if (view == 1 && !seen) { ++signMiss; }
+                                }
+                            }
+                            signCases += 2;
+                        }
+                        glm::vec3 rider = ndc(state.player.position + glm::vec3(0.0f, 0.35f, 0.0f), front);
+                        glm::vec3 body = ndc(mount.position + glm::vec3(0.0f, mount.halfSize.y, 0.0f), front);
+                        float riderFromTop = (1.0f - rider.y) * 0.5f; // 0 = 위, 1 = 아래.
+                        lowestRider = std::max(lowestRider, riderFromTop);
+                        if (riderFromTop > 0.75f || std::abs(rider.x) > 1.0f || std::abs(body.x) > 1.0f || std::abs(body.y) > 1.0f) { ++riderMiss; }
+                        ++cases;
+                    }
+                }
+            }
+        }
+    }
+    SetForkView(0.0f);
+    std::printf("    fork sign view: %d cases, signs off-screen at 30m %d, rider below 3/4 or off-screen %d, lowest rider %.0f%% from top\n",
+                cases, signMiss, riderMiss, static_cast<double>(lowestRider * 100.0f));
+    std::printf("    signs at 30m (%d): center on screen %d -> %d, top edge on screen %d -> %d (before -> after fork view)\n", signCases,
+                centerSeen[0], centerSeen[1], topSeen[0], topSeen[1]);
+    Check(signMiss == 0, "갈림길 카메라: 30m 앞에서 두 표지판의 가운데가 화면 안(1280×720, 800×600, 길 가운데·양옆)");
+    Check(riderMiss == 0, "갈림길 카메라: 시선을 옮겨도 원숭이는 화면 아래 4분의 1 선 위, 탄 동물 몸통은 화면 안");
 }
 
 static void TestTurnRate()
@@ -383,6 +465,7 @@ int RunTrackTest()
     TestPicking();
     TestTurnRate();
     TestCameraSweep();
+    TestForkSignView();
     TestBackSeats();
     ResetCamera(glm::vec3(0.0f), 0.0f);
     std::printf("%s (%d failed)\n", failures == 0 ? "TRACKTEST OK" : "TRACKTEST FAILED", failures);

@@ -21,6 +21,8 @@ void DrawJunction(const GameState &state, int leg);
 // 험한 쪽은 위험 판(들소) + 아기 얼굴 판, 쉬운 쪽은 안전 판. 험한 쪽이 없는 갈림길은 첫 장애물에 맞는 동물 그림과 화살표.
 // sink: 꺾은 뒤 지나온 구간과 함께 가라앉히는 깊이(m, 0이면 제자리).
 void DrawForkSigns(const GameState &state, int leg, float sink);
+// 검증(--tracktest)용: 갈림길 leg 표지판 두 장의 가운데(앞 구간의 규칙 좌표). [0] = 왼쪽 길(+X) 판, [1] = 오른쪽 길(-X) 판.
+void ForkSignCenters(const GameState &state, int leg, glm::vec3 centers[2]);
 // 고르지 않은 쪽(또는 아직 고르지 않은) 길의 미리 보기 끝(갈림길에서 BRANCH_VIEW_LENGTH)을 가리는 흙먼지 안개.
 // 부모는 그 미리 보기 길의 행렬(BranchMatrix)이고 좌표는 그 구간의 규칙 좌표다.
 void DrawBranchBlock(const GameState &state, int leg);

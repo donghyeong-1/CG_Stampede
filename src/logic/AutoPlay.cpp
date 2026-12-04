@@ -1144,6 +1144,59 @@ static void TestFirstMeeting()
         StepSimulation(bot, DT);
     }
     Check(first && opened == 1 && bot.resultSuccess, "첫 만남 안내: 스테이지 2의 불길은 처음 한 번만 멈추고 안내");
+
+    // 안내는 종류마다 한 번만: 스테이지 1 험한 길 → 이어서 스테이지 2 험한 길(같은 hintsShown), 그다음 기록 모드.
+    int opens[HINT_KIND_COUNT]{};
+    bool frozen = true, oncomerSafe = true;
+    auto runCounting = [&](GameState &game, float limit) {
+        bool wasOpen = false;
+        for (float t = 0.0f; t < limit && game.mode == GameMode::Playing; t += DT)
+        {
+            bool open = game.tutorial.panelOpen;
+            if (open && !wasOpen && game.tutorial.hint >= 0 && game.tutorial.hint < HINT_KIND_COUNT) { ++opens[game.tutorial.hint]; }
+            if (open && game.tutorial.hint == ONCOMING_HINT)
+            {
+                // 종이가 떠 있는 동안 규칙이 멈춘다: 마주 오는 동물이 움직이지 않고, 켜진 동물이 부딪히기까지 ONCOMER_REACT_TIME 가까이 남았다.
+                GameState copy = game;
+                StepSimulation(copy, DT);
+                for (size_t i = 0; i < game.oncomers.size(); ++i) { frozen = frozen && copy.oncomers[i].position.z == game.oncomers[i].position.z; }
+                for (const Oncomer &oncomer : game.oncomers)
+                {
+                    if (!oncomer.active || oncomer.passed) { continue; }
+                    float gap = oncomer.position.z - oncomer.halfSize.z - (game.player.position.z + 1.1f);
+                    oncomerSafe = oncomerSafe && gap / (RIDER_SPEED * game.speedScale * 2.0f + oncomer.speed) > 1.0f;
+                }
+            }
+            wasOpen = open;
+            AutoPlayStep(game);
+            StepSimulation(game, DT);
+        }
+    };
+    SetAutoPlayPath("hard");
+    GameState story = NewStage(0);
+    runCounting(story, 300.0f);
+    bool storyClear = story.resultSuccess && story.player.hp == START_HP && story.rescueCount == BABIES_PER_STAGE;
+    unsigned int shown = story.hintsShown;
+    story = GameState();
+    story.hintsShown = shown;
+    BuildStage(story, 1);
+    story.mode = GameMode::Playing;
+    runCounting(story, 300.0f);
+    storyClear = storyClear && story.resultSuccess && story.player.hp == START_HP;
+    SetAutoPlayPath(nullptr);
+    GameState record;
+    record.hintsShown = story.hintsShown;
+    StartRecordRun(record, 7u);
+    record.mode = GameMode::Playing;
+    runCounting(record, 60.0f);
+    bool once = true;
+    for (int count : opens) { once = once && count <= 1; }
+    std::cout << "  첫 만남 안내 횟수: 갈림길 " << opens[FORK_HINT] << ", 불길 " << opens[static_cast<int>(ObstacleType::FireWall)] << ", 아기 "
+              << opens[RESCUE_HINT] << ", 마주 오는 애 " << opens[ONCOMING_HINT] << ", 묘기 " << opens[TRICK_HINT] << "\n";
+    Check(once && storyClear && opens[FORK_HINT] == 1 && opens[RESCUE_HINT] == 1 && opens[ONCOMING_HINT] == 1 && opens[TRICK_HINT] == 1 &&
+              opens[static_cast<int>(ObstacleType::FireWall)] == 1 && record.player.hp == START_HP,
+          "첫 만남 안내: 종류마다 한 번만(갈림길·불길·아기·마주 오는 애·묘기), 봇이 닫고 무피해로 진행");
+    Check(frozen && oncomerSafe, "마주 오는 애 안내: 종이가 떠 있는 동안 멈추고, 닫은 뒤에도 피할 시간이 남는다");
 }
 
 static void TestLayoutRules()

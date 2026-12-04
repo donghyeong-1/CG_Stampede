@@ -9,6 +9,7 @@ enum class Sfx
     Start, Jump, Land, Leap, Charge, RockBreak, LogBreak, Hurt, Clear, Fail, Pause, Spray, Splash,
     Hoof1, Hoof2, Hoof3, Fork, Rescue, BabyCry, Oncoming, TrickStart, TrickDone, Score,
     MenuMove, MenuSelect, MenuLocked, Lap, NewRecord, FireOut, RiverCross, Ambience, LeapLand, Countdown,
+    HippoRush, // V7: 하마 가속(파일이 없으면 들소의 charge를 낸다).
     Count
 };
 
@@ -16,17 +17,24 @@ enum class Sfx
 void PlaySfx(Sfx sfx, float gain = 1.0f, float pitch = 1.0f);
 // 발굽 소리 한 번: 파일 3개를 돌려 가며, 낼 때마다 높낮이 ±1반음·크기 ±2dB를 바꾼다. animal은 AnimalType 번호(종류마다 음색이 조금 다르다).
 void PlayHoof(int animal);
+// 아기 동물 소리(V7): kind는 BabyKind 번호(0~8). happy면 구한 순간의 기쁜 소리(baby_<종류>_happy.wav, 없으면 내지 않는다),
+// 아니면 울음(baby_<종류>_cry.wav, 없으면 공통 baby_cry). gain은 기본 크기(울음 0.5, 기쁜 소리 0.6)에 곱하는 배율.
+void PlayBabyVoice(int kind, bool happy, float gain = 1.0f, float pitch = 1.0f);
 // 주변음(불 타는 소리 + 바람, 반복)의 크기: 0이면 멈춘다(일시정지), 1이면 플레이 중의 크기. 섞개가 부드럽게 옮겨 간다.
 void SetAmbienceLevel(float level);
 
 // 배경 음악(assets/sounds/music_<이름>.wav, 끝에서 처음으로 이어 반복). 순서는 Sound.cpp의 MUSIC_FILES와 같다.
 enum class Music { Menu, Stage1, Stage2, Stage3, Count };
 // 곡을 바꾼다(같은 곡이면 그대로 이어 간다). 바뀌면 약 0.6초 동안 앞 곡은 줄고 새 곡은 처음부터 커진다(크로스페이드).
-// 파일이 없으면 음악 없이 조용히 넘어간다.
+// 파일이 없으면 음악 없이 조용히 넘어간다. 둘째 부분(music_<이름>_b.wav)이 있으면 첫째 부분이 끝나기 0.6초 전부터
+// 둘째 부분으로 겹쳐 넘어가고, 둘째가 끝나면 다시 첫째로 돌아간다(A → B → A …). 없으면 첫째만 되풀이한다.
 void PlayMusic(Music music);
 // 음악 크기 배율(1 = 기본, 일시정지·안내 종이·결과 화면에서는 낮춘다). 섞개가 약 0.3초에 걸쳐 부드럽게 옮겨 간다.
 void SetMusicLevel(float level);
 void SetSoundMuted(bool muted);
+// 전체 소리 크기(0 ~ 1). 섞개의 마지막 단계(누르기 뒤, 장치로 보내기 직전)에 곱해 음악·주변음·효과음이 함께 줄어든다.
+// 섞개가 약 0.05초에 걸쳐 부드럽게 옮겨 가 바꾸는 순간 딸깍 소리가 나지 않는다.
+void SetMasterVolume(float volume);
 // 프로그램을 끝낼 때 한 번: 섞개 스레드를 멈추고 장치를 닫는다.
 void ShutdownSound();
 // --soundtest: 창 없이 모든 소리와 음악을 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 효과음 전부 + 주변음 + 음악

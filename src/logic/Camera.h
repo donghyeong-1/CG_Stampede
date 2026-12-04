@@ -21,6 +21,12 @@ extern glm::vec3 cameraUp;
 void ResetCamera(const glm::vec3 &target, float yaw = 0.0f);
 // 추적 대상 쪽으로 지수 보간으로 부드럽게 따라간다. 방향각도 같은 방식으로 CAMERA_TURN_RATE 빠르기로 돌린다(프레임 속도와 무관).
 void FollowCamera(const glm::vec3 &target, float dt, float yaw = 0.0f);
+// 갈림길 앞 시선(V7): 다음 갈림길이 CAMERA_FORK_VIEW_DISTANCE 안이면 forkAhead = true. 시선을 진행 방향으로 조금 더 앞으로
+// 옮겨(눈은 그대로) 갈림길 벽의 표지판이 멀리서 보이게 한다. CAMERA_FORK_VIEW_TIME초에 걸쳐 부드럽게 옮기고, 지나면 되돌린다.
+void UpdateForkView(bool forkAhead, float dt);
+// 옮김 진행(0 ~ 1)을 바로 정한다(시작·재시작·검사용). ForkView는 지금 값.
+void SetForkView(float amount);
+float ForkView();
 // 지금 카메라의 방향각(보간 중인 값). 미니맵이 위쪽을 진행 방향으로 돌릴 때 쓴다.
 float CameraYaw();
 // 화면 흔들림 오프셋(매 프레임 지정, 0이면 없음). 눈 위치와 바라보는 점에 함께 더한다.

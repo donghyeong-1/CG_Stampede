@@ -138,10 +138,18 @@ static glm::vec3 CameraTargetWorld()
     return glm::vec3(PlayerDrawBase(gameState) * glm::vec4(CameraTarget(), 1.0f));
 }
 
+// 다음 갈림길이 가까운가(카메라가 표지판 쪽으로 조금 더 멀리 볼 때. 플레이 화면에서만).
+static bool ForkAhead()
+{
+    float distance = NextForkDistance(gameState);
+    return gameState.mode == GameMode::Playing && distance >= 0.0f && distance <= CAMERA_FORK_VIEW_DISTANCE;
+}
+
 // 카메라를 보간 없이 바로 옮긴다(시작·재시작·복귀처럼 순간 이동한 때. 지수 보간으로 쓸려 가지 않게).
 static void SnapCamera()
 {
     UpdateTurnBlend(gameState, 0.0f);
+    SetForkView(ForkAhead() ? 1.0f : 0.0f);
     ResetCamera(CameraTargetWorld(), PlayerLegYaw(gameState));
 }
 
@@ -221,6 +229,28 @@ static void RestartStage()
     else { EnterIntro(gameState.stageIndex, COUNTDOWN_TIME); }
 }
 
+// ── 소리 크기 ──
+static float volumeBadgeLeft = 0.0f; // 화면 위쪽 스피커 판을 보여 줄 남은 시간(초).
+
+static void ApplyVolume()
+{
+    gameState.save.volume = std::clamp(gameState.save.volume, 0, VOLUME_STEP_COUNT - 1);
+    SetMasterVolume(VOLUME_LEVELS[gameState.save.volume]);
+}
+
+// 소리 크기 단계를 바꾼다: step +1 = 한 단계 작게, -1 = 한 단계 크게(양 끝에서 멈춘다). wrap이면 끔 다음에 크게로 돌아간다(일시정지 메뉴).
+static void ChangeVolume(int step, bool wrap)
+{
+    int level = gameState.save.volume + step;
+    level = wrap ? (level + VOLUME_STEP_COUNT) % VOLUME_STEP_COUNT : std::clamp(level, 0, VOLUME_STEP_COUNT - 1);
+    volumeBadgeLeft = VOLUME_BADGE_TIME;
+    if (level == gameState.save.volume) { return; }
+    gameState.save.volume = level;
+    ApplyVolume();
+    PlaySfx(Sfx::MenuMove); // 바뀐 크기로 한 번 들려준다.
+    if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+}
+
 static void TogglePause()
 {
     ClearInputBuffer(gameState); // 멈추기 전에 눌러 둔 Space·클릭이 풀린 뒤에 실행되지 않게.
@@ -272,6 +302,7 @@ static void ActivateMenuItem(const MenuItem &item)
     case MenuAction::PlayStage: EnterIntro(item.stage, INTRO_TIME + COUNTDOWN_TIME); break;
     case MenuAction::Back: EnterTitle(); break;
     case MenuAction::Resume: gameState.paused = false; break;
+    case MenuAction::Volume: ChangeVolume(1, true); break; // 크게 → 보통 → 작게 → 끔 → 크게.
     case MenuAction::Restart: RestartStage(); break;
     case MenuAction::SkipTutorial:
         // 훈련장 일시정지 메뉴: 튜토리얼을 마친 것으로 기록하고 스테이지 선택으로 간다(검증 실행 중에는 파일에 쓰지 않는다).
@@ -464,6 +495,13 @@ static void ShowV4PlayPreview(const std::string &screen)
         EnterPreviewHardLeg(0);
         MovePreviewMount(0.0f, gameState.legs[0].zEnd - 12.0f);
     }
+    // 갈림길 앞 카메라 확인(V7): 첫 갈림길 35·30·20·10m 앞(fork-approach-35 …). 그 구간의 장애물은 모두 지난 것으로 둔다.
+    for (int ahead : {35, 30, 20, 10})
+    {
+        if (screen != "fork-approach-" + std::to_string(ahead)) { continue; }
+        EnterPreviewHardLeg(0);
+        MovePreviewMount(0.0f, gameState.legs[0].zEnd - static_cast<float>(ahead));
+    }
     if (screen == "aim-near") { previewAim = 1; }
     if (screen == "aim-far") { previewAim = 2; }
     if (screen == "aim-none") { previewAim = 3; }
@@ -528,6 +566,17 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         StartJump(gameState, gameState.animals[1].id);
     }
     if (screen == "pause") { gameState.paused = true; }
+    if (screen == "pause-volume") // 일시정지 메뉴의 소리 판(보통 = 두 칸)과 위쪽 스피커 판을 함께.
+    {
+        gameState.paused = true;
+        gameState.save.volume = 1;
+        volumeBadgeLeft = 1.0e9f;
+    }
+    if (screen == "volume") // 플레이 화면 위쪽 스피커 판(작게 = 한 칸)이 계속 떠 있게.
+    {
+        gameState.save.volume = 2;
+        volumeBadgeLeft = 1.0e9f;
+    }
     ShowV4PlayPreview(screen);
     // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
     const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
@@ -552,9 +601,12 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.hint = static_cast<int>(screen == "hint-fire" ? ObstacleType::FireWall : ObstacleType::River);
         gameState.tutorial.panelOpen = true;
     }
-    if (screen == "hint-fork")
+    // 갈림길·아기 구조·마주 오는 애·묘기 안내 종이(hint-fork, hint-rescue, hint-oncoming, hint-trick).
+    const char *hintScreens[]{"hint-fork", "hint-rescue", "hint-oncoming", "hint-trick"};
+    for (int i = 0; i < 4; ++i)
     {
-        gameState.tutorial.hint = FORK_HINT;
+        if (screen != hintScreens[i]) { continue; }
+        gameState.tutorial.hint = FORK_HINT + i;
         gameState.tutorial.panelOpen = true;
     }
     // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water, -fork. 그냥 fail은 착지 실패.
@@ -613,6 +665,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     RefreshMousePosition(window);
     if (saveEnabled) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
+    ApplyVolume(); // 저장해 둔 소리 크기 단계(없으면 크게).
     gameState.character = options.character.value_or(gameState.save.character);
     if (!options.character && gameState.character == Character::Rabbit && !gameState.save.rabbitUnlocked)
     {
@@ -663,6 +716,17 @@ static bool IsConfirmKey(int key)
 void KeyCallback(GLFWwindow *window, int key, int, int action, int)
 {
     if (action != GLFW_PRESS) { return; }
+    // 소리 크기는 어느 화면에서나: - 키(숫자판 -) 한 단계 작게, = 키(숫자판 +) 한 단계 크게.
+    if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)
+    {
+        ChangeVolume(1, false);
+        return;
+    }
+    if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)
+    {
+        ChangeVolume(-1, false);
+        return;
+    }
     if (HandleMenuKey(key)) { return; }
     switch (gameState.mode)
     {
@@ -774,7 +838,7 @@ void InputProcess(GLFWwindow *window, float)
 }
 
 // ── 갱신 ──
-// 탑승 동물의 능력 시작 소리: 가젤 도약, 들소 돌진, 코끼리 물 뿌리기, 하마 가속(돌진 소리 재사용).
+// 탑승 동물의 능력 시작 소리: 가젤 도약, 들소 돌진, 코끼리 물 뿌리기, 하마 가속(hippo_rush. 파일이 없으면 돌진 소리).
 static Sfx AbilitySound(AnimalType type)
 {
     switch (type)
@@ -782,7 +846,7 @@ static Sfx AbilitySound(AnimalType type)
     case AnimalType::Gazelle: return Sfx::Leap;
     case AnimalType::Bison: return Sfx::Charge;
     case AnimalType::Elephant: return Sfx::Spray;
-    case AnimalType::Hippo: return Sfx::Charge;
+    case AnimalType::Hippo: return Sfx::HippoRush;
     }
     return Sfx::Count;
 }
@@ -810,7 +874,7 @@ static void UpdateCreatureSounds(const WatchState &before, const WatchState &now
         float dx = baby.position.x - player.x, dz = baby.position.z - player.z;
         if (dx * dx + dz * dz > 12.0f * 12.0f) { continue; }
         float r = 0.5f + 0.5f * std::sin(elapsed * 12.9898f + static_cast<float>(i) * 4.1f); // 0~1, 울음마다 조금 다르게.
-        PlaySfx(Sfx::BabyCry, 1.0f, 0.95f + 0.15f * r);
+        PlayBabyVoice(static_cast<int>(baby.kind), false, 1.0f, 0.95f + 0.15f * r); // 그 종류의 울음(없으면 공통 울음).
         cryCooldown = 1.4f + 1.0f * r;
         return;
     }
@@ -885,6 +949,14 @@ static void UpdatePlaying(float dt)
     if (now.rescues > before.rescues)
     {
         PlaySfx(Sfx::Rescue);
+        // 방금 구한 아기(구한 시각이 가장 늦은 아기)의 기쁜 소리를 함께(파일이 없으면 rescue만).
+        const Baby *saved = nullptr;
+        for (int i = 0; i < gameState.babyCount; ++i)
+        {
+            const Baby &baby = gameState.babies[i];
+            if (baby.rescued && (!saved || baby.rescueTime > saved->rescueTime)) { saved = &baby; }
+        }
+        if (saved) { PlayBabyVoice(static_cast<int>(saved->kind), true); }
         if (record) { PlaySfx(Sfx::Score, 0.8f, 1.1f); }
     }
     if (now.oncomersAwake > before.oncomersAwake) { PlaySfx(Sfx::Oncoming); }
@@ -961,7 +1033,11 @@ static void UpdatePlaying(float dt)
     // (plan_v3.md E2: 복귀 때 카메라가 쓸려 가지 않게).
     UpdateTurnBlend(gameState, dt);
     if (std::abs(player.position.z - before.player.position.z) > 3.0f) { SnapCamera(); }
-    else { FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState)); }
+    else
+    {
+        UpdateForkView(ForkAhead(), dt); // 갈림길 40m 앞부터 0.6초에 걸쳐 조금 더 멀리 본다(지나면 되돌린다).
+        FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState));
+    }
 }
 
 // 인트로: 소개 카드 → 3·2·1. 그동안 규칙은 멈춰 있고 월드만 보인다. 숫자가 바뀔 때마다 짧은 소리.
@@ -1011,6 +1087,7 @@ static void UpdateMenuCamera(float dt)
 {
     glm::vec3 drift(1.6f * std::sin(elapsed * 0.35f), 0.0f, 3.0f - 3.0f * std::cos(elapsed * 0.12f));
     UpdateTurnBlend(gameState, dt);
+    UpdateForkView(false, dt);
     FollowCamera(CameraTargetWorld() + drift, dt, PlayerLegYaw(gameState));
 }
 
@@ -1060,6 +1137,26 @@ static Music StageMusic()
     return static_cast<Music>(static_cast<int>(Music::Stage1) + mood);
 }
 
+// 타이틀의 아기 소리(V7): 4~7초에 한 번, 아홉 마리 가운데 한 마리가 낸다. 구한 아기는 기쁜 소리, 못 구한 아기는 울음.
+// 메뉴 음악을 방해하지 않게 작게(울음 0.5 × 0.5 = 0.25, 기쁜 소리 0.6 × 0.45 ≈ 0.27).
+static float titleVoiceLeft = 2.5f;
+static unsigned int titleVoiceTurn = 0;
+
+static void UpdateTitleVoices(float dt)
+{
+    titleVoiceLeft -= dt;
+    if (titleVoiceLeft > 0.0f) { return; }
+    ++titleVoiceTurn;
+    float r = 0.5f + 0.5f * std::sin(static_cast<float>(titleVoiceTurn) * 12.9898f); // 0~1, 차례마다 다르게.
+    titleVoiceLeft = 4.0f + 3.0f * r;
+    int i = static_cast<int>(titleVoiceTurn * 4u % static_cast<unsigned int>(BABY_KIND_COUNT)); // 4칸씩 건너 아홉 마리를 고루 돈다.
+    int stage = i / BABIES_PER_STAGE, fork = i % BABIES_PER_STAGE;
+    BabyKind kind = BabyKind::Gazelle;
+    if (!StageBabyKind(stage, fork, kind)) { return; }
+    bool rescued = ((gameState.save.rescued[stage] >> fork) & 1) != 0; // 타이틀 장면(Scene.cpp)과 같은 비트.
+    PlayBabyVoice(static_cast<int>(kind), rescued, rescued ? 0.45f : 0.5f, 0.95f + 0.1f * r);
+}
+
 // 배경 음악 고르기(매 프레임): 타이틀·스테이지 선택 = 메뉴 곡, 인트로·플레이 = 스테이지 곡, 결과 = 잠깐 스테이지 곡을 줄였다가
 // 메뉴 곡으로. 일시정지 중과 안내 종이가 떠 있을 때는 더 작게. 같은 곡이면 섞개가 그대로 이어 간다.
 static void UpdateMusic()
@@ -1093,6 +1190,7 @@ static void UpdateMusic()
 void Update(float dt)
 {
     elapsed += dt;
+    volumeBadgeLeft = std::max(0.0f, volumeBadgeLeft - dt);
     if (gameState.mode != lastMode)
     {
         lastMode = gameState.mode;
@@ -1131,6 +1229,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Intro) { ambience = 1.0f; }
     SetAmbienceLevel(ambience);
     if (showcaseView < 0) { UpdateMusic(); } // 전시 장면(검증용 고정 화면)에는 음악을 틀지 않는다.
+    if (gameState.mode == GameMode::Title && showcaseView < 0) { UpdateTitleVoices(dt); }
     UpdateWindowTitle();
 }
 
@@ -1192,6 +1291,7 @@ void DrawScene()
         break;
     case GameMode::Result: DrawResult(gameState, screenTime); break;
     }
+    if (showcaseView < 0) { DrawVolumeBadge(gameState, volumeBadgeLeft); } // 소리 크기를 바꾼 뒤 1.5초, 모든 화면 위에.
     EndUi();
 }
 

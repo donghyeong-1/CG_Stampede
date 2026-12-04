@@ -4,7 +4,8 @@
 #pragma once
 #include "ui/UiCommon.h"
 
-enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart, SkipTutorial, StartRecord, SameRoute, SelectCharacter };
+enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart, SkipTutorial, StartRecord, SameRoute, SelectCharacter,
+                        Volume /* 일시정지 메뉴의 소리 크기(고를 때마다 한 단계씩 돌아간다) */ };
 
 struct MenuItem
 {

@@ -25,6 +25,7 @@
  - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
  - sign_danger.png                   갈림길 험한 쪽 표지: 노란 세모 + 붉은 테두리 안에 달려드는 들소 옆모습(글자 없음, 256×256)
  - sign_safe.png                     갈림길 쉬운 쪽 표지: 둥근 네모 안에 해·완만한 언덕·굽은 길·새싹(글자 없음, 256×256)
+ - speaker.png                       소리 크기 판의 스피커(글자 없음. 크기 막대는 게임이 그린다)
 
 모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
 색은 게임 월드에서 가져온다: 나무 갈색, 크림색, 짙은 갈색 먹, 불씨 주황, 바랜 잎 초록, 그을린 빨강.
@@ -952,6 +953,14 @@ def paint_mouse(d, S):
     d.line([(S * 0.24, S * 0.42), (S * 0.76, S * 0.42)], fill=INK + (255,), width=int(S * 0.03))
 
 
+def paint_speaker(d, S):
+    """소리 크기 판의 스피커: 크림색 네모 몸통 + 벌어진 나팔(불씨 주황 테). 소리 물결은 게임이 막대 세 칸으로 따로 그린다."""
+    d.rounded_rectangle([S * 0.1, S * 0.36, S * 0.36, S * 0.64], radius=S * 0.04, fill=CREAM + (255,))
+    d.polygon([(S * 0.34, S * 0.36), (S * 0.7, S * 0.12), (S * 0.7, S * 0.88), (S * 0.34, S * 0.64)], fill=EMBER + (255,))
+    d.polygon([(S * 0.4, S * 0.4), (S * 0.63, S * 0.25), (S * 0.63, S * 0.75), (S * 0.4, S * 0.6)], fill=EMBER_LIGHT + (255,))
+    d.ellipse([S * 0.16, S * 0.44, S * 0.26, S * 0.56], fill=INK + (255,))
+
+
 def paint_dot(d, S):
     d.ellipse([S * 0.18, S * 0.18, S * 0.82, S * 0.82], fill=EMBER + (255,))
 
@@ -1144,6 +1153,7 @@ def main():
     gradient("shade_v.png", False)
     gradient("shade_h.png", True)
     make_signs()
+    outlined("speaker.png", paint_speaker)  # V7: UiImage 끝(Speaker).
     print("saved to", OUT_DIR)
 
 

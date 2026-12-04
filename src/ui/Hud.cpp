@@ -439,3 +439,25 @@ void DrawTutorialPanel(const GameState &state)
     float kw = DrawKey(paper, "Enter", kx, keyY, key);
     DrawMouseIcon(paper, kx + kw + u * 0.015f, keyY, key);
 }
+
+// ── 소리 크기 판 ──
+void DrawVolumeBadge(const GameState &state, float left)
+{
+    if (left <= 0.0f) { return; }
+    float w = static_cast<float>(state.framebufferWidth);
+    float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
+    float shown = VOLUME_BADGE_TIME - left;
+    // 처음 0.15초는 커지며 나오고(1.15배까지), 마지막 0.25초는 작아지며 들어간다.
+    float scale = std::min(1.0f, left / 0.25f);
+    if (shown < 0.0f) { scale = 1.0f; } // 검증 화면(--screen volume)은 계속 떠 있다.
+    else if (shown < 0.15f) { scale = 0.6f + 0.55f * (shown / 0.15f); }
+    else if (shown < 0.25f) { scale = 1.15f - 0.15f * ((shown - 0.15f) / 0.1f); }
+    float pw = u * 0.2f, ph = u * 0.085f;
+    // 진행 막대(위쪽 가운데) 바로 아래. T · R · S(오른쪽부터 적용: 크기 → 기울기 → 자리).
+    glm::mat4 badge = UiPivot(w * 0.5f, u * 0.15f, -1.5f, scale);
+    DrawPlank(badge, pw, ph, WoodTone::Light, 91);
+    float icon = ph * 0.72f;
+    bool off = state.save.volume >= VOLUME_STEP_COUNT - 1;
+    DrawIcon(badge, static_cast<int>(UiImage::Speaker), -pw * 0.17f, 0.0f, icon, off ? glm::vec4(1.0f, 1.0f, 1.0f, 0.45f) : glm::vec4(1.0f));
+    DrawVolumeBars(badge, pw * 0.0f + u * 0.01f, 0.0f, ph * 0.55f, state.save.volume, UI_INK);
+}

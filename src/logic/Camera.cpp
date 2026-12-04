@@ -3,6 +3,10 @@
 
 static const glm::vec3 CAMERA_OFFSET{4.0f, 8.0f, -9.0f};    // 추적점에서 눈까지: 진행 방향(+Z) 뒤쪽·위쪽·옆(실습20 쿼터뷰 오프셋).
 static const glm::vec3 CAMERA_LOOK_AHEAD{0.0f, 0.0f, 3.0f}; // 시선은 추적점보다 진행 방향 앞쪽을 향한다.
+// 갈림길 앞(V7): 시선을 진행 방향으로 이만큼 더 앞으로 옮긴다. 눈은 그대로 두고 바라보는 점만 옮기므로 내려다보는 각도가
+// 32°에서 28°로 줄어 화면 위 가장자리가 수평 아래 약 5.5°까지 올라가고(갈림길 벽의 표지판이 30m 앞부터 보인다), 원숭이는
+// 화면 위에서 64% → 74% 자리로 내려가 아래 4분의 1 선 안에 남는다. 눈이 움직이지 않아 절벽 속·가림 검사와 상관없다.
+static const glm::vec3 CAMERA_FORK_LOOK_AHEAD{0.0f, 0.0f, 2.5f};
 
 glm::vec3 cameraPos{0.0f};
 glm::vec3 cameraTarget{0.0f};
@@ -11,6 +15,7 @@ glm::vec3 cameraUp{0.0f, 1.0f, 0.0f};
 static glm::vec3 cameraFocus{0.0f}; // 지수 보간으로 따라가는 추적점(탑승 동물 근처).
 static glm::vec3 cameraShake{0.0f}; // 화면 흔들림 오프셋.
 static float cameraYaw = 0.0f;      // 지수 보간으로 따라가는 방향각(라디안). 꺾이는 길에서 구간의 방향을 따라 돈다.
+static float forkView = 0.0f;       // 갈림길 앞 시선 옮김의 진행(0 ~ 1). UpdateForkView가 CAMERA_FORK_VIEW_TIME에 걸쳐 옮긴다.
 
 // 추적점·방향각·흔들림에서 cameraPos / cameraTarget을 다시 계산한다.
 static void UpdateCameraVectors()
@@ -18,7 +23,9 @@ static void UpdateCameraVectors()
     // 구간 안의 오프셋을 방향각만큼 y축으로 돌린다: 어느 방향으로 꺾여도 카메라는 진행 방향의 뒤·왼쪽 위에 있다.
     glm::mat4 turn = glm::rotate(glm::mat4(1.0f), cameraYaw, glm::vec3(0.0f, 1.0f, 0.0f));
     glm::vec3 offset = glm::vec3(turn * glm::vec4(CAMERA_OFFSET, 0.0f));
-    glm::vec3 lookAhead = glm::vec3(turn * glm::vec4(CAMERA_LOOK_AHEAD, 0.0f));
+    // 갈림길 앞 시선 옮김은 smoothstep(3k² - 2k³)으로 시작과 끝을 부드럽게 한다(멀미 나지 않게).
+    float ease = forkView * forkView * (3.0f - 2.0f * forkView);
+    glm::vec3 lookAhead = glm::vec3(turn * glm::vec4(CAMERA_LOOK_AHEAD + CAMERA_FORK_LOOK_AHEAD * ease, 0.0f));
     // 흔들림은 추적·회전을 마친 뒤 마지막에 더한다(흔들림이 보간에 섞여 끌려다니지 않게).
     cameraPos = cameraFocus + offset + cameraShake;
     cameraTarget = cameraFocus + lookAhead + cameraShake;
@@ -48,6 +55,25 @@ void FollowCamera(const glm::vec3 &target, float dt, float yaw)
     float turnBlend = 1.0f - std::exp(-CAMERA_TURN_RATE * dt);
     cameraYaw = WrapAngle(cameraYaw + WrapAngle(yaw - cameraYaw) * turnBlend);
     UpdateCameraVectors();
+}
+
+void UpdateForkView(bool forkAhead, float dt)
+{
+    // 일정한 빠르기로 0 ↔ 1을 오간다(CAMERA_FORK_VIEW_TIME초에 끝까지). 보간 모양은 UpdateCameraVectors의 smoothstep.
+    float step = dt / CAMERA_FORK_VIEW_TIME;
+    forkView = forkAhead ? std::min(1.0f, forkView + step) : std::max(0.0f, forkView - step);
+    UpdateCameraVectors();
+}
+
+void SetForkView(float amount)
+{
+    forkView = std::clamp(amount, 0.0f, 1.0f);
+    UpdateCameraVectors();
+}
+
+float ForkView()
+{
+    return forkView;
 }
 
 float CameraYaw()

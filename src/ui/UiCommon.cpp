@@ -168,6 +168,22 @@ void DrawIcon(const glm::mat4 &frame, int image, float cx, float cy, float size,
     DrawUiRect(local, -size * 0.5f, -size * 0.5f, size, size, tint, uiTextures[std::clamp(image, 0, UI_IMAGE_COUNT - 1)]);
 }
 
+float DrawVolumeBars(const glm::mat4 &frame, float x, float cy, float height, int volume, const glm::vec4 &ink)
+{
+    // 크게(0) = 세 칸, 보통(1) = 두 칸, 작게(2) = 한 칸, 끔(3) = 빈 칸 셋. 오른쪽 칸일수록 높다(계단).
+    int lit = VOLUME_STEP_COUNT - 1 - std::clamp(volume, 0, VOLUME_STEP_COUNT - 1);
+    float barW = height * 0.24f, gap = height * 0.12f;
+    for (int i = 0; i < 3; ++i)
+    {
+        float barH = height * (0.45f + 0.275f * static_cast<float>(i));
+        float bx = x + static_cast<float>(i) * (barW + gap), top = cy + height * 0.5f - barH;
+        DrawUiRect(frame, bx, top, barW, barH, ink); // 바깥 테(먹색)
+        if (i < lit) { DrawUiRect(frame, bx + barW * 0.2f, top + barW * 0.2f, barW * 0.6f, barH - barW * 0.4f, UI_EMBER); }
+        else { DrawUiRect(frame, bx + barW * 0.2f, top + barW * 0.2f, barW * 0.6f, barH - barW * 0.4f, glm::vec4(0.96f, 0.9f, 0.77f, 0.9f)); }
+    }
+    return 3.0f * barW + 2.0f * gap;
+}
+
 // 못 머리 크기: 널빤지는 높이의 0.22배(폭이 좁으면 폭의 0.08배), 큰 판은 짧은 변의 0.06배.
 static float NailSize(float width, float height, bool board)
 {
