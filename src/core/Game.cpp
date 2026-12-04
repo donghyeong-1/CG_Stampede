@@ -138,10 +138,18 @@ static glm::vec3 CameraTargetWorld()
     return glm::vec3(PlayerDrawBase(gameState) * glm::vec4(CameraTarget(), 1.0f));
 }
 
+// 다음 갈림길이 가까운가(카메라가 표지판 쪽으로 조금 더 멀리 볼 때. 플레이 화면에서만).
+static bool ForkAhead()
+{
+    float distance = NextForkDistance(gameState);
+    return gameState.mode == GameMode::Playing && distance >= 0.0f && distance <= CAMERA_FORK_VIEW_DISTANCE;
+}
+
 // 카메라를 보간 없이 바로 옮긴다(시작·재시작·복귀처럼 순간 이동한 때. 지수 보간으로 쓸려 가지 않게).
 static void SnapCamera()
 {
     UpdateTurnBlend(gameState, 0.0f);
+    SetForkView(ForkAhead() ? 1.0f : 0.0f);
     ResetCamera(CameraTargetWorld(), PlayerLegYaw(gameState));
 }
 
@@ -486,6 +494,13 @@ static void ShowV4PlayPreview(const std::string &screen)
         if (screen == "fork-next-saved") { SetPreviewProgress(true); }
         EnterPreviewHardLeg(0);
         MovePreviewMount(0.0f, gameState.legs[0].zEnd - 12.0f);
+    }
+    // 갈림길 앞 카메라 확인(V7): 첫 갈림길 35·30·20·10m 앞(fork-approach-35 …). 그 구간의 장애물은 모두 지난 것으로 둔다.
+    for (int ahead : {35, 30, 20, 10})
+    {
+        if (screen != "fork-approach-" + std::to_string(ahead)) { continue; }
+        EnterPreviewHardLeg(0);
+        MovePreviewMount(0.0f, gameState.legs[0].zEnd - static_cast<float>(ahead));
     }
     if (screen == "aim-near") { previewAim = 1; }
     if (screen == "aim-far") { previewAim = 2; }
@@ -1018,7 +1033,11 @@ static void UpdatePlaying(float dt)
     // (plan_v3.md E2: 복귀 때 카메라가 쓸려 가지 않게).
     UpdateTurnBlend(gameState, dt);
     if (std::abs(player.position.z - before.player.position.z) > 3.0f) { SnapCamera(); }
-    else { FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState)); }
+    else
+    {
+        UpdateForkView(ForkAhead(), dt); // 갈림길 40m 앞부터 0.6초에 걸쳐 조금 더 멀리 본다(지나면 되돌린다).
+        FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState));
+    }
 }
 
 // 인트로: 소개 카드 → 3·2·1. 그동안 규칙은 멈춰 있고 월드만 보인다. 숫자가 바뀔 때마다 짧은 소리.
@@ -1068,6 +1087,7 @@ static void UpdateMenuCamera(float dt)
 {
     glm::vec3 drift(1.6f * std::sin(elapsed * 0.35f), 0.0f, 3.0f - 3.0f * std::cos(elapsed * 0.12f));
     UpdateTurnBlend(gameState, dt);
+    UpdateForkView(false, dt);
     FollowCamera(CameraTargetWorld() + drift, dt, PlayerLegYaw(gameState));
 }
 

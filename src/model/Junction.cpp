@@ -344,6 +344,21 @@ static void DrawAnimalSign(const glm::mat4 &sign, float side, ObstacleType type,
     SignPicture(sign, side * 1.15f, cy, 0.95f, UiTexture(UiImage::Arrow), side > 0.0f);
 }
 
+void ForkSignCenters(const GameState &state, int leg, glm::vec3 centers[2])
+{
+    const float zJ = state.legs[leg].zStart;
+    const float frontZ = zJ + JUNCTION_HALF - 0.2f;
+    const int hard = leg < MAX_LEGS ? state.hardTurn[leg] : 0;
+    const bool baby = ForkBaby(state, leg) != nullptr;
+    for (int i = 0; i < 2; ++i)
+    {
+        float side = i == 0 ? 1.0f : -1.0f;
+        // 넓은 위험 판(아기 얼굴 패 포함, 폭 4.5m)은 가운데가 바깥쪽으로 (4.5 - 2.9) / 2 밀린다(DrawHardSign의 shift).
+        float shift = hard != 0 && side == -static_cast<float>(hard) && baby ? (4.5f - 2.9f) * 0.5f : 0.0f;
+        centers[i] = glm::vec3(side * (SIGN_CENTER_X + shift), SIGN_BOTTOM + 1.3f, frontZ - SIGN_WALL_GAP);
+    }
+}
+
 void DrawForkSigns(const GameState &state, int leg, float sink)
 {
     if (leg < 1 || leg >= state.legCount) { return; }

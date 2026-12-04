@@ -162,3 +162,5 @@ constexpr int RECORD_HARD_LEG_MIN = 66;      // 기록 모드 갈림길 뒤 구�
 constexpr int VOLUME_STEP_COUNT = 4;
 constexpr float VOLUME_LEVELS[VOLUME_STEP_COUNT]{1.0f, 0.6f, 0.3f, 0.0f};
 constexpr float VOLUME_BADGE_TIME = 1.5f;    // 크기를 바꾸면 화면 위쪽에 스피커 판을 보여 주는 시간(초).
+constexpr float CAMERA_FORK_VIEW_DISTANCE = 40.0f; // 다음 갈림길이 이 거리(m) 안이면 카메라가 조금 더 멀리 본다(V7).
+constexpr float CAMERA_FORK_VIEW_TIME = 0.6f;      // 그 시선 옮김에 걸리는 시간(초).
