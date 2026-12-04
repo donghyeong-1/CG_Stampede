@@ -9,13 +9,16 @@ enum class GameMode { Title, StageSelect, Intro, Playing, Result };
 // 탑승 동물과 맞는 장애물: 가젤-균열(도약), 들소-바위(돌진), 코끼리-불길 장벽(물 뿌리기), 하마-강(헤엄).
 enum class AnimalType { Gazelle, Bison, Elephant, Hippo };
 enum class ObstacleType { Crack, Rock, FireWall, River };
-enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water, Fork }; // Fork: 갈림길 가운데 바위에 부딪힘.
+enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water, Fork, Oncoming }; // Fork: 갈림길 가운데 바위. Oncoming: 마주 달려오는 동물.
 // 이야기(스테이지 3개 + 훈련장) / 기록(끝없이 이어지는 길에서 가장 멀리 가기).
 enum class PlayMode { Story, Record };
 // 플레이 캐릭터. 토끼는 본 스테이지의 별 9개를 모두 모으면 열린다(점프 사거리 +1m, 체력 2).
 enum class Character { Monkey, Rabbit };
 constexpr int CHARACTER_COUNT = 2;
 constexpr int MAX_LEGS = 4; // 한 스테이지의 구간 수 상한(구간 사이가 갈림길).
+constexpr int BABIES_PER_STAGE = 3; // 스테이지마다 구해 줄 아기 동물 수(갈림길 3곳의 험한 길에 한 마리씩).
+// 묘기(기록 모드에서 점수를 더 받는다). 묘기 동안에는 조향·점프·능력을 쓸 수 없다.
+enum class Trick { None, Tumble, Dance };
 // 튜토리얼 단계(실습24의 enum class 상태 머신 방식). None이면 튜토리얼이 아니다.
 enum class TutorialStep { None, Steer, Dodge, Mount, Leap, Charge, Done };
 
@@ -56,6 +59,29 @@ struct Hazard
     bool broken = false;                  // 들소 돌진으로 부서졌다.
 };
 
+// 구해 줄 아기 동물. 갈림길을 지난 구간의 험한 쪽 길가에서 울고 있고, 탄 동물이 가까이 지나가면 등에 태운다.
+struct Baby
+{
+    AnimalType type = AnimalType::Gazelle; // 어느 동물의 아기인가.
+    int leg = 1;                // 서 있는 구간 번호(1 ~ legCount - 1).
+    int turn = -1;              // 그 구간으로 들어올 때 이 방향(-1 왼쪽, +1 오른쪽)으로 꺾어야 만난다(험한 길).
+    glm::vec3 position{0};      // 규칙 좌표(곧은 길). 발바닥 중심.
+    bool rescued = false;       // 이번 판에 구했다.
+    float rescueTime = -1.0f;   // 구한 시각(GameState::time). 연출용.
+};
+
+// 마주 달려오는 동물(험한 길의 위험). -Z 쪽으로 달려오고, 탄 동물이 부딪히면 피해를 받는다. 좌우로 피한다.
+struct Oncomer
+{
+    AnimalType type = AnimalType::Bison;
+    glm::vec3 position{0};      // 발바닥 중심.
+    glm::vec3 halfSize{0.6f, 0.75f, 1.1f};
+    float speed = 6.0f;         // -Z 방향 속도(m/s).
+    float legPhase = 0.0f;      // 달리기 다리 위상.
+    bool active = false;        // 달려오는 중(플레이어가 가까워지면 켜진다).
+    bool passed = false;        // 지나갔거나 부딪혔다(더는 충돌하지 않는다).
+};
+
 struct PlayerState
 {
     int hp = START_HP;
@@ -79,6 +105,9 @@ struct PlayerState
     float bufferedAbilityLeft = 0.0f;
     float bufferedJumpLeft = 0.0f;
     int bufferedJumpTargetId = -1;
+    Trick trick = Trick::None;      // 지금 하는 묘기.
+    float trickLeft = 0.0f;         // 묘기의 남은 시간(초). > 0 이면 조작할 수 없다.
+    float trickDuration = 0.0f;     // 이 묘기의 전체 길이(초). 연출의 진행도 = 1 - trickLeft / trickDuration.
 };
 
 // 튜토리얼 진행 상태. 규칙(logic/Tutorial)이 쓰고 HUD가 읽는다.
@@ -107,8 +136,10 @@ struct SaveData
     bool tutorialDone = false;
     int unlockedStages = 1;                       // 열린 본 스테이지 수(1~PLAY_STAGE_COUNT).
     float bestTime[PLAY_STAGE_COUNT]{};           // 스테이지별 최고 기록(초). 0이면 기록 없음.
-    int bestStars[PLAY_STAGE_COUNT]{};            // 스테이지별 최고 별 수(0~3).
+    int bestStars[PLAY_STAGE_COUNT]{};            // 스테이지별 최고 별 수(0~3). 3판부터는 쓰지 않는다(아기 동물 구조로 바뀜).
     int version = 2;                              // 저장 형식 판 번호(1 = 위 네 항목만 있던 형식).
+    int rescued[PLAY_STAGE_COUNT]{};              // 스테이지별로 구한 아기 동물(비트 i = 갈림길 i의 아기). 한 번 구하면 남는다.
+    int recordScore[CHARACTER_COUNT]{};           // 기록 모드 최고 점수(거리 + 구조 + 묘기), 캐릭터별.
     bool rabbitUnlocked = false;                  // 별 9개를 모두 모아 토끼가 열렸다.
     Character character = Character::Monkey;      // 마지막으로 고른 캐릭터.
     float recordDistance[CHARACTER_COUNT]{};      // 기록 모드 최고 거리(m), 캐릭터별.
@@ -154,6 +185,13 @@ struct GameState
     int nextAnimalId = 0;           // 동물을 새로 배치해도 같은 판에서는 번호를 재사용하지 않는다.
     float completedLapDistance = 0.0f; // 기록 모드에서 끝까지 지난 바퀴들의 길이 합(m).
     bool newRabbitUnlock = false;       // 이번 클리어에서 토끼가 처음 열렸다.
+    Baby babies[BABIES_PER_STAGE];      // 지금 스테이지(기록 모드는 지금 바퀴)의 아기 동물. BuildStage가 채운다.
+    int babyCount = 0;
+    int hardTurn[MAX_LEGS]{};           // 구간 k로 들어오는 갈림길에서 험한 길의 방향(-1 왼쪽, +1 오른쪽, 0 차이 없음). [0]은 쓰지 않는다.
+    std::vector<Oncomer> oncomers;      // 마주 달려오는 동물들.
+    float speedScale = 1.0f;            // 시간이 지날수록 커지는 무리의 속도 배율(1부터).
+    int score = 0;                      // 기록 모드: 이번 판의 점수(거리 + 구조 + 묘기).
+    int trickCount = 0;                 // 기록 모드: 이번 판에 끝까지 해낸 묘기 수.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)
