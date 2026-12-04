@@ -25,6 +25,12 @@ static void Notify(GameState &state, const std::string &text, float seconds = 1.
     state.noticeLeft = seconds;
 }
 
+// 묘기 중인가(조향·점프·능력을 받지 않는다).
+static bool DoingTrick(const PlayerState &player)
+{
+    return player.trick != Trick::None && player.trickLeft > 0.0f;
+}
+
 // 두 점의 xz 평면 거리(높이 무시).
 static float HorizontalDistance(const glm::vec3 &a, const glm::vec3 &b)
 {
@@ -182,7 +188,8 @@ static void UpdateMounted(GameState &state, Animal &mount, float dt)
     AdvanceLegs(mount, moved);
 
     float limit = CANYON_HALF_WIDTH - mount.halfSize.x;
-    mount.position.x += player.steerInput * STEER_RIGHT_SIGN * STEER_SPEED * dt;
+    float steer = DoingTrick(player) ? 0.0f : player.steerInput; // 묘기 중에는 조향이 먹지 않는다.
+    mount.position.x += steer * STEER_RIGHT_SIGN * STEER_SPEED * dt;
     mount.position.x = std::clamp(mount.position.x, -limit, limit);
 
     // 가젤 도약: 능력 지속 시간 동안 사인 곡선으로 떠오른다.
@@ -497,6 +504,8 @@ void ApplyHurt(GameState &state, HurtCause cause)
     player.isJumping = false;
     player.abilityActive = false;
     player.abilityTimeLeft = 0.0f;
+    player.trick = Trick::None; // 하던 묘기는 무효.
+    player.trickLeft = 0.0f;
     const char *text = "";
     switch (cause)
     {
@@ -524,6 +533,58 @@ static bool CanAcceptInput(const GameState &state)
 {
     return state.mode == GameMode::Playing && !state.paused && !state.tutorial.panelOpen &&
            state.player.respawnTimer <= 0.0f;
+}
+
+
+float TrickDuration(Trick trick)
+{
+    switch (trick)
+    {
+    case Trick::Tumble: return TUMBLE_TIME;
+    case Trick::Dance: return DANCE_TIME;
+    default: return 0.0f;
+    }
+}
+
+int TrickScore(Trick trick)
+{
+    switch (trick)
+    {
+    case Trick::Tumble: return TUMBLE_SCORE;
+    case Trick::Dance: return DANCE_SCORE;
+    default: return 0;
+    }
+}
+
+int ComputeScore(const GameState &state)
+{
+    if (state.playMode != PlayMode::Record) { return 0; }
+    return static_cast<int>(std::floor(state.distance)) + state.rescueCount * BABY_SCORE + state.trickScore;
+}
+
+bool StartTrick(GameState &state, Trick trick)
+{
+    PlayerState &player = state.player;
+    if (trick == Trick::None || !CanAcceptInput(state) || state.tutorial.active) { return false; }
+    if (player.isJumping || !FindAnimal(state, player.mountedAnimalId) || player.abilityActive || DoingTrick(player)) { return false; }
+    ClearInputBuffer(state); // 묘기 전에 눌러 둔 입력도 묘기가 끝난 뒤 실행되지 않게 한다.
+    player.trick = trick;
+    player.trickDuration = TrickDuration(trick);
+    player.trickLeft = player.trickDuration;
+    return true;
+}
+
+// 묘기 진행: 시간이 다 되면 끝까지 해낸 것으로 센다(기록 모드는 점수).
+static void UpdateTrick(GameState &state, float dt)
+{
+    PlayerState &player = state.player;
+    if (!DoingTrick(player)) { return; }
+    player.trickLeft -= dt;
+    if (player.trickLeft > 0.0f) { return; }
+    ++state.trickCount;
+    if (state.playMode == PlayMode::Record) { state.trickScore += TrickScore(player.trick); }
+    player.trick = Trick::None;
+    player.trickLeft = 0.0f;
 }
 
 static bool LandingSoon(const PlayerState &player)
@@ -563,7 +624,7 @@ static bool CanReachJumpTarget(GameState &state, const glm::vec3 &origin, const 
 
 bool StartJump(GameState &state, int targetAnimalId)
 {
-    if (!CanAcceptInput(state)) { return false; }
+    if (!CanAcceptInput(state) || DoingTrick(state.player)) { return false; } // 묘기 중의 클릭은 기억하지 않는다.
     PlayerState &player = state.player;
     const Animal *target = FindAnimal(state, targetAnimalId);
     if (!target || target->id == player.mountedAnimalId || target->id == player.jumpTargetId) { return false; }
@@ -618,7 +679,7 @@ static bool SprayWater(GameState &state, const Animal &elephant)
 
 bool UseAbility(GameState &state)
 {
-    if (!CanAcceptInput(state)) { return false; }
+    if (!CanAcceptInput(state) || DoingTrick(state.player)) { return false; } // 묘기 중의 Space는 기억하지 않는다.
     PlayerState &player = state.player;
     if (player.isJumping)
     {
@@ -724,6 +785,7 @@ static void UpdateSimulation(GameState &state, float dt)
     else if (Animal *mount = FindAnimal(state, player.mountedAnimalId))
     {
         RunBufferedAbility(state, dt); // 쿨다운이 이 스텝에서 끝나면 장애물에 닿기 전에 발동한다.
+        UpdateTrick(state, dt);
         UpdateMounted(state, *mount, dt);
         CheckObstacles(state, *mount);
         if (player.respawnTimer <= 0.0f) { CheckHazards(state, *mount); }
@@ -762,6 +824,7 @@ static void UpdateSimulation(GameState &state, float dt)
         }
     }
     else if (player.respawnTimer <= 0.0f) { UpdateInputBuffer(state, dt); }
+    state.score = ComputeScore(state); // 바퀴가 넘어가 거리가 바뀐 뒤에 센다.
 }
 
 void StepSimulation(GameState &state, float dt)

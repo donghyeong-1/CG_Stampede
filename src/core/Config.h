@@ -79,6 +79,11 @@ constexpr int ONCOMER_RECORD_LAP = 1;       // 기록 모드에서 이 바퀴(0�
 constexpr float SPEED_RAMP = 0.0025f;             // 플레이 1초마다 오르는 배율(이야기 80초 ≈ +0.2).
 constexpr float STORY_SPEED_MAX = 1.2f;           // 이야기 모드의 상한.
 constexpr float RECORD_TOTAL_SPEED_MAX = 1.5f;    // 기록 모드: 바퀴 배율(RecordSpeedScale) × speedScale의 상한.
+// 묘기(plan_v4 2.5): Q 덤블링, E 춤. 끝까지 해내면 기록 모드에서 점수를 받는다.
+constexpr float TUMBLE_TIME = 0.8f;
+constexpr int TUMBLE_SCORE = 10;
+constexpr float DANCE_TIME = 1.6f;
+constexpr int DANCE_SCORE = 25;
 constexpr float HURT_SPEED_DROP = 0.05f;          // 피해를 받으면 이만큼 낮춰 숨을 돌리게 한다(톱니 모양, 1 아래로는 내려가지 않음).
 // 근거: 능력 쿨다운도 같은 배율로 줄어 장애물 사이의 "거리"로는 1배와 같다. 봇은 배율 2배로 고정해도 모든 경로를 무피해로 지난다
 // (--selftest의 속도 항목). 갈림길 안내(FORK_LOOKAHEAD 20m)는 1.2배(3.1m/s)에서 6.4초, 기록 1.5배(3.9m/s)에서 5.1초 앞이라

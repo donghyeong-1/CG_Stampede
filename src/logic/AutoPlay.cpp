@@ -8,6 +8,43 @@
 #include "logic/Tutorial.h"
 
 static std::string autoPlayPath;
+static bool autoPlayTricks = false;
+
+void SetAutoPlayTricks(bool enabled)
+{
+    autoPlayTricks = enabled;
+}
+
+// 묘기를 해도 되는가: 묘기 동안 달려갈 거리(+ 여유) 안에 장애물·통나무·마주 오는 동물·갈림길·구할 아기가 없어야 한다.
+// 다음 장애물은 그 뒤에 능력을 쓸 거리(SPRAY_RANGE)까지 비어 있어야 하고, 맞는 동물을 타고 있어야 한다.
+static bool TrickSafe(const GameState &state, const Animal &mount, Trick trick)
+{
+    float reach = mount.speed * state.speedScale * TrickDuration(trick) + 6.0f;
+    float z = mount.position.z, nose = z + mount.halfSize.z;
+    if (const Obstacle *next = NextObstacle(state))
+    {
+        if (CounterAnimal(next->type) != mount.type) { return false; }
+        if (next->position.z - next->halfSize.z - nose < reach + SPRAY_RANGE) { return false; }
+    }
+    for (const Hazard &hazard : state.hazards)
+    {
+        if (!hazard.broken && hazard.position.z > z - 2.0f && hazard.position.z < z + reach + 4.0f) { return false; }
+    }
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        if (!oncomer.passed && oncomer.position.z > z - 2.0f && oncomer.position.z < z + reach + ONCOMER_TRIGGER + 10.0f) { return false; }
+    }
+    float fork = NextForkDistance(state);
+    if (fork >= 0.0f && fork < reach + FORK_ANIMAL_GAP + 2.0f) { return false; }
+    if (state.stageLength - z < reach) { return false; }
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || baby.leg != state.legIndex || state.legs[baby.leg].turn != baby.turn) { continue; }
+        if (baby.position.z > z - BABY_RESCUE_RADIUS && baby.position.z < z + reach + 16.0f) { return false; }
+    }
+    return true;
+}
 
 void SetAutoPlayPath(const char *path)
 {
@@ -123,8 +160,13 @@ void AutoPlayStep(GameState &state)
         if (best >= 0) { StartJump(state, best); }
         return;
     }
-    if (player.abilityActive || player.abilityCooldownLeft > 0.0f) { return; }
-    if (AbilityTime(*mount, *next)) { UseAbility(state); }
+    if (!player.abilityActive && player.abilityCooldownLeft <= 0.0f && AbilityTime(*mount, *next)) { UseAbility(state); }
+    // 검증용(--tricks): 앞쪽이 넉넉하면 춤, 조금 넉넉하면 덤블링.
+    if (autoPlayTricks && player.trick == Trick::None && !player.abilityActive)
+    {
+        if (TrickSafe(state, *mount, Trick::Dance)) { StartTrick(state, Trick::Dance); }
+        else if (TrickSafe(state, *mount, Trick::Tumble)) { StartTrick(state, Trick::Tumble); }
+    }
 }
 
 // ── 자체 검증 ──
@@ -1300,6 +1342,96 @@ static void TestSpeedLimits()
     Check(limit >= STORY_SPEED_MAX, "속도: 이야기 상한 배율로 고정해도 세 스테이지의 모든 경로(LLL·RRR·LRL·RLR·쉬운 길·험한 길)를 무피해 완주");
 }
 
+static void TestTricks()
+{
+    // 탄 채로 덤블링: 0.8초 동안 조향·점프·능력이 먹지 않고(버퍼에도 남지 않음), 끝나면 기록 모드에서 10점.
+    GameState record;
+    record.save.unlockedStages = PLAY_STAGE_COUNT;
+    StartRecordRun(record, 5u);
+    record.mode = GameMode::Playing;
+    record.hazards.clear();
+    float x0 = record.player.position.x;
+    bool started = StartTrick(record, Trick::Tumble) && record.player.trick == Trick::Tumble &&
+                   record.player.trickDuration == TUMBLE_TIME && !StartTrick(record, Trick::Dance);
+    int target = record.animals.size() > 1 ? record.animals[1].id : -1;
+    record.player.abilityCooldownLeft = 0.0f;
+    bool blocked = !StartJump(record, target) && !UseAbility(record) && record.player.bufferedJumpLeft == 0.0f &&
+                   record.player.bufferedAbilityLeft == 0.0f;
+    record.player.steerInput = 1.0f;
+    Run(record, TUMBLE_TIME * 0.5f, false, [](const GameState &) { return false; });
+    bool held = record.player.position.x == x0 && record.player.trickLeft > 0.0f;
+    Run(record, TUMBLE_TIME, false, [](const GameState &s) { return s.player.trick == Trick::None; });
+    record.player.steerInput = 0.0f;
+    bool scored = record.trickCount == 1 && record.trickScore == TUMBLE_SCORE &&
+                  record.score == static_cast<int>(std::floor(record.distance)) + TUMBLE_SCORE;
+    Check(started && blocked && held && scored,
+          "묘기: 덤블링 0.8초 동안 조향·점프·능력이 먹지 않고 버퍼에도 없음, 끝나면 기록 모드 10점");
+
+    // 춤 도중 피해를 받으면 무효(점수 없음). 이야기 모드는 끝까지 해도 점수가 없다. 훈련장·안내 종이에서는 시작하지 않는다.
+    StartTrick(record, Trick::Dance);
+    Run(record, DANCE_TIME * 0.5f, false, [](const GameState &) { return false; });
+    ApplyHurt(record, HurtCause::Log);
+    bool voided = record.player.trick == Trick::None && record.trickScore == TUMBLE_SCORE && record.trickCount == 1;
+    GameState story = NewStage(0, true);
+    story.hazards.clear();
+    bool storyStarted = StartTrick(story, Trick::Dance);
+    Run(story, DANCE_TIME + 0.1f, false, [](const GameState &) { return false; });
+    GameState tutorial = NewStage(TUTORIAL_STAGE);
+    bool tutorialRefused = !StartTrick(tutorial, Trick::Tumble);
+    CloseTutorialPanel(tutorial);
+    tutorialRefused = tutorialRefused && !StartTrick(tutorial, Trick::Tumble);
+    GameState panel = NewStage(1);
+    panel.tutorial.panelOpen = true;
+    Check(voided && storyStarted && story.trickCount == 1 && story.trickScore == 0 && story.score == 0 && tutorialRefused &&
+              !StartTrick(panel, Trick::Dance),
+          "묘기: 피해를 받으면 무효, 이야기 모드는 점수 없음, 훈련장·안내 종이가 떠 있으면 시작하지 않음");
+
+    // 점수 = 거리(버림) + 구한 아기 × 30 + 묘기. 새 기록은 점수로 판정하고, 더 먼 거리는 따로 남긴다.
+    GameState result;
+    StartRecordRun(result, 9u);
+    result.mode = GameMode::Result;
+    result.distance = 400.7f;
+    result.rescueCount = 2;
+    result.trickScore = 35;
+    result.save.recordScore[0] = 500;
+    result.save.recordDistance[0] = 380.0f;
+    bool changed = ApplyRecordToSave(result);
+    bool lowerScore = changed && !result.newRecord && result.score == 400 + 2 * BABY_SCORE + 35 &&
+                      result.save.recordScore[0] == 500 && result.save.recordDistance[0] == 400.7f;
+    result.trickScore = 60;
+    ApplyRecordToSave(result);
+    Check(lowerScore && result.newRecord && result.save.recordScore[0] == 520 && IsNewRecord(result),
+          "기록 점수: 거리 + 아기 × 30 + 묘기, 새 기록은 점수로 판정하고 더 먼 거리는 따로 남김");
+
+    // 봇이 묘기를 써도(--tricks) 피해 없이 달리고, 점수가 공식과 맞는다.
+    SetAutoPlayTricks(true);
+    bool clean = true;
+    int tricks = 0;
+    for (unsigned int seed : {2u, 8u, 21u})
+    {
+        GameState state;
+        state.save.unlockedStages = PLAY_STAGE_COUNT;
+        StartRecordRun(state, seed);
+        state.mode = GameMode::Playing;
+        Run(state, 400.0f, true, [](const GameState &s) { return s.lap >= 2; });
+        tricks += state.trickCount;
+        std::cout << "  묘기 봇 시드 " << seed << ": " << state.lap << "바퀴, 체력 " << state.player.hp << ", 점수 " << state.score
+                  << ", 거리 " << state.distance << ", 아기 " << state.rescueCount << ", 묘기 " << state.trickScore << ", 피해 원인 "
+                  << static_cast<int>(state.player.hurtCause) << std::endl;
+        clean = clean && state.lap >= 2 && state.player.hp == StartHp(state) &&
+                state.score == static_cast<int>(std::floor(state.distance)) + state.rescueCount * BABY_SCORE + state.trickScore;
+    }
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        BotRun run = BotClear(stage);
+        std::cout << "  묘기 봇 스테이지 " << stage + 1 << ": 성공 " << run.success << ", 피해 " << run.hurts.size() << std::endl;
+        clean = clean && run.success && run.hurts.empty();
+    }
+    SetAutoPlayTricks(false);
+    std::cout << "  묘기 봇: 기록 3판 2바퀴 동안 묘기 " << tricks << "번\n";
+    Check(clean && tricks > 6, "묘기 봇(--tricks): 안전할 때만 묘기를 해 기록 2바퀴·이야기 3스테이지를 무피해, 점수 공식 일치");
+}
+
 static void TestRescueSave()
 {
     // 클리어한 판에서 구한 것만 남고, 한 번 남긴 것은 지워지지 않는다. 실패한 판은 남지 않는다.
@@ -1358,6 +1490,7 @@ int RunSelfTest()
     TestBabies();
     TestOncomers();
     TestSpeedLimits();
+    TestTricks();
     TestRescueSave();
     failures += RunRecordTests();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";

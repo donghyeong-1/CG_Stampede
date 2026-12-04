@@ -116,8 +116,9 @@ bool IsNewRecord(const GameState &state);
 // 스테이지 1을 클리어했으면 기록 모드가 열린다.
 bool RecordModeUnlocked(const SaveData &save);
 
-// 끝난 기록 모드의 기록을 캐릭터별로 저장 상태에 반영한다.
-void ApplyRecordToSave(GameState &state);
+// 끝난 기록 모드의 기록을 캐릭터별로 저장 상태에 반영한다. 새 기록(state.newRecord)은 점수로 판정하고,
+// 가장 먼 거리·바퀴는 따로 더 좋을 때만 남긴다. 저장 파일을 다시 써야 하면(점수나 거리가 바뀜) true.
+bool ApplyRecordToSave(GameState &state);
 
 // 오른쪽 길을 만든다. 맞바꾼 장애물의 폭에 맞춰 그 뒤에 기다리는 동물 자리도 옮긴다.
 TrackLegDef MirrorLeg(const TrackLegDef &leg);

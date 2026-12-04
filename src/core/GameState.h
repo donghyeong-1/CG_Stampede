@@ -195,7 +195,7 @@ struct GameState
     std::vector<Oncomer> oncomers;      // 마주 달려오는 동물들.
     float speedScale = 1.0f;            // 시간이 지날수록 커지는 무리의 속도 배율(1부터).
     int score = 0;                      // 기록 모드: 이번 판의 점수(거리 + 구조 + 묘기).
-    int trickCount = 0;                 // 기록 모드: 이번 판에 끝까지 해낸 묘기 수.
+    int trickCount = 0;                 // 이번 판에 끝까지 해낸 묘기 수(점수는 기록 모드에서만 받는다).
     int rescueCount = 0;                // 이번 판에 구한 아기 수(기록 모드는 바퀴를 넘어 누적).
     int trickScore = 0;                 // 기록 모드: 이번 판에 묘기로 받은 점수.
 };

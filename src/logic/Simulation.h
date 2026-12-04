@@ -26,6 +26,18 @@ bool StartJump(GameState &state, int targetAnimalId);
 // 코끼리는 누른 순간 앞쪽 SPRAY_RANGE 안의 불길 장벽을 끈다. 불길이 없어도 능력은 나가고 쿨다운이 돈다.
 bool UseAbility(GameState &state);
 
+// 탄 채로 묘기를 시작한다(Q 덤블링 0.8초, E 춤 1.6초). 탔을 때만, 능력·다른 묘기 중이 아닐 때만, 훈련장·안내 종이가 없을 때만.
+// 묘기 동안에는 조향·점프·능력이 먹지 않고(눌러 둔 입력도 버퍼에 남지 않는다), 피해를 받으면 무효다.
+// 끝까지 해내면 trickCount가 늘고, 기록 모드에서는 점수(TUMBLE_SCORE·DANCE_SCORE)를 받는다. 시작했으면 true.
+bool StartTrick(GameState &state, Trick trick);
+
+// 묘기 하나의 길이(초)와 점수.
+float TrickDuration(Trick trick);
+int TrickScore(Trick trick);
+
+// 기록 모드 점수 = 달린 거리(m, 버림) + 구한 아기 × BABY_SCORE + 묘기 점수. 이야기 모드는 0.
+int ComputeScore(const GameState &state);
+
 // 대기 중인 Space와 클릭을 지운다. 진행 쪽은 일시정지·화면 전환 때 호출한다.
 void ClearInputBuffer(GameState &state);
 
