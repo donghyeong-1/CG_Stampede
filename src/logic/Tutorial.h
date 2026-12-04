@@ -23,8 +23,8 @@ void CloseTutorialPanel(GameState &state);
 // 체력은 줄지 않는다(ApplyHurt가 튜토리얼에서는 체력을 건드리지 않는다).
 void RestartTutorialStep(GameState &state);
 
-// 첫 갈림길 또는 처음 보는 장애물(불길 장벽·강)이 안내 거리 안에 들어오면
-// state.hintsShown에 비트를 켜고 패널을 한 번 띄운다. 튜토리얼에서는 하지 않는다(StepSimulation이 부른다).
+// 첫 갈림길, 처음 보는 장애물(불길 장벽·강), 처음 구할 수 있는 아기, 처음 마주 오는 동물, 기록 모드의 묘기를 만나면
+// state.hintsShown에 종류 비트를 켜고 패널을 한 번 띄운다(종류마다 한 번). 튜토리얼에서는 하지 않는다(StepSimulation이 부른다).
 void CheckFirstMeeting(GameState &state);
 
 // 단계별 패널 제목·안내 문구(UTF-8).

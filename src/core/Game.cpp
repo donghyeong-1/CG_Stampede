@@ -221,6 +221,28 @@ static void RestartStage()
     else { EnterIntro(gameState.stageIndex, COUNTDOWN_TIME); }
 }
 
+// ── 소리 크기 ──
+static float volumeBadgeLeft = 0.0f; // 화면 위쪽 스피커 판을 보여 줄 남은 시간(초).
+
+static void ApplyVolume()
+{
+    gameState.save.volume = std::clamp(gameState.save.volume, 0, VOLUME_STEP_COUNT - 1);
+    SetMasterVolume(VOLUME_LEVELS[gameState.save.volume]);
+}
+
+// 소리 크기 단계를 바꾼다: step +1 = 한 단계 작게, -1 = 한 단계 크게(양 끝에서 멈춘다). wrap이면 끔 다음에 크게로 돌아간다(일시정지 메뉴).
+static void ChangeVolume(int step, bool wrap)
+{
+    int level = gameState.save.volume + step;
+    level = wrap ? (level + VOLUME_STEP_COUNT) % VOLUME_STEP_COUNT : std::clamp(level, 0, VOLUME_STEP_COUNT - 1);
+    volumeBadgeLeft = VOLUME_BADGE_TIME;
+    if (level == gameState.save.volume) { return; }
+    gameState.save.volume = level;
+    ApplyVolume();
+    PlaySfx(Sfx::MenuMove); // 바뀐 크기로 한 번 들려준다.
+    if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+}
+
 static void TogglePause()
 {
     ClearInputBuffer(gameState); // 멈추기 전에 눌러 둔 Space·클릭이 풀린 뒤에 실행되지 않게.
@@ -272,6 +294,7 @@ static void ActivateMenuItem(const MenuItem &item)
     case MenuAction::PlayStage: EnterIntro(item.stage, INTRO_TIME + COUNTDOWN_TIME); break;
     case MenuAction::Back: EnterTitle(); break;
     case MenuAction::Resume: gameState.paused = false; break;
+    case MenuAction::Volume: ChangeVolume(1, true); break; // 크게 → 보통 → 작게 → 끔 → 크게.
     case MenuAction::Restart: RestartStage(); break;
     case MenuAction::SkipTutorial:
         // 훈련장 일시정지 메뉴: 튜토리얼을 마친 것으로 기록하고 스테이지 선택으로 간다(검증 실행 중에는 파일에 쓰지 않는다).
@@ -528,6 +551,17 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         StartJump(gameState, gameState.animals[1].id);
     }
     if (screen == "pause") { gameState.paused = true; }
+    if (screen == "pause-volume") // 일시정지 메뉴의 소리 판(보통 = 두 칸)과 위쪽 스피커 판을 함께.
+    {
+        gameState.paused = true;
+        gameState.save.volume = 1;
+        volumeBadgeLeft = 1.0e9f;
+    }
+    if (screen == "volume") // 플레이 화면 위쪽 스피커 판(작게 = 한 칸)이 계속 떠 있게.
+    {
+        gameState.save.volume = 2;
+        volumeBadgeLeft = 1.0e9f;
+    }
     ShowV4PlayPreview(screen);
     // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
     const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
@@ -552,9 +586,12 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.hint = static_cast<int>(screen == "hint-fire" ? ObstacleType::FireWall : ObstacleType::River);
         gameState.tutorial.panelOpen = true;
     }
-    if (screen == "hint-fork")
+    // 갈림길·아기 구조·마주 오는 애·묘기 안내 종이(hint-fork, hint-rescue, hint-oncoming, hint-trick).
+    const char *hintScreens[]{"hint-fork", "hint-rescue", "hint-oncoming", "hint-trick"};
+    for (int i = 0; i < 4; ++i)
     {
-        gameState.tutorial.hint = FORK_HINT;
+        if (screen != hintScreens[i]) { continue; }
+        gameState.tutorial.hint = FORK_HINT + i;
         gameState.tutorial.panelOpen = true;
     }
     // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water, -fork. 그냥 fail은 착지 실패.
@@ -613,6 +650,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     RefreshMousePosition(window);
     if (saveEnabled) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
+    ApplyVolume(); // 저장해 둔 소리 크기 단계(없으면 크게).
     gameState.character = options.character.value_or(gameState.save.character);
     if (!options.character && gameState.character == Character::Rabbit && !gameState.save.rabbitUnlocked)
     {
@@ -663,6 +701,17 @@ static bool IsConfirmKey(int key)
 void KeyCallback(GLFWwindow *window, int key, int, int action, int)
 {
     if (action != GLFW_PRESS) { return; }
+    // 소리 크기는 어느 화면에서나: - 키(숫자판 -) 한 단계 작게, = 키(숫자판 +) 한 단계 크게.
+    if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)
+    {
+        ChangeVolume(1, false);
+        return;
+    }
+    if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)
+    {
+        ChangeVolume(-1, false);
+        return;
+    }
     if (HandleMenuKey(key)) { return; }
     switch (gameState.mode)
     {
@@ -1093,6 +1142,7 @@ static void UpdateMusic()
 void Update(float dt)
 {
     elapsed += dt;
+    volumeBadgeLeft = std::max(0.0f, volumeBadgeLeft - dt);
     if (gameState.mode != lastMode)
     {
         lastMode = gameState.mode;
@@ -1192,6 +1242,7 @@ void DrawScene()
         break;
     case GameMode::Result: DrawResult(gameState, screenTime); break;
     }
+    if (showcaseView < 0) { DrawVolumeBadge(gameState, volumeBadgeLeft); } // 소리 크기를 바꾼 뒤 1.5초, 모든 화면 위에.
     EndUi();
 }
 

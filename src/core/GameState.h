@@ -28,6 +28,10 @@ enum class TutorialStep { None, Steer, Dodge, Mount, Leap, Charge, Done };
 constexpr int ANIMAL_TYPE_COUNT = 4;
 constexpr int OBSTACLE_TYPE_COUNT = 4;
 constexpr int FORK_HINT = OBSTACLE_TYPE_COUNT; // 장애물 번호 뒤의 갈림길 안내 번호와 비트 위치.
+constexpr int RESCUE_HINT = FORK_HINT + 1;     // 아기 구조 안내(처음으로 구할 수 있는 아기가 가까워졌을 때).
+constexpr int ONCOMING_HINT = FORK_HINT + 2;   // 마주 오는 동물 안내(처음으로 마주 오는 동물이 달리기 시작했을 때).
+constexpr int TRICK_HINT = FORK_HINT + 3;      // 묘기 안내(기록 모드를 처음 시작해 첫 구간을 달릴 때).
+constexpr int HINT_KIND_COUNT = FORK_HINT + 4; // 첫 만남 안내 종류 수(장애물 4 + 갈림길·아기·마주 오는 애·묘기).
 constexpr int PLAY_STAGE_COUNT = 3; // 튜토리얼을 뺀 본 스테이지 수(저장 배열 크기).
 constexpr int TUTORIAL_STAGE = PLAY_STAGE_COUNT; // STAGES[0~2] = 본 스테이지 1~3, STAGES[3] = 튜토리얼(훈련장).
 
@@ -150,6 +154,7 @@ struct SaveData
     Character character = Character::Monkey;      // 마지막으로 고른 캐릭터.
     float recordDistance[CHARACTER_COUNT]{};      // 기록 모드 최고 거리(m), 캐릭터별.
     int recordLap[CHARACTER_COUNT]{};             // 그때의 바퀴 수.
+    int volume = 0;                               // 소리 크기 단계(0 크게, 1 보통, 2 작게, 3 끔. Config.h의 VOLUME_LEVELS). 판 번호는 그대로 3판.
 };
 
 struct GameState

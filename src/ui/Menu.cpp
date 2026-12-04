@@ -90,6 +90,7 @@ Menu CurrentMenu(const GameState &state)
         AddItem(menu, MenuAction::Restart, "다시");
         if (state.stageIndex == TUTORIAL_STAGE) { AddItem(menu, MenuAction::SkipTutorial, "건너뛰기"); }
         AddItem(menu, MenuAction::OpenSelect, "스테이지");
+        AddItem(menu, MenuAction::Volume, "소리"); // 글자 옆에 크기 막대 세 칸(DrawPostItem).
         AddItem(menu, MenuAction::Quit, "나가기", WoodTone::Dark);
         break;
     case GameMode::Result:
@@ -138,8 +139,14 @@ static UiRect PostItemRect(const Menu &menu, float postX, float topY, float u, i
 {
     float step = u * (menu.count > 4 ? 0.088f : 0.1f);
     float x = postX - u * 0.06f + POST_STAGGER[index] * u;
-    return {x, topY + step * static_cast<float>(index), MenuPlankWidth(menu.items[index].text, u, POST_WIDTHS[index] * u),
-            u * MENU_PLANK_HEIGHT};
+    float width = MenuPlankWidth(menu.items[index].text, u, POST_WIDTHS[index] * u);
+    if (menu.items[index].action == MenuAction::Volume)
+    {
+        // 소리 판: 글자 + 크기 막대 세 칸(막대 높이 = 판 높이 × 0.5, 폭 약 0.5배)과 그 사이 틈이 들어가게 넓힌다.
+        width = std::max(POST_WIDTHS[index] * u, TextWidth(menu.items[index].text, u * MENU_PLANK_HEIGHT * MENU_TEXT_RATIO) +
+                                                     u * MENU_PLANK_HEIGHT * 3.0f);
+    }
+    return {x, topY + step * static_cast<float>(index), width, u * MENU_PLANK_HEIGHT};
 }
 
 // 결과 화면의 큰 판(왼쪽).
@@ -301,7 +308,17 @@ static void DrawPostItem(const GameState &state, const Menu &menu, int index, fl
     glm::vec4 ink = item.tone == WoodTone::Light ? UI_INK : UI_CREAM;
     if (item.locked) { ink.a = 0.45f; }
     float size = r.h * MENU_TEXT_RATIO; // 모든 메뉴 판이 같은 글자 크기(판 폭이 낱말에 맞춰 넓어진다).
-    float textWidth = InkMid(frame, item.text, 0.0f, 0.0f, size, ink, TextAlign::Center);
+    float textX = 0.0f;
+    if (item.action == MenuAction::Volume)
+    {
+        // 소리 판: 글자를 왼쪽으로 조금 옮기고 오른쪽에 지금 크기의 막대 세 칸을 그린다.
+        float barsH = r.h * 0.5f, barsW = barsH * 0.96f, gap = r.h * 0.25f;
+        float group = TextWidth(item.text, size) + gap + barsW;
+        textX = -group * 0.5f + TextWidth(item.text, size) * 0.5f;
+        DrawVolumeBars(frame, -group * 0.5f + TextWidth(item.text, size) + gap, 0.0f, barsH, state.save.volume, ink);
+    }
+    float textWidth = InkMid(frame, item.text, textX, 0.0f, size, ink, TextAlign::Center);
+    if (item.action == MenuAction::Volume) { textWidth = r.w - r.h * 2.3f; } // 발자국은 글자·막대 묶음의 왼쪽에.
     if (selectEase[index] > 0.05f)
     {
         // 선택 표시: 판 위, 글자 왼쪽에 발자국을 찍는다(판 색과 대비되는 먹색·크림색이라 배경과 상관없이 보인다).

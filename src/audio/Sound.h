@@ -27,6 +27,9 @@ void PlayMusic(Music music);
 // 음악 크기 배율(1 = 기본, 일시정지·안내 종이·결과 화면에서는 낮춘다). 섞개가 약 0.3초에 걸쳐 부드럽게 옮겨 간다.
 void SetMusicLevel(float level);
 void SetSoundMuted(bool muted);
+// 전체 소리 크기(0 ~ 1). 섞개의 마지막 단계(누르기 뒤, 장치로 보내기 직전)에 곱해 음악·주변음·효과음이 함께 줄어든다.
+// 섞개가 약 0.05초에 걸쳐 부드럽게 옮겨 가 바꾸는 순간 딸깍 소리가 나지 않는다.
+void SetMasterVolume(float volume);
 // 프로그램을 끝낼 때 한 번: 섞개 스레드를 멈추고 장치를 닫는다.
 void ShutdownSound();
 // --soundtest: 창 없이 모든 소리와 음악을 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 효과음 전부 + 주변음 + 음악

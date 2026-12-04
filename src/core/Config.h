@@ -106,6 +106,8 @@ constexpr float LIGHT_INTENSITY_END = 0.82f;   // 출구 지점의 lightColor �
 
 // 튜토리얼·첫 만남 안내.
 constexpr float HINT_DISTANCE = 18.0f;         // 처음 보는 장애물이 이 거리 안에 들어오면 안내 패널을 띄운다.
+constexpr float RESCUE_HINT_DISTANCE = 22.0f;  // 처음으로 구할 수 있는 아기가 이 거리 안에 들어오면 아기 구조 안내를 띄운다.
+constexpr float TRICK_HINT_CLEAR = 20.0f;      // 묘기 안내: 앞쪽 이 거리 안에 장애물·통나무·갈림길이 없을 때만 띄운다.
 constexpr float TUTORIAL_RESPAWN_GAP = 7.0f;   // 튜토리얼 복귀 지점은 다음 장애물 앞 이 거리보다 가깝지 않게 둔다.
 constexpr float ABILITY_POSE_SPEED = 5.0f;     // 능력 동작(abilityPose)이 0↔1로 바뀌는 빠르기(초당).
 
@@ -155,3 +157,8 @@ constexpr int FIRST_FORK_DANGER_MARGIN = 2;
 constexpr int RECORD_WAVE_MAX = 3;           // 기록 모드 험한 쪽 물결 수: 1바퀴째 1번, 2바퀴째 2번, 3바퀴째부터 3번(자리가 없으면 하나 적게).
 constexpr int RECORD_HAZARD_TRIES = 25;      // 기록 모드에서 물결·통나무 하나를 놓을 자리를 뽑아 보는 횟수.
 constexpr int RECORD_HARD_LEG_MIN = 66;      // 기록 모드 갈림길 뒤 구간의 최소 길이(험한 쪽 물결·통나무·아기를 놓을 자리).
+
+// 소리 크기(V7): 네 단계(크게 / 보통 / 작게 / 끔). 섞개의 마지막 단계에 곱한다. 저장 파일의 volume 줄은 이 번호.
+constexpr int VOLUME_STEP_COUNT = 4;
+constexpr float VOLUME_LEVELS[VOLUME_STEP_COUNT]{1.0f, 0.6f, 0.3f, 0.0f};
+constexpr float VOLUME_BADGE_TIME = 1.5f;    // 크기를 바꾸면 화면 위쪽에 스피커 판을 보여 주는 시간(초).

@@ -85,6 +85,7 @@ static const Clip *ambienceClip = nullptr;
 static double ambiencePosition = 0.0;
 static float ambienceTarget = 0.0f, ambienceLevel = 0.0f;
 static float outputGain = 1.0f;            // --soundtest는 0(소리 없이 섞기만 한다).
+static float volumeTarget = 1.0f, volumeLevel = 1.0f; // 전체 소리 크기(SetMasterVolume)와 섞개가 따라가는 값.
 static float peakBeforeClip = 0.0f;        // 검사용: 누르기 전 합친 값의 최대 절댓값.
 static float peakOutput = 0.0f;            // 검사용: 장치로 나간 값의 최대 절댓값.
 static unsigned long long overflowSamples = 0; // 검사용: 누르기 전 1을 넘은 표본 수.
@@ -327,7 +328,9 @@ static void MixBlock(short *out, int count)
         float mixed = sum * MASTER;
         peakBeforeClip = std::max(peakBeforeClip, std::abs(mixed));
         if (std::abs(mixed) > 1.0f) { ++overflowSamples; }
-        float value = SoftClip(mixed) * outputGain;
+        // 전체 소리 크기: 마지막 단계에서 곱한다(누르기 전 값은 그대로라 넘침 검사는 크기와 상관없다).
+        volumeLevel += (volumeTarget - volumeLevel) * 0.001f;
+        float value = SoftClip(mixed) * volumeLevel * outputGain;
         peakOutput = std::max(peakOutput, std::abs(value));
         out[i] = static_cast<short>(std::lround(std::clamp(value, -1.0f, 1.0f) * 32767.0f));
     }
@@ -518,6 +521,12 @@ void SetMusicLevel(float level)
     if (muted) { return; }
     std::lock_guard<std::mutex> guard(mixLock);
     musicTarget = std::clamp(level, 0.0f, 1.0f);
+}
+
+void SetMasterVolume(float volume)
+{
+    std::lock_guard<std::mutex> guard(mixLock);
+    volumeTarget = std::clamp(volume, 0.0f, 1.0f);
 }
 
 void SetSoundMuted(bool value)

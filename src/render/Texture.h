@@ -22,7 +22,9 @@ enum class UiImage
     BabyElephantCry, BabyElephantSmile, BabyHippoCry, BabyHippoSmile, Bubble,
     AimRing, AimRingThin, SignDanger, SignSafe,
     BabyLionCry, BabyLionSmile, BabyZebraCry, BabyZebraSmile, BabyGiraffeCry, BabyGiraffeSmile,
-    BabyRhinoCry, BabyRhinoSmile, BabyMeerkatCry, BabyMeerkatSmile, Count
+    BabyRhinoCry, BabyRhinoSmile, BabyMeerkatCry, BabyMeerkatSmile,
+    Speaker, // 소리 크기 판의 스피커(V7, 글자 없음).
+    Count
 };
 constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
 extern GLuint uiTextures[UI_IMAGE_COUNT];

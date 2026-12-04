@@ -76,7 +76,7 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
     SaveData loaded;
     int version = 1; // 판 번호가 없는 파일은 1판이다.
     bool versionSeen = false;
-    bool tutorialSeen = false, unlockedSeen = false, rabbitSeen = false, characterSeen = false;
+    bool tutorialSeen = false, unlockedSeen = false, rabbitSeen = false, characterSeen = false, volumeSeen = false;
     bool stageSeen[PLAY_STAGE_COUNT]{}, recordSeen[CHARACTER_COUNT]{}, scoreSeen[CHARACTER_COUNT]{};
     int stageThird[PLAY_STAGE_COUNT]{};
     std::string text;
@@ -123,6 +123,12 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
         else if (key == "record")
         {
             if (!ReadRecordLine(line, loaded, recordSeen, scoreSeen)) { return false; }
+        }
+        else if (key == "volume")
+        {
+            // 소리 크기 단계(V7에서 더한 줄. 판 번호는 그대로 3판이고, 없으면 기본값 0 = 크게).
+            if (volumeSeen || !(line >> loaded.volume) || loaded.volume < 0 || loaded.volume >= VOLUME_STEP_COUNT) { return false; }
+            volumeSeen = true;
         }
         else { continue; } // 모르는 줄은 전부 건너뛴다.
         std::string extra;
@@ -197,6 +203,7 @@ static bool WriteSaveText(const std::filesystem::path &path, const SaveData &sav
     {
         file << "record " << i << ' ' << save.recordDistance[i] << ' ' << save.recordLap[i] << ' ' << save.recordScore[i] << '\n';
     }
+    file << "volume " << save.volume << '\n'; // 소리 크기 단계(없는 옛 3판 파일은 크게로 읽는다).
     file.close(); // 쓰기와 닫기가 모두 성공한 다음에만 기존 파일을 교체한다.
     return static_cast<bool>(file);
 }
@@ -220,7 +227,7 @@ bool WriteSaveFile(const std::filesystem::path &path, const SaveData &save)
 static bool SameSave(const SaveData &a, const SaveData &b)
 {
     if (a.version != b.version || a.tutorialDone != b.tutorialDone || a.unlockedStages != b.unlockedStages ||
-        a.rabbitUnlocked != b.rabbitUnlocked || a.character != b.character) { return false; }
+        a.rabbitUnlocked != b.rabbitUnlocked || a.character != b.character || a.volume != b.volume) { return false; }
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
         if (a.bestTime[i] != b.bestTime[i] || a.rescued[i] != b.rescued[i]) { return false; }
@@ -279,9 +286,22 @@ int RunSaveTest(const std::string &path)
     sample.recordDistance[1] = 1050.235f;
     sample.recordLap[0] = 2;
     sample.recordLap[1] = 5;
+    sample.volume = 2;
     SaveData loaded;
     check(WriteSaveFile(file, sample) && ReadSaveFile(file, loaded) && SameSave(loaded, sample),
-          "저장 3판: 캐릭터·기록·구한 아기·점수를 포함한 모든 값 쓰기와 읽기");
+          "저장 3판: 캐릭터·기록·구한 아기·점수·소리 크기를 포함한 모든 값 쓰기와 읽기");
+    {
+        // volume 줄이 없는 옛 3판 파일(V7 전에 쓴 파일): 그대로 읽고 소리 크기는 기본값(크게).
+        std::ofstream old(file);
+        old << "# STAMPEDE save\nversion 3\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 5\nstage 2 47.25 7\nstage 3 0 0\n"
+               "rabbitUnlocked 1\ncharacter 1\nrecord 0 311.75 2 420\nrecord 1 1050.25 5 1999\n";
+    }
+    SaveData oldThird = sample;
+    oldThird.recordDistance[1] = 1050.25f;
+    oldThird.volume = 0;
+    loaded = SaveData();
+    loaded.volume = 3;
+    check(ReadSaveFile(file, loaded) && SameSave(loaded, oldThird), "저장 3판: volume 줄이 없는 옛 파일은 그대로 읽고 소리 크기는 크게");
     SaveData fresh;
     check(WriteSaveFile(file, fresh) && ReadSaveFile(file, loaded) && SameSave(loaded, fresh),
           "저장 3판: 기존 파일 교체와 기본값 왕복");
@@ -323,7 +343,7 @@ int RunSaveTest(const std::string &path)
                             "rabbitUnlocked 0\ncharacter 0\nrecord 0 0 0\nrecord 1 0 0 0\n",
                             "version 2\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 3\nstage 2 47.25 2\nstage 3 0 0\n"
                             "rabbitUnlocked 1\ncharacter 1\nrecord 0 311.75 2\n",
-                            "stage 1 31.4 3\nstage 1 0 0\n", "character 1\nrecord 0 311.75 2\n", ""})
+                            "stage 1 31.4 3\nstage 1 0 0\n", "character 1\nrecord 0 311.75 2\n", "volume 4\n", "volume 1\nvolume 2\n", ""})
     {
         { std::ofstream broken(file); broken << text; }
         SaveData kept = sample;

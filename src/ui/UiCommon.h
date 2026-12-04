@@ -104,6 +104,8 @@ void DrawPaper(const glm::mat4 &frame, float width, float height);
 // 작은 그림 하나를 frame 좌표 (cx, cy)를 가운데로 size 크기, angle도 기울여 그린다.
 void DrawIcon(const glm::mat4 &frame, int image, float cx, float cy, float size, const glm::vec4 &tint = glm::vec4(1.0f),
               float angle = 0.0f);
+// 소리 크기 막대 세 칸(왼쪽 x, 세로 가운데 cy, 가장 높은 칸이 height). volume은 SaveData::volume 단계. 그린 폭을 반환한다.
+float DrawVolumeBars(const glm::mat4 &frame, float x, float cy, float height, int volume, const glm::vec4 &ink);
 // 화면 좌표 (x0, y0) → (x1, y1)로 밧줄 한 가닥.
 void DrawRope(float x0, float y0, float x1, float y1, float thickness);
 // 키 그림(바탕 + 글자). (x, y)는 왼쪽 위, 높이 height. lit이 거짓이면 바랜 색. 그린 폭을 반환한다.

@@ -167,20 +167,78 @@ static bool NeedsHint(ObstacleType type)
     return type == ObstacleType::FireWall || type == ObstacleType::River;
 }
 
+// 안내 종류 kind를 아직 안 보여 줬으면 비트를 켜고 종이를 연다. 띄웠으면 true.
+static bool ShowHintOnce(GameState &state, int kind)
+{
+    unsigned int bit = 1u << kind;
+    if (state.hintsShown & bit) { return false; } // 종류마다 한 번만.
+    state.hintsShown |= bit;
+    state.tutorial.hint = kind;
+    state.tutorial.panelOpen = true;
+    return true;
+}
+
+// 아기 구조 안내: 지금 구간(험한 길)에 아직 구할 수 있는 아기가 앞쪽 RESCUE_HINT_DISTANCE 안에 있는가.
+static bool RescuableBabyNear(const GameState &state)
+{
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || baby.leg != state.legIndex || state.legs[baby.leg].turn != baby.turn) { continue; }
+        float ahead = baby.position.z - state.player.position.z;
+        if (ahead >= 0.0f && ahead <= RESCUE_HINT_DISTANCE) { return true; }
+    }
+    return false;
+}
+
+// 마주 오는 동물 안내: 방금 달리기 시작한(켜진) 마주 오는 동물이 있는가.
+// StepSimulation이 켜진 그 서브스텝 바로 뒤에 부르므로, 종이가 떠 있는 동안 규칙이 멈춰 부딪히기까지의 1.8초가 그대로 남는다.
+static bool OncomerRunning(const GameState &state)
+{
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        if (oncomer.active && !oncomer.passed) { return true; }
+    }
+    return false;
+}
+
+// 묘기 안내: 기록 모드 첫 바퀴의 첫 구간이고, 앞쪽 TRICK_HINT_CLEAR 안에 장애물·통나무·갈림길이 없다.
+static bool QuietStretch(const GameState &state)
+{
+    if (state.lap != 0 || state.legIndex != 0) { return false; }
+    float z = state.player.position.z;
+    const Obstacle *next = NextObstacle(state);
+    if (next && next->position.z - next->halfSize.z - z < TRICK_HINT_CLEAR) { return false; }
+    for (const Hazard &hazard : state.hazards)
+    {
+        float ahead = hazard.position.z + hazard.halfSize.z - z;
+        if (!hazard.broken && ahead > 0.0f && ahead < TRICK_HINT_CLEAR) { return false; }
+    }
+    float forkDistance = NextForkDistance(state);
+    return forkDistance < 0.0f || forkDistance > TRICK_HINT_CLEAR;
+}
+
 void CheckFirstMeeting(GameState &state)
 {
-    if (state.playMode == PlayMode::Record) { return; } // 이야기에서 이미 만난 장애물만 기록 모드에 나온다.
     TutorialState &tutorial = state.tutorial;
     const PlayerState &player = state.player;
-    if (tutorial.active || tutorial.panelOpen || player.respawnTimer > 0.0f || player.isJumping) { return; }
+    if (tutorial.active || tutorial.panelOpen || player.respawnTimer > 0.0f) { return; }
+    // 마주 오는 동물은 점프 중에도 켜질 수 있으므로 점프 검사보다 먼저 본다(켜진 순간에 멈춰야 피할 시간이 남는다).
+    if (OncomerRunning(state) && ShowHintOnce(state, ONCOMING_HINT)) { return; }
+    if (player.isJumping) { return; }
+    if (state.playMode == PlayMode::Record)
+    {
+        // 이야기에서 이미 만난 장애물만 기록 모드에 나온다. 묘기는 기록 모드에서만 점수가 되므로 여기서 알려 준다.
+        if (QuietStretch(state)) { ShowHintOnce(state, TRICK_HINT); }
+        return;
+    }
+    if (RescuableBabyNear(state) && ShowHintOnce(state, RESCUE_HINT)) { return; }
     float forkDistance = NextForkDistance(state);
     unsigned int forkBit = 1u << FORK_HINT;
     if (state.stageIndex == 0 && state.legIndex == 0 && forkDistance >= 0.0f &&
         forkDistance <= FORK_LOOKAHEAD && !(state.hintsShown & forkBit))
     {
-        state.hintsShown |= forkBit;
-        tutorial.hint = FORK_HINT;
-        tutorial.panelOpen = true;
+        ShowHintOnce(state, FORK_HINT);
         return;
     }
     const Obstacle *next = NextObstacle(state);
@@ -227,6 +285,9 @@ const char *PanelTitle(const GameState &state)
     switch (state.tutorial.hint)
     {
     case FORK_HINT: return "갈림길";
+    case RESCUE_HINT: return "아기 동물";
+    case ONCOMING_HINT: return "마주 오는 애";
+    case TRICK_HINT: return "묘기";
     case static_cast<int>(ObstacleType::FireWall): return "불길";
     case static_cast<int>(ObstacleType::River): return "강";
     case static_cast<int>(ObstacleType::Crack): return "균열";
@@ -240,6 +301,10 @@ const char *PanelText(const GameState &state)
     switch (state.tutorial.hint)
     {
     case FORK_HINT: return "길이 갈라져! 들소 표지판 쪽이 위험한 길이야."; // 갈림길 벽의 위험 판(들소)이 걸린 쪽.
+    // 아래 세 안내: "! " 앞이 큰 줄, 뒤가 작은 줄(HUD의 SplitSentences).
+    case RESCUE_HINT: return "우는 아기가 있어! 옆으로 바짝 지나가면 태울 수 있어.";
+    case ONCOMING_HINT: return "앞에서 달려온다! 붉은 띠가 깔린 줄에서 옆으로 비켜.";
+    case TRICK_HINT: return "Q랑 E로 묘기를 부려 봐! 하는 동안은 못 움직이니까 조심해.";
     case static_cast<int>(ObstacleType::FireWall):
         return "불길은 코끼리가 꺼 줘! 갈아타고 불길 앞에서 Space 눌러.";
     case static_cast<int>(ObstacleType::River):
