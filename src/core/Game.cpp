@@ -39,6 +39,7 @@ static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
 static Trick previewTrick = Trick::None; // 검증 화면(--screen trick-*): 묘기가 끝나면 같은 묘기를 다시 시작해 언제 찍어도 보이게 한다.
+static int previewAim = 0;               // 검증 화면(--screen aim-*): 1 = 사거리 안의 동물, 2 = 사거리 밖의 동물, 3 = 빈 곳에 마우스를 둔다.
 
 // ── 화면 흐름 ──
 // 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).
@@ -380,6 +381,34 @@ static void MovePreviewMount(float x, float z)
     watched.valid = false;
 }
 
+// 검증 화면(aim-*): 매 프레임 마우스를 고른 자리로 옮긴다. 사거리 안(1)·밖(2)의 탑승하지 않은 동물 중 가장 가까운 것의 등 가운데,
+// 또는 빈 하늘(3). 동물이 움직여도 조준 원이 그 동물을 따라간다.
+static void UpdatePreviewAim()
+{
+    if (previewAim == 3)
+    {
+        gameState.mouseX = gameState.framebufferWidth * 0.5f;
+        gameState.mouseY = gameState.framebufferHeight * 0.12f;
+        return;
+    }
+    const Animal *best = nullptr;
+    float bestDistance = 1e9f;
+    for (const Animal &animal : gameState.animals)
+    {
+        if (animal.id == gameState.player.mountedAnimalId) { continue; }
+        float distance = glm::distance(animal.position, gameState.player.position);
+        if ((previewAim == 1) != (distance <= JumpRange(gameState))) { continue; }
+        glm::vec2 point;
+        if (distance < bestDistance && AnimalScreenPoint(gameState, animal, point)) { best = &animal; bestDistance = distance; }
+    }
+    glm::vec2 point;
+    if (best && AnimalScreenPoint(gameState, *best, point))
+    {
+        gameState.mouseX = point.x + AimRadiusPixels(gameState) * 0.3f; // 조금 비껴 두어 레이가 빗나가도 원 안이면 잡히는지 보인다.
+        gameState.mouseY = point.y;
+    }
+}
+
 // 4차 확장 확인용 플레이 장면(모델·화면 작업자가 찍는다):
 //   rescue: 첫 험한 구간의 아기를 막 구한 순간. oncoming: 마주 오는 동물이 막 달려오기 시작한 순간(아기 쪽 줄이라 부딪히지 않음).
 //   trick-tumble, trick-dance: 그 묘기를 하는 중(끝나면 다시 시작한다. 길의 통나무는 치운다. 7초쯤 뒤 첫 균열에 닿는다).
@@ -407,6 +436,9 @@ static void ShowV4PlayPreview(const std::string &screen)
             break;
         }
     }
+    if (screen == "aim-near") { previewAim = 1; }
+    if (screen == "aim-far") { previewAim = 2; }
+    if (screen == "aim-none") { previewAim = 3; }
     if (screen == "trick-tumble" || screen == "trick-dance")
     {
         gameState.hazards.clear();
@@ -956,6 +988,7 @@ void Update(float dt)
     }
     // 조준 강조와 클릭은 그리기와 같은 카메라를 사용한다. 흔들림을 적용한 뒤 대상을 고른다.
     gameState.hoveredAnimalId = -1;
+    if (previewAim != 0 && gameState.mode == GameMode::Playing) { UpdatePreviewAim(); }
     if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
         !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
     {

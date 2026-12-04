@@ -1,4 +1,5 @@
 #include "ui/Hud.h"
+#include "logic/Picking.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
 #include "logic/Tutorial.h"
@@ -207,6 +208,27 @@ static void DrawHurtEdges(const GameState &state, float w, float h, float u)
     }
 }
 
+// 조준 원: 마우스 커서 둘레에 클릭이 잡히는 범위(AimRadiusPixels)만 한 고리. 고리 그림의 가운데 선은 그림 폭의 0.44배 반지름이다.
+//  사거리 안의 대상이 잡혔으면(hoveredAnimalId) 굵은 크림색 고리가 또렷하고 살짝 숨 쉬듯 커졌다 작아진다.
+//  사거리 밖의 동물을 가리키면 굵은 고리를 흐리게, 아무것도 없으면 가는 고리를 흐리게.
+//  점프 중·피해 연출 중·묘기 중·안내 종이가 떠 있을 때는 그리지 않는다(그때는 클릭이 먹지 않는다).
+static void DrawAimRing(const GameState &state)
+{
+    const PlayerState &player = state.player;
+    if (player.isJumping || player.respawnTimer > 0.0f || player.trick != Trick::None || state.tutorial.panelOpen) { return; }
+    float size = AimRadiusPixels(state) / 0.44f;
+    glm::mat4 screen(1.0f);
+    if (state.hoveredAnimalId >= 0)
+    {
+        float pulse = 1.0f + 0.04f * std::sin(UiTime() * 7.0f);
+        DrawIcon(screen, static_cast<int>(UiImage::AimRing), state.mouseX, state.mouseY, size * pulse, UI_CREAM);
+        return;
+    }
+    bool farAnimal = PickAnimalAt(state, state.mouseX, state.mouseY, false) >= 0;
+    UiImage ring = farAnimal ? UiImage::AimRing : UiImage::AimRingThin;
+    DrawIcon(screen, static_cast<int>(ring), state.mouseX, state.mouseY, size, {glm::vec3(UI_CREAM), farAnimal ? 0.42f : 0.32f});
+}
+
 void DrawPlayingHud(const GameState &state)
 {
     float w = static_cast<float>(state.framebufferWidth), h = static_cast<float>(state.framebufferHeight);
@@ -218,11 +240,7 @@ void DrawPlayingHud(const GameState &state)
     DrawNextTag(state, w, u);
     DrawNotice(state, w, h, u);
 
-    // 조준: 마우스 위치의 발자국. 조준한 동물이 있으면 불씨색으로 커진다.
-    bool aiming = state.hoveredAnimalId >= 0 && !state.player.isJumping;
-    glm::vec4 tint = aiming ? UI_EMBER : glm::vec4(glm::vec3(UI_CREAM), 0.6f);
-    DrawIcon(glm::mat4(1.0f), static_cast<int>(UiImage::Paw), state.mouseX, state.mouseY, u * (aiming ? 0.05f : 0.035f), tint,
-             aiming ? std::sin(UiTime() * 8.0f) * 10.0f : 0.0f);
+    DrawAimRing(state);
 }
 
 // ── 튜토리얼·첫 만남 안내 ──
