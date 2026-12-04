@@ -4,6 +4,7 @@
 // 규칙 자체(점프·능력·충돌)는 logic/Simulation에 있고, 여기서는 입력·화면·효과·소리·저장을 연결한다.
 #pragma once
 #include "core/GameState.h"
+#include "core/Save.h"
 
 // 실행 옵션(main.cpp가 명령줄에서 읽는다). 모두 검증용이며 없으면 일반 게임이다.
 struct LaunchOptions
@@ -31,9 +32,3 @@ void StartShowcase(int view, int floorTexture);
 
 // 지금 그려진 화면(백 버퍼)을 24비트 BMP로 저장한다. 버퍼를 교체하기 전에 호출한다.
 bool SaveScreenshot(const std::string &path);
-
-// 저장 파일(글자 파일, 줄마다 이름과 값) 읽기·쓰기. 읽기에 실패하면 save를 바꾸지 않고 false.
-bool ReadSaveFile(const std::filesystem::path &path, SaveData &save);
-bool WriteSaveFile(const std::filesystem::path &path, const SaveData &save);
-// 검증용(--savetest): 예시 값을 path에 쓰고 다시 읽어 같은지 확인한다. 실패 수를 반환한다.
-int RunSaveTest(const std::string &path);

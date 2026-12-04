@@ -1,4 +1,5 @@
 #include "core/Game.h"
+#include "core/Save.h"
 #include "audio/Sound.h"
 #include "fx/Particles.h"
 #include "logic/AutoPlay.h"
@@ -14,7 +15,6 @@
 #include "ui/Hud.h"
 #include "ui/Menu.h"
 #include "ui/WorldGuides.h"
-#include <iomanip>
 
 static constexpr float SHAKE_TIME = 0.4f;
 static constexpr float AUTO_MENU_DELAY = 0.6f; // 자동 플레이가 메뉴·인트로·안내 패널에서 기다리는 시간(초).
@@ -35,108 +35,6 @@ static float panelTime = 0.0f;   // 튜토리얼 안내 패널이 떠 있은 시
 static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
-
-// ── 저장 파일 ──
-// 형식(글자 파일, 줄마다 이름과 값. '#'으로 시작하는 줄은 주석):
-//   tutorialDone 1
-//   unlockedStages 2
-//   stage 1 33.25 3      ← 스테이지 번호, 최고 기록(초, 0이면 없음), 최고 별 수
-bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
-{
-    std::ifstream file(path);
-    if (!file) { return false; }
-    SaveData loaded;
-    std::string key;
-    while (file >> key)
-    {
-        if (key[0] == '#')
-        {
-            std::getline(file, key);
-            continue;
-        }
-        if (key == "tutorialDone")
-        {
-            int done = 0;
-            file >> done;
-            loaded.tutorialDone = done != 0;
-        }
-        else if (key == "unlockedStages") { file >> loaded.unlockedStages; }
-        else if (key == "stage")
-        {
-            int number = 0, stars = 0;
-            float best = 0.0f;
-            file >> number >> best >> stars;
-            if (number >= 1 && number <= PLAY_STAGE_COUNT)
-            {
-                loaded.bestTime[number - 1] = std::max(best, 0.0f);
-                loaded.bestStars[number - 1] = std::clamp(stars, 0, 3);
-            }
-        }
-        else { std::getline(file, key); } // 모르는 줄은 건너뛴다.
-        if (file.fail()) { return false; } // 값이 숫자가 아니면 깨진 파일로 보고 쓰지 않는다.
-    }
-    loaded.unlockedStages = std::clamp(loaded.unlockedStages, 1, PLAY_STAGE_COUNT);
-    save = loaded;
-    return true;
-}
-
-bool WriteSaveFile(const std::filesystem::path &path, const SaveData &save)
-{
-    std::ofstream file(path);
-    if (!file) { return false; }
-    file << "# STAMPEDE save\n";
-    file << "tutorialDone " << (save.tutorialDone ? 1 : 0) << '\n';
-    file << "unlockedStages " << save.unlockedStages << '\n';
-    file << std::setprecision(9); // float를 다시 읽었을 때 같은 값이 되는 자릿수.
-    for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
-    {
-        file << "stage " << i + 1 << ' ' << save.bestTime[i] << ' ' << save.bestStars[i] << '\n';
-    }
-    return static_cast<bool>(file);
-}
-
-static bool SameSave(const SaveData &a, const SaveData &b)
-{
-    if (a.tutorialDone != b.tutorialDone || a.unlockedStages != b.unlockedStages) { return false; }
-    for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
-    {
-        if (a.bestTime[i] != b.bestTime[i] || a.bestStars[i] != b.bestStars[i]) { return false; }
-    }
-    return true;
-}
-
-int RunSaveTest(const std::string &path)
-{
-    int failures = 0;
-    auto check = [&failures](bool condition, const char *name)
-    {
-        std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
-        if (!condition) { ++failures; }
-    };
-    std::filesystem::path file = std::filesystem::u8path(path);
-    SaveData sample;
-    sample.tutorialDone = true;
-    sample.unlockedStages = 3;
-    sample.bestTime[0] = 31.4f;
-    sample.bestTime[1] = 47.25f;
-    sample.bestStars[0] = 3;
-    sample.bestStars[1] = 2;
-    SaveData loaded;
-    check(WriteSaveFile(file, sample), "save: write sample");
-    check(ReadSaveFile(file, loaded) && SameSave(loaded, sample), "save: read back same values");
-    SaveData fresh;
-    check(WriteSaveFile(file, fresh) && ReadSaveFile(file, loaded) && SameSave(loaded, fresh), "save: default values round trip");
-    {
-        std::ofstream broken(file);
-        broken << "tutorialDone 1\nunlockedStages two\n";
-    }
-    SaveData kept = sample;
-    check(!ReadSaveFile(file, kept) && SameSave(kept, sample), "save: broken file is rejected and keeps old values");
-    std::filesystem::remove(file);
-    check(!ReadSaveFile(file, loaded), "save: missing file returns false");
-    std::cout << (failures == 0 ? "SAVETEST OK" : "SAVETEST FAILED") << " (" << failures << " failed)" << std::endl;
-    return failures;
-}
 
 // ── 화면 흐름 ──
 // 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).

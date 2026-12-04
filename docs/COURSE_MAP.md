@@ -24,6 +24,7 @@
 | 사건에 소리·연출 붙이기 | `src/core/Game.cpp:UpdatePlaying`, `Watch`, `WatchState`, `AbilitySound` | — | 실습24:81(상태 값 비교) | 지난 갱신이 끝났을 때의 상태(`WatchState`: 플레이어, 부서진 바위 수, 꺼진 불길 수, 부서진 통나무 수, 강 안인지)를 저장해 두고, 이번 갱신 뒤 값과 비교해 "막 바뀐 것"에 소리·흙먼지·흔들림을 붙인다 | 점프(클릭)·능력(Space)은 콜백에서 바로 시작되므로 한 갱신 안의 전후가 아니라 갱신과 갱신 사이를 비교한다. 바위(`Rock`)와 불길(`FireWall`)의 `consumed`를 종류별로 따로 센다 |
 | 타이틀 배경 카메라 | `src/core/Game.cpp:UpdateMenuCamera` | 좌표계2 8쪽 | 실습15:552(`sin`), 실습20(추적 카메라) | 타이틀·스테이지 선택에서 추적점을 `(1.6·sin 0.35t, 0, 3 − 3·cos 0.12t)`만큼 옮겨 `FollowCamera`로 따라가게 해 화면이 천천히 앞뒤·좌우로 흔들린다 | 인트로에 들어가면 `ResetCamera`로 제자리 |
 | 튜토리얼 건너뛰기 | `src/ui/Menu.cpp:CurrentMenu`, `src/core/Game.cpp:ActivateMenuItem`(`MenuAction::SkipTutorial`) | — | 실습24:81 | 훈련장(`stageIndex == TUTORIAL_STAGE`)의 일시정지 메뉴에만 항목을 넣는다. 고르면 `save.tutorialDone = true`, 저장 파일에 쓰고(검증 실행 중에는 쓰지 않는다) 스테이지 선택으로 | — |
+| 저장 형식 2판 | `src/core/Save.cpp:ReadSaveFile`, `WriteSaveFile`, `RunSaveTest` | — | 실습14~24(파일 읽기) | 1판을 읽으면 새 항목을 기본값으로 채운다. 쓰기는 같은 폴더의 임시 파일을 완성한 뒤 이름을 바꾼다 | 이전 판 올림과 `std::filesystem::rename`을 통한 파일 교체는 수업 범위 밖이다 |
 | 리소스 경로 | `src/core/Platform.cpp:AssetPath` | — | 실습14 `AssetPath` | 실행 파일 폴더 → 작업 폴더 순으로 셰이더·텍스처를 찾는다 | 실습의 `__FILE__` 폴더 후보는 뺐다(빌드 후 복사로 실행 파일 옆에 항상 있다) |
 
 ## 2. 셰이더·버퍼·텍스처·조명 (`shaders/`, `src/render/`)
@@ -136,3 +137,6 @@
 | 첫 만남 안내 | `src/logic/Tutorial.cpp:CheckFirstMeeting` | — | — | 처음 보는 불길·강이나 협곡의 첫 갈림길이 가까우면 `hintsShown` 비트를 켜고 패널을 띄운다 | 장애물 종류와 갈림길마다 한 비트로 본 안내를 기억한다 |
 | 별 계산 | `src/logic/Stage.cpp:ComputeStars`, `ApplyClearToSave` | — | — | 클리어 1 + 남은 체력 ≥ 2이면 1 + 기록 ≤ `starTime`이면 1. 저장은 더 좋은 값으로만 갱신 | 수업 범위 밖(`IMPLEMENTATION_NOTES.md` "별 계산과 저장 갱신 규칙") |
 | 배치 규칙 검사 | `src/logic/AutoPlay.cpp:TestLayoutRules` | — | — | 스테이지 정의에서 바로 거리를 계산해 "복귀 지점에서 맞는 동물이 사거리 안", "장애물 앞에서 너머 동물은 사거리 밖", "복귀 지점·동물 자리에 통나무 없음"을 확인한다 | 개발 도구(selftest) |
+| 기록 모드의 길 만들기 | `src/logic/Record.cpp:GenerateRecordStage`, `MakeRecordLeg`, `src/logic/LegLayout.cpp:CheckLegLayout` | — | 실습29(난수와 구조체 배열), 실습23:344-348(상자 겹침) | 판 시드·바퀴·구간을 섞어 `std::mt19937`로 후보를 만들고 두 길의 배치를 검사한다 | 구간마다 별도 시드를 쓰고, 최대 20회 검사를 거친 뒤 기본 구간을 쓴다 |
+| 기록 모드 바퀴와 최고 거리 | `src/logic/Stage.cpp:StartRecordRun`, `AdvanceRecordLap`, `ApplyRecordToSave`, `src/logic/Simulation.cpp:UpdateSimulation` | — | 실습23:466(dt 이동), 실습24:81(상태 전환) | 출구에서 스테이지 정의를 새로 만들고 경과 시간, 체력, 탑승 동물과 쿨다운을 잇는다. 이전 바퀴 길이와 이번 거리의 합이 최대값이면 기록한다 | 복귀 중 위치가 뒤로 가도 최고 거리는 유지한다 |
+| 캐릭터 수치와 해금 | `src/logic/Simulation.cpp:JumpRange`, `StartHp`, `src/logic/Stage.cpp:ApplyClearToSave` | — | 실습24:81(`enum class`로 상태 구분) | 캐릭터에 따라 점프 거리와 체력을 정하고, 본 스테이지의 최고 별 합계가 9가 되면 토끼를 연다 | 사거리와 체력은 화면과 규칙에서 같은 조회 함수를 쓴다 |

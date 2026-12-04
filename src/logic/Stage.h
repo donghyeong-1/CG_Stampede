@@ -32,6 +32,7 @@ struct TrackLegDef
     std::vector<ObstacleSpawn> obstacles;
     std::vector<AnimalSpawn> animals;
     std::vector<LogSpawn> logs;
+    bool sameBothWays = false; // 맞바꾸면 아직 허용되지 않은 장애물이 나오는 구간.
 };
 
 // 스테이지 한 판의 배치와 분위기. 규칙(src/logic)은 길이·장애물·동물·통나무를, 화면은 색·텍스처를 읽는다.
@@ -80,6 +81,23 @@ Animal MakeAnimal(int id, AnimalType type, float x, float z, float speed, int se
 
 // stageIndex 스테이지로 동물·장애물·플레이어 상태를 모두 초기 값으로 되돌린다(재시작에서도 호출). mode는 건드리지 않는다.
 void BuildStage(GameState &state, int stageIndex);
+
+// 현재 캐릭터로 기록 한 판을 시드부터 초기화한다. 화면 모드(mode)는 호출자가 정한다.
+void StartRecordRun(GameState &state, unsigned int seed);
+
+// 출구를 지난 기록 모드의 다음 바퀴를 만든다. 탑승 동물과 체력, 쿨다운, 시간은 이어 간다.
+void AdvanceRecordLap(GameState &state);
+
+// 현재 바퀴 번호(화면용, 1부터), 가장 멀리 간 거리, 이번 판의 신기록 여부.
+int RecordLap(const GameState &state);
+float RecordDistance(const GameState &state);
+bool IsNewRecord(const GameState &state);
+
+// 스테이지 1을 클리어했으면 기록 모드가 열린다.
+bool RecordModeUnlocked(const SaveData &save);
+
+// 끝난 기록 모드의 기록을 캐릭터별로 저장 상태에 반영한다.
+void ApplyRecordToSave(GameState &state);
 
 // 오른쪽 길을 만든다. 맞바꾼 장애물의 폭에 맞춰 그 뒤에 기다리는 동물 자리도 옮긴다.
 TrackLegDef MirrorLeg(const TrackLegDef &leg);

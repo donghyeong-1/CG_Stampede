@@ -7,6 +7,16 @@ static const float FALL_SPEED = 7.0f;
 static const float SINK_SPEED = 2.0f;     // 강에 빠졌을 때 가라앉는 빠르기.
 static const float SUBSTEP_RATE = 120.0f; // 서브스텝: 한 번에 1/120초보다 길게 진행하지 않는다(실습21·23).
 
+float JumpRange(const GameState &state)
+{
+    return JUMP_RANGE + (state.character == Character::Rabbit ? RABBIT_RANGE_BONUS : 0.0f);
+}
+
+int StartHp(const GameState &state)
+{
+    return state.character == Character::Rabbit ? RABBIT_START_HP : START_HP;
+}
+
 // HUD 중앙에 안내 문구를 잠깐 띄운다.
 static void Notify(GameState &state, const std::string &text, float seconds = 1.8f)
 {
@@ -196,7 +206,7 @@ static void UpdateJump(GameState &state, float dt)
     player.isJumping = false;
     glm::vec3 carried = player.jumpStart + glm::vec3(0.0f, 0.0f, player.jumpCarry * JUMP_TIME);
     bool landed = target && !IsFalling(*target) &&
-                  HorizontalDistance(carried, target->position) <= JUMP_RANGE * JUMP_LAND_SLACK;
+                  HorizontalDistance(carried, target->position) <= JumpRange(state) * JUMP_LAND_SLACK;
     if (!landed)
     {
         ApplyHurt(state, HurtCause::MissedJump);
@@ -392,7 +402,8 @@ void ApplyHurt(GameState &state, HurtCause cause)
 {
     PlayerState &player = state.player;
     if (player.respawnTimer > 0.0f || player.invincibleLeft > 0.0f) { return; }
-    bool practice = state.tutorial.active || (cause == HurtCause::Fork && state.stageIndex == 0 && state.legIndex == 0);
+    bool practiceFork = cause == HurtCause::Fork && state.playMode == PlayMode::Story && state.stageIndex == 0 && state.legIndex == 0;
+    bool practice = state.tutorial.active || practiceFork;
     if (!practice) { player.hp = std::max(0, player.hp - 1); } // 연습 구간은 체력을 유지한다.
     ClearInputBuffer(state);
     player.respawnTimer = RESPAWN_DELAY;
@@ -444,7 +455,7 @@ static bool JumpStaysInLeg(const GameState &state, float originZ, float targetZ)
 
 static bool CanReachJumpTarget(GameState &state, const glm::vec3 &origin, const Animal &target)
 {
-    // 강 전체가 원숭이와 대상 사이에 있으면 건너뛸 수 없다(강은 사거리보다 길다).
+    // 강 전체가 플레이어와 대상 사이에 있으면 캐릭터와 무관하게 건너뛸 수 없다.
     float nearZ = std::min(origin.z, target.position.z), farZ = std::max(origin.z, target.position.z);
     for (const Obstacle &obstacle : state.obstacles)
     {
@@ -455,7 +466,7 @@ static bool CanReachJumpTarget(GameState &state, const glm::vec3 &origin, const 
             return false;
         }
     }
-    if (glm::distance(target.position, origin) > JUMP_RANGE)
+    if (glm::distance(target.position, origin) > JumpRange(state))
     {
         Notify(state, "너무 멀다", 0.8f);
         return false;
@@ -643,10 +654,19 @@ static void UpdateSimulation(GameState &state, float dt)
     }
 
     player.progress = std::clamp(player.position.z / state.stageLength, 0.0f, 1.0f);
+    if (state.playMode == PlayMode::Record)
+    {
+        float z = std::min(player.position.z, state.stageLength);
+        state.distance = std::max(state.distance, state.completedLapDistance + z);
+    }
     if (player.respawnTimer <= 0.0f && !player.isJumping && player.position.z >= state.stageLength)
     {
-        state.resultSuccess = true;
-        state.mode = GameMode::Result;
+        if (state.playMode == PlayMode::Record) { AdvanceRecordLap(state); }
+        else
+        {
+            state.resultSuccess = true;
+            state.mode = GameMode::Result;
+        }
     }
     else if (player.respawnTimer <= 0.0f) { UpdateInputBuffer(state, dt); }
 }
