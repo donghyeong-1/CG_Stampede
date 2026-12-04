@@ -55,62 +55,175 @@ static void PlaceRecordAnimals(TrackLegDef &leg, int lap, bool spare)
     }
 }
 
-static TrackLegDef BasicRecordLeg(int lap)
+static TrackLegDef BasicRecordLeg(int lap, int index)
 {
-    TrackLegDef leg{65.0f, {{ObstacleType::Crack, 18.0f}, {ObstacleType::Rock, 38.0f}}, {}, {{2.6f, 53.0f}}};
+    // 첫 구간은 예전 그대로, 갈림길 뒤 구간은 험한 쪽 물결 자리가 있게 길고 고비 사이가 넓다(통나무는 험한 쪽에 놓는다).
+    TrackLegDef leg = index == 0 ? TrackLegDef{65.0f, {{ObstacleType::Crack, 18.0f}, {ObstacleType::Rock, 38.0f}}, {}, {{2.6f, 53.0f}}}
+                                 : TrackLegDef{76.0f, {{ObstacleType::Crack, 16.0f}, {ObstacleType::Rock, 50.0f}}, {}, {}};
     PlaceRecordAnimals(leg, lap, lap < RECORD_SPARE_UNTIL_LAP);
     return leg;
 }
 
-// 갈림길 뒤 구간의 험한 쪽: 방향, 아기(마지막 고비 뒤, 자리가 없으면 첫 두 고비 사이), 고비 사이의 통나무 하나,
-// 2바퀴째부터는 마주 달려오는 동물(마지막 고비 뒤에 켜지는 자리가 있을 때만).
-static void AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg, int lap)
+// 기록 모드 배치 검사에 쓰는 가장 빠른 탄 동물 빠르기(바퀴 배율 × 시간 배율의 상한 1.5).
+static const float RECORD_RIDER_SPEED_MAX = RIDER_SPEED * RECORD_TOTAL_SPEED_MAX;
+
+static bool RecordLegValid(const TrackLegDef &leg, int index)
 {
-    int hardTurn = RecordRandomInt(random, 0, 1) == 0 ? -1 : 1;
-    const ObstacleSpawn &first = leg.obstacles.front(), &last = leg.obstacles.back();
-    float firstBack = first.z + ObstacleHalfSize(first.type).z;
-    float lastBack = last.z + ObstacleHalfSize(last.type).z;
-    float babyZ = lastBack + 2.5f;
-    if (babyZ > leg.length - FORK_LOOKAHEAD)
+    // 시작 동물이 코끼리여도 갈아탈 동물까지 닿아야 한다.
+    // 쉬운 쪽과 험한 쪽(험한 쪽은 통나무·마주 오는 동물·아기가 더 있다) 모두 검사한다. 첫 구간은 갈림길이 없어 왼쪽 정의 그대로다.
+    bool outgoingFork = index + 1 < MAX_LEGS;
+    for (int turn : {-1, 1})
     {
-        const ObstacleSpawn &second = leg.obstacles[1];
-        babyZ = (firstBack + second.z - ObstacleHalfSize(second.type).z) * 0.5f;
+        if (index == 0 && turn > 0) { break; }
+        TrackLegDef side = index == 0 ? leg : ResolveLeg(leg, turn > 0 && !leg.sameBothWays, turn);
+        LegLayoutCheck check = CheckLegLayout(side, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork, RECORD_RIDER_SPEED_MAX);
+        if (!check.positions || !check.gaps || !check.hazards) { return false; }
     }
-    float babyX = RecordRandomInt(random, 0, 1) == 0 ? -BABY_SIDE_X : BABY_SIDE_X;
-    const ObstacleSpawn &second = leg.obstacles[1];
-    int logLow = static_cast<int>(firstBack) + 4, logHigh = static_cast<int>(second.z - ObstacleHalfSize(second.type).z) - 3;
-    std::vector<LogSpawn> hardLogs;
-    if (logHigh >= logLow)
+    return true;
+}
+
+static float RecordRandomFloat(std::mt19937 &random, float lower, float upper)
+{
+    return lower + (upper - lower) * static_cast<float>(random() % 10001u) / 10000.0f;
+}
+
+// 바퀴의 분위기(이야기 스테이지 테마)에 맞는 마주 오는 동물: 숲은 가끔 코끼리, 강기슭은 가끔 하마, 나머지는 들소.
+static AnimalType RecordOncomerType(std::mt19937 &random, int lap)
+{
+    int theme = lap % PLAY_STAGE_COUNT;
+    if (theme == 1 && RecordRandomInt(random, 0, 2) == 0) { return AnimalType::Elephant; }
+    if (theme == 2 && RecordRandomInt(random, 0, 2) == 0) { return AnimalType::Hippo; }
+    return AnimalType::Bison;
+}
+
+// 물결 하나를 z에 놓는다. kind 0 = 한 마리, 1 = 두 마리 벽(한쪽 벽에 붙은 한 마리 + 좁은 틈 너머 한 마리),
+// 2 = 통나무 + 마주 오는 동물 벽(벽 쪽 통나무, 좁은 틈 너머 마주 오는 동물). 벽은 길 가운데를 막고 한쪽에만 틈을 남긴다.
+static void AddRecordWave(std::mt19937 &random, TrackLegDef &leg, int kind, float z, AnimalType type)
+{
+    float side = RecordRandomInt(random, 0, 1) == 0 ? -1.0f : 1.0f;
+    float halfX = MakeAnimal(0, type, 0.0f, 0.0f, 0.0f, 0).halfSize.x;
+    const float logHalfX = Hazard{}.halfSize.x;
+    if (kind == 1)
     {
-        float logX = RecordRandomInt(random, 0, 1) == 0 ? -2.6f : 2.6f;
-        hardLogs.push_back({logX, static_cast<float>(RecordRandomInt(random, logLow, logHigh))});
+        float x1 = side * (CANYON_HALF_WIDTH - halfX - RecordRandomFloat(random, 0.05f, 0.9f));
+        float x2 = x1 - side * (2.0f * halfX + RecordRandomFloat(random, 0.1f, 0.95f));
+        leg.oncomers.push_back({type, std::round(x1 * 20.0f) / 20.0f, z});
+        leg.oncomers.push_back({type, std::round(x2 * 20.0f) / 20.0f, z});
     }
+    else if (kind == 2)
+    {
+        float logX = side * (CANYON_HALF_WIDTH - logHalfX - RecordRandomFloat(random, 0.05f, 0.9f));
+        float x = logX - side * (logHalfX + halfX + RecordRandomFloat(random, 0.1f, 0.95f));
+        leg.oncomers.push_back({type, std::round(x * 20.0f) / 20.0f, z});
+        float meet = OncomerMeetZ(leg.oncomers.back());
+        leg.hardLogs.push_back({std::round(logX * 10.0f) / 10.0f, std::round((meet + RecordRandomFloat(random, -1.0f, 2.0f)) * 4.0f) / 4.0f});
+    }
+    else
+    {
+        leg.oncomers.push_back({type, std::round(RecordRandomFloat(random, -3.4f, 3.4f) * 10.0f) / 10.0f, z});
+    }
+}
+
+// 험한 쪽 위험을 놓는다: 물결 waves번, 통나무(쉬운 쪽보다 2개 이상 더), 마지막 위험 직후의 아기.
+// 하나씩 놓을 때마다 배치 검사(RecordLegValid)를 통과하는 자리만 남긴다. 물결을 다 놓지 못했거나 아기 자리가 없으면 false.
+static bool PlaceRecordHazards(std::mt19937 &random, TrackLegDef &leg, int lap, int index, int waves)
+{
+    float previousZ = 0.0f;
+    for (int w = 0; w < waves; ++w)
+    {
+        bool placed = false;
+        for (int tries = 0; tries < RECORD_HAZARD_TRIES && !placed; ++tries)
+        {
+            float low = w == 0 ? 21.0f : previousZ + 4.0f;
+            if (low > leg.length - 1.0f) { break; }
+            float z = std::round(RecordRandomFloat(random, low, std::min(leg.length - 1.0f, low + 18.0f)) * 4.0f) / 4.0f;
+            TrackLegDef trial = leg;
+            // 물결이 한 번뿐이면 벽(두 마리, 또는 통나무 + 한 마리)으로 놓아 위험 점수 차를 채운다.
+            AddRecordWave(random, trial, waves == 1 ? RecordRandomInt(random, 1, 2) : RecordRandomInt(random, 0, 2), z, RecordOncomerType(random, lap));
+            if (RecordLegValid(trial, index))
+            {
+                leg = trial;
+                previousZ = z;
+                placed = true;
+            }
+        }
+        if (!placed) { return false; }
+    }
+    // 통나무를 더해 쉬운 길보다 2~4개 많게 하고, 위험 점수가 쉬운 쪽 + HARD_DANGER_MARGIN 이상이 될 때까지 더한다(벽의 통나무 포함).
+    static const float LOG_X[]{-2.4f, -1.8f, -1.2f, -0.6f, 0.0f, 0.6f, 1.2f, 1.8f, 2.4f};
+    auto enough = [&leg]() {
+        int logs = static_cast<int>(leg.hardLogs.size());
+        int extra = logs + static_cast<int>(leg.oncomers.size()) * 2; // 험한 쪽 점수 - 쉬운 쪽 점수(장애물 수는 양쪽이 같다).
+        return logs >= 2 && extra >= HARD_DANGER_MARGIN;
+    };
+    for (int tries = 0; tries < RECORD_HAZARD_TRIES * 3 && !enough() && leg.hardLogs.size() < 4; ++tries)
+    {
+        TrackLegDef trial = leg;
+        float z = std::round(RecordRandomFloat(random, 10.5f, leg.length - FORK_LOOKAHEAD) * 4.0f) / 4.0f;
+        trial.hardLogs.push_back({LOG_X[RecordRandomInt(random, 0, 8)], z});
+        std::sort(trial.hardLogs.begin(), trial.hardLogs.end(), [](const LogSpawn &a, const LogSpawn &b) { return a.z < b.z; });
+        if (RecordLegValid(trial, index)) { leg = trial; }
+    }
+    if (!enough()) { return false; }
+    // 아기: 마지막 위험 직후의 가장 이른 자리(규칙을 통과하는 첫 자리). 마지막 위험보다 앞은 볼 필요가 없다.
     auto babyType = static_cast<AnimalType>(RecordRandomInt(random, 0, ANIMAL_TYPE_COUNT - 1));
-    std::vector<OncomerSpawn> oncomers;
-    float oncomerZ = std::ceil(lastBack + ONCOMER_TRIGGER);
-    bool laneClear = true; // 아기 쪽 줄(비켜 설 자리)에 아기와 마주 오는 동물 사이의 통나무가 없다.
-    for (const LogSpawn &log : leg.logs)
+    float lastZ = FORK_SAFE_LENGTH;
+    for (const LogSpawn &log : leg.hardLogs) { lastZ = std::max(lastZ, log.z); }
+    for (const OncomerSpawn &oncomer : leg.oncomers) { lastZ = std::max(lastZ, OncomerMeetZ(oncomer)); }
+    for (float z = std::round(lastZ * 2.0f) / 2.0f; z <= leg.length - FORK_LOOKAHEAD; z += 0.5f)
     {
-        if (log.x * babyX > 0.0f && log.z > babyZ && log.z < oncomerZ) { laneClear = false; }
+        for (float x : {-BABY_SIDE_X, BABY_SIDE_X})
+        {
+            TrackLegDef trial = leg;
+            trial.hasBaby = true;
+            trial.baby = {babyType, x, z};
+            if (RecordLegValid(trial, index))
+            {
+                leg = trial;
+                return true;
+            }
+        }
     }
-    if (lap >= ONCOMER_RECORD_LAP && laneClear && oncomerZ <= leg.length - 1.5f && oncomerZ >= babyZ + 8.0f)
+    return false;
+}
+
+// 갈림길 뒤 구간의 험한 쪽(이야기와 같은 원칙): 마주 오는 동물 물결(바퀴가 늘수록 1 → 2 → 3번), 좌우를 번갈아 놓는 통나무,
+// 마지막 위험을 피한 쪽의 반대편 길가의 아기. 물결 수만큼 놓지 못하면 하나 적게 다시 놓는다(1번도 못 놓으면 false).
+static bool AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg, int lap, int index)
+{
+    leg.hardTurn = RecordRandomInt(random, 0, 1) == 0 ? -1 : 1;
+    leg.hasBaby = false;
+    for (int waves = std::min(1 + lap - ONCOMER_RECORD_LAP, RECORD_WAVE_MAX); waves >= 1; --waves)
     {
-        oncomers.push_back({AnimalType::Bison, babyX > 0.0f ? -ONCOMER_LINE_X : ONCOMER_LINE_X, oncomerZ});
+        TrackLegDef trial = leg;
+        if (PlaceRecordHazards(random, trial, lap, index, waves))
+        {
+            leg = trial;
+            return true;
+        }
     }
-    leg = WithHardSide(leg, hardTurn, {babyType, babyX, babyZ}, hardLogs, oncomers);
+    return false;
 }
 
 static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int typeCount)
 {
     TrackLegDef leg{};
     int count = lap >= RECORD_EXTRA_OBSTACLE_LAP && index == MAX_LEGS - 1 ? 3 : 2;
-    int minLength = count == 3 ? 66 : RECORD_LEG_MIN;
+    // 갈림길 뒤 구간은 험한 쪽 위험을 놓을 자리가 있게 더 길게 뽑는다.
+    int minLength = count == 3 || index > 0 ? std::min(RECORD_HARD_LEG_MIN + 4 * lap, RECORD_LEG_MAX - 4) : RECORD_LEG_MIN; // 물결이 느는 바퀴일수록 조금 더 길게.
     leg.length = static_cast<float>(RecordRandomInt(random, minLength, RECORD_LEG_MAX));
 
     // 고비 사이는 뒤 바퀴에서 조금씩 짧아진다. 구간 끝 쪽에는 복귀 공간을 확보한다.
     int spacing = RECORD_SPACING_START - std::min(lap, RECORD_SPACING_SHRINK) + RecordRandomInt(random, -1, 1);
     float lastZ = leg.length - (index == MAX_LEGS - 1 ? 17.0f : FORK_LOOKAHEAD + 6.0f);
     float firstZ = std::min(static_cast<float>(RecordRandomInt(random, 17, 23)), lastZ - static_cast<float>(spacing * (count - 1)));
+    if (index > 0 && count == 2)
+    {
+        // 갈림길 뒤 구간: 이야기처럼 첫 고비는 앞쪽, 마지막 고비는 복귀 자리 한계까지 뒤로 두어 그 사이를 험한 쪽 물결 자리로 쓴다
+        // (쉬운 쪽은 고비 사이가 넓어져 편하다). 뒤 바퀴의 어려움은 물결 수로 오른다.
+        firstZ = static_cast<float>(RecordRandomInt(random, 15, 18));
+        spacing = static_cast<int>(lastZ - firstZ) - RecordRandomInt(random, 0, 2);
+    }
     for (int i = 0; i < count; ++i)
     {
         auto type = static_cast<ObstacleType>(RecordRandomInt(random, 0, typeCount - 1));
@@ -119,50 +232,60 @@ static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int t
     }
     PlaceRecordAnimals(leg, lap, lap < RECORD_SPARE_UNTIL_LAP);
 
-    // 마지막 고비를 넘은 뒤 통나무를 만난다. 갈림길 가까이에서는 다시 조향할 공간을 둔다.
-    int logs = std::min(1 + lap / RECORD_LOG_STEP_LAPS, RECORD_LOG_MAX);
-    for (int i = 0; i < logs; ++i)
+    // 첫 구간(갈림길 없음): 마지막 고비를 넘은 뒤 통나무를 만난다(좌우 번갈아). 갈림길 가까이에서는 다시 조향할 공간을 둔다.
+    // 갈림길 뒤 구간: 쉬운 쪽은 통나무 0~1개(첫 고비 앞에 자리가 있을 때만)이고, 험한 쪽에 위험을 더한다.
+    if (index == 0)
     {
+        int logs = std::min(1 + lap / RECORD_LOG_STEP_LAPS, RECORD_LOG_MAX);
         float x = RecordRandomInt(random, 0, 1) == 0 ? -2.6f : 2.6f;
-        float z = leg.length - 8.0f - static_cast<float>(i) * 3.5f;
-        leg.logs.push_back({x, z});
+        for (int i = 0; i < logs; ++i)
+        {
+            float z = leg.length - 8.0f - static_cast<float>(i) * 8.0f;
+            leg.logs.push_back({x, z});
+            x = -x;
+        }
+        std::reverse(leg.logs.begin(), leg.logs.end());
+        return leg;
     }
-    std::reverse(leg.logs.begin(), leg.logs.end());
-    if (index > 0) { AddRecordHardSide(random, leg, lap); }
-    return leg;
-}
-
-static bool RecordLegValid(const TrackLegDef &leg, int index)
-{
-    // 시작 동물이 코끼리여도 갈아탈 동물까지 닿아야 한다.
-    // 쉬운 쪽과 험한 쪽(험한 쪽은 통나무·아기가 더 있다) 모두 검사한다. 첫 구간은 갈림길이 없어 왼쪽 정의 그대로다.
-    bool outgoingFork = index + 1 < MAX_LEGS;
-    for (int turn : {-1, 1})
+    if (RecordRandomInt(random, 0, 1) == 0)
     {
-        if (index == 0 && turn > 0) { break; }
-        TrackLegDef side = index == 0 ? leg : ResolveLeg(leg, turn > 0 && !leg.sameBothWays, turn);
-        LegLayoutCheck check = CheckLegLayout(side, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
-        if (!check.positions || !check.gaps) { return false; }
+        float front = leg.obstacles.front().z - ObstacleHalfSize(leg.obstacles.front().type).z;
+        float z = front - ABILITY_CLEAR_LENGTH - 1.0f;
+        if (z >= FORK_SAFE_LENGTH + 0.5f) { leg.logs.push_back({RecordRandomInt(random, 0, 1) == 0 ? -2.4f : 2.4f, z}); }
     }
-    return true;
+    if (!AddRecordHardSide(random, leg, lap, index)) { leg.obstacles.clear(); } // 험한 쪽을 못 만들면 이 추첨은 버린다.
+    return leg;
 }
 
 static TrackLegDef GenerateLeg(unsigned int seed, int lap, int index, int typeCount, RecordGenerationStats *stats)
 {
     if (stats) { ++stats->legs; }
-    for (int attempt = 0; attempt < RECORD_ATTEMPTS; ++attempt)
+    int attempts = index > 0 ? RECORD_ATTEMPTS * 8 : RECORD_ATTEMPTS; // 험한 쪽까지 만드는 구간은 더 여러 번 뽑아 본다.
+    for (int attempt = 0; attempt < attempts; ++attempt)
     {
         if (stats) { ++stats->attempts; }
         std::mt19937 random(RecordLegSeed(seed, lap, index, attempt));
-        TrackLegDef leg = MakeRecordLeg(random, lap, index, typeCount);
-        if (RecordLegValid(leg, index))
+        // 뒤쪽 절반의 추첨은 고비 종류를 균열·바위로 줄인다(강처럼 긴 고비가 겹쳐 험한 쪽 자리가 없을 때).
+        TrackLegDef leg = MakeRecordLeg(random, lap, index, attempt >= attempts / 2 ? 2 : typeCount);
+        if (!leg.obstacles.empty() && RecordLegValid(leg, index))
         {
             if (stats && attempt > 0) { ++stats->retried; }
             return leg;
         }
     }
     if (stats) { ++stats->retried; ++stats->fallbacks; }
-    return BasicRecordLeg(lap);
+    TrackLegDef basic = BasicRecordLeg(lap, index);
+    if (index > 0)
+    {
+        // 기본 구간에도 험한 쪽을 만들어 본다(못 만들면 양쪽이 같은 기본 구간 그대로).
+        for (int attempt = 0; attempt < RECORD_ATTEMPTS; ++attempt)
+        {
+            std::mt19937 random(RecordLegSeed(seed ^ 0x5bd1e995u, lap, index, attempt));
+            TrackLegDef trial = basic;
+            if (AddRecordHardSide(random, trial, lap, index)) { return trial; }
+        }
+    }
+    return basic;
 }
 
 StageDef GenerateRecordStage(unsigned int seed, int lap, const SaveData &save, RecordGenerationStats *stats)

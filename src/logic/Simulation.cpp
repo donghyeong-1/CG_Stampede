@@ -74,8 +74,17 @@ static bool IsFalling(const Animal &animal)
     return animal.yOffset < -(SWIM_DEPTH + 0.05f);
 }
 
+// 자체 검증 전용: 0보다 크면 시간 배율 상한을 이 값으로 바꾼다(고정 배율로 봇을 돌릴 때 상한에 잘리지 않게).
+static float speedCapForTest = 0.0f;
+
+void SetSpeedCapForTest(float cap)
+{
+    speedCapForTest = cap;
+}
+
 float SpeedScaleMax(const GameState &state)
 {
+    if (speedCapForTest > 0.0f) { return speedCapForTest; }
     if (state.tutorial.active) { return 1.0f; } // 훈련장은 빨라지지 않는다.
     if (state.playMode == PlayMode::Record) { return RECORD_TOTAL_SPEED_MAX / RecordSpeedScale(state.lap); }
     return STORY_SPEED_MAX;
@@ -120,6 +129,17 @@ static void AdvanceLegs(Animal &animal, float distance)
     animal.legPhase = std::fmod(animal.legPhase + distance * 4.0f, 2.0f * PI);
 }
 
+static float DodgeLanes(const GameState &state, const Animal &animal, float lookAhead, bool withLogs);
+
+// 서 있는 동물이 마주 달려오는 동물의 줄에서 옆으로 비켜 선다(통나무는 움직이지 않으므로 보지 않는다).
+static void StepAside(const GameState &state, Animal &animal, float dt)
+{
+    float dodge = DodgeLanes(state, animal, NPC_DODGE_LOOKAHEAD, false);
+    if (dodge == 0.0f) { return; }
+    float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
+    animal.position.x = std::clamp(animal.position.x + dodge * NPC_DODGE_SPEED * dt, -limit, limit);
+}
+
 // 타지 않은 동물: 구간 대기, 넘을 수 없는 장애물 앞에서 멈춤, 통나무 회피, 가젤의 균열 뛰어넘기, 하마의 헤엄.
 static void UpdateNpc(GameState &state, Animal &animal, float dt)
 {
@@ -133,6 +153,7 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
     if (animal.segment > state.player.checkpoint || waitingAtEntry) // 아직 플레이어가 오지 않은 구간: 제자리 대기.
     {
         animal.waiting = true;
+        StepAside(state, animal, dt); // 기다리면서도 마주 달려오는 동물은 옆으로 비켜 선다.
         return;
     }
     float endZ = state.stageLength + 6.0f;
@@ -155,12 +176,14 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
     AdvanceLegs(animal, moved);
 
     // 앞에 통나무가 있으면 옆으로 비켜 달린다.
+    // 장애물 앞에 멈춰 기다리는 동안에는 마주 달려오는 동물만 비켜 선다.
     float dodge = DodgeDirection(state, animal, NPC_DODGE_LOOKAHEAD);
     if (dodge != 0.0f && !animal.waiting)
     {
         float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
         animal.position.x = std::clamp(animal.position.x + dodge * NPC_DODGE_SPEED * dt, -limit, limit);
     }
+    if (animal.waiting) { StepAside(state, animal, dt); }
 
     // 가젤은 균열 위를 포물선으로 뛰어넘는다(플레이어에게 가젤의 능력을 보여 주는 역할도 한다).
     animal.yOffset = 0.0f;
@@ -330,20 +353,32 @@ static void CheckOncomers(GameState &state, const Animal &mount)
     }
 }
 
-// 마주 달려오는 동물: 플레이어가 ONCOMER_TRIGGER 안으로 오면 달리기 시작해 -Z로 달린다(속도 배율은 무리와 같다).
-// 플레이어를 지나쳐 ONCOMER_LEAVE_BEHIND만큼 뒤로 가면 사라진다.
+float OncomerWakeDistance(const Oncomer &oncomer, float riderSpeed, float riderHalfZ)
+{
+    // 부딪히기까지 남은 시간 = (중심 거리 - 두 몸의 반길이) / (탄 동물 빠르기 + 마주 오는 빠르기).
+    // 이 시간이 ONCOMER_REACT_TIME이 되는 거리에서 켠다(거리 = 반길이 합 + 시간 × 다가오는 빠르기).
+    float distance = oncomer.halfSize.z + riderHalfZ + ONCOMER_REACT_TIME * (riderSpeed + oncomer.speed);
+    return std::min(distance, ONCOMER_TRIGGER);
+}
+
+// 마주 달려오는 동물: 부딪히기까지 ONCOMER_REACT_TIME 남았을 때(OncomerWakeDistance) 달리기 시작해 -Z로 달린다.
+// 자기 빠르기(ONCOMER_SPEED)로 달린다. 플레이어를 지나쳐 ONCOMER_LEAVE_BEHIND만큼 뒤로 가면 사라진다.
 static void UpdateOncomers(GameState &state, float dt)
 {
     float playerZ = state.player.position.z;
+    // 지금 탄 동물의 빠르기(능력·강 포함). 점프 중이면 기본 빠르기로 본다.
+    const Animal *mount = state.player.isJumping ? nullptr : FindAnimal(state, state.player.mountedAnimalId);
+    float riderSpeed = mount ? MountSpeed(state, *mount) : RIDER_SPEED * state.speedScale;
+    float riderHalfZ = mount ? mount->halfSize.z : 1.1f;
     for (Oncomer &oncomer : state.oncomers)
     {
         if (!oncomer.active)
         {
-            if (oncomer.passed || oncomer.position.z - playerZ > ONCOMER_TRIGGER) { continue; }
+            if (oncomer.passed || oncomer.position.z - playerZ > OncomerWakeDistance(oncomer, riderSpeed, riderHalfZ)) { continue; }
             oncomer.active = true;
             oncomer.activeTime = state.time;
         }
-        float moved = oncomer.speed * state.speedScale * dt;
+        float moved = oncomer.speed * dt;
         oncomer.position.z -= moved;
         oncomer.legPhase = std::fmod(oncomer.legPhase + moved * 4.0f, 2.0f * PI);
         if (oncomer.position.z < playerZ - oncomer.halfSize.z) { oncomer.passed = true; } // 지나쳤다.
@@ -469,15 +504,75 @@ static float DodgeBox(const Animal &animal, const glm::vec3 &center, const glm::
     return direction;
 }
 
+// 앞쪽 상자 하나가 막는 x 구간(동물 중심 기준)을 blocks에 더한다. 내다보는 거리 밖이면 더하지 않는다.
+// 동물이 지금 그 구간 안에 있으면 true(피해야 한다).
+static bool AddBlock(const Animal &animal, const glm::vec3 &center, const glm::vec3 &half, float lookAhead,
+                     std::vector<glm::vec2> &blocks)
+{
+    float ahead = center.z - animal.position.z;
+    if (ahead < -(half.z + animal.halfSize.z) || ahead > lookAhead) { return false; }
+    float need = half.x + animal.halfSize.x + 0.3f; // 이만큼 떨어져야 스치지 않는다.
+    blocks.push_back({center.x - need, center.x + need});
+    return std::abs(animal.position.x - center.x) < need;
+}
+
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead)
 {
+    return DodgeLanes(state, animal, lookAhead, true);
+}
+
+static float DodgeLanes(const GameState &state, const Animal &animal, float lookAhead, bool withLogs)
+{
+    // 앞쪽에서 줄을 막는 통나무와 마주 오는 동물의 x 구간을 모두 모은다.
+    // 마주 오는 동물은 서로 가까워지는 빠르기가 커서 더 멀리서부터 피한다(서 있는 동안에도 피해 둔다).
+    std::vector<glm::vec2> blocks;
+    bool inside = false;
     for (const Hazard &hazard : state.hazards)
     {
-        if (hazard.broken) { continue; }
+        if (withLogs && !hazard.broken && AddBlock(animal, hazard.position, hazard.halfSize, lookAhead, blocks)) { inside = true; }
+    }
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        // 서 있는 동물(withLogs = false)은 달려오기 시작한 것만 비켜 선다.
+        if (!withLogs && !oncomer.active) { continue; }
+        if (!oncomer.passed && AddBlock(animal, oncomer.position, oncomer.halfSize, lookAhead * ONCOMER_DODGE_SCALE, blocks))
+        {
+            inside = true;
+        }
+    }
+    if (!inside) { return 0.0f; }
+
+    // 모든 구간 밖이면서 절벽 안인 x 가운데 가장 가까운 곳(후보 = 각 구간의 양 끝)으로 간다.
+    // 두 마리가 나란히 오는 물결처럼 막힌 구간이 여럿이어도 한 마리를 피하다 다른 마리 앞으로 가지 않는다.
+    float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
+    float x = animal.position.x;
+    float best = 0.0f, bestDistance = 1.0e9f;
+    for (const glm::vec2 &block : blocks)
+    {
+        for (float edge : {block.x, block.y})
+        {
+            if (std::abs(edge) > limit) { continue; }
+            bool free = true;
+            for (const glm::vec2 &other : blocks)
+            {
+                if (edge > other.x + 1.0e-4f && edge < other.y - 1.0e-4f) { free = false; }
+            }
+            if (free && std::abs(edge - x) < bestDistance)
+            {
+                bestDistance = std::abs(edge - x);
+                best = edge;
+            }
+        }
+    }
+    if (bestDistance < 1.0e8f) { return best >= x ? 1.0f : -1.0f; }
+
+    // 빈 곳이 없으면(멀리 있는 것까지 겹쳐 길이 다 막힘) 가장 가까운 것 하나만 피한다.
+    for (const Hazard &hazard : state.hazards)
+    {
+        if (!withLogs || hazard.broken) { continue; }
         float direction = DodgeBox(animal, hazard.position, hazard.halfSize, lookAhead);
         if (direction != 0.0f) { return direction; }
     }
-    // 마주 오는 동물은 서로 가까워지는 빠르기가 커서 더 멀리서부터 피한다(서 있는 동안에도 피해 둔다).
     for (const Oncomer &oncomer : state.oncomers)
     {
         if (oncomer.passed) { continue; }

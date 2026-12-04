@@ -9,6 +9,8 @@ void StepSimulation(GameState &state, float dt);
 
 // 시간 배율(state.speedScale)의 상한: 이야기 STORY_SPEED_MAX, 기록은 바퀴 배율과 곱해 RECORD_TOTAL_SPEED_MAX, 훈련장 1.
 float SpeedScaleMax(const GameState &state);
+// 자체 검증 전용: cap > 0이면 위 상한 대신 cap을 쓴다(0이면 원래대로). 봇을 배율 고정으로 돌리는 검사가 쓴다.
+void SetSpeedCapForTest(float cap);
 
 // 선택한 캐릭터의 점프 사거리(m)와 시작 체력.
 float JumpRange(const GameState &state);
@@ -44,6 +46,10 @@ void ClearInputBuffer(GameState &state);
 // 앞쪽 통나무(와 마주 달려오는 동물)를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
 // 타지 않은 동물의 회피와 자동 플레이 조향이 함께 쓴다.
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead);
+
+// 마주 오는 동물이 켜지는 거리: 부딪히기까지 ONCOMER_REACT_TIME 남는 거리(ONCOMER_TRIGGER를 넘지 않는다).
+// riderSpeed·riderHalfZ는 다가오는 탄 동물의 빠르기와 z 반길이. 복귀 처리(Stage.cpp)도 같은 거리로 판단한다.
+float OncomerWakeDistance(const Oncomer &oncomer, float riderSpeed, float riderHalfZ);
 
 // 피해 1회 적용. 무적·피해 연출 중에는 무시한다(같은 원인으로 중복 피해가 들어가지 않는다).
 // 튜토리얼에서는 체력을 줄이지 않고, 연출 뒤 단계 시작 지점으로 돌아간다(RestartTutorialStep).
