@@ -34,17 +34,30 @@ static glm::mat4 RabbitEarModel(const glm::mat4 &head, float side, float hop)
            glm::rotate(glm::mat4(1.0f), glm::radians(side * 8.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
+// 토끼 한 마리(상자 21개, 원숭이·아기 동물과 같은 세밀함): 몸통·가슴 털·꼬리·앞발 둘·뒷발 둘 → 머리·주둥이 털·코·입·
+// 눈(검은 눈 + 흰 반짝임)·볼 → 귀 두 개(안쪽 분홍). 좌표는 몸통 좌표계(RABBIT_SCALE 배 하기 전 크기).
 static void DrawRabbit(const glm::mat4 &body, float earMotion)
 {
-    DrawCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.24f, 0.36f}, FUR);
-    DrawCube(body, {0.0f, 0.04f, -0.2f}, {0.12f, 0.12f, 0.1f}, glm::vec3(1.0f)); // 꼬리
-    DrawCube(body, {0.0f, -0.13f, 0.12f}, {0.2f, 0.06f, 0.1f}, FUR * 0.9f);      // 앞발
-    DrawCube(body, {0.0f, -0.12f, -0.12f}, {0.24f, 0.08f, 0.16f}, FUR * 0.9f);   // 뒷발
+    const glm::vec3 white(0.99f, 0.98f, 0.96f), cheek(0.97f, 0.62f, 0.64f);
+    DrawCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.24f, 0.36f}, FUR);                 // 몸통
+    DrawCube(body, {0.0f, -0.01f, 0.181f}, {0.15f, 0.15f, 0.01f}, white);           // 가슴 털
+    DrawCube(body, {0.0f, 0.04f, -0.2f}, {0.12f, 0.12f, 0.1f}, white);              // 꼬리
+    for (float side : {-1.0f, 1.0f})
+    {
+        DrawCube(body, {side * 0.06f, -0.13f, 0.13f}, {0.07f, 0.06f, 0.1f}, FUR * 0.92f);  // 앞발
+        DrawCube(body, {side * 0.085f, -0.12f, -0.1f}, {0.09f, 0.08f, 0.2f}, FUR * 0.9f); // 뒷발(길쭉한 토끼 발)
+    }
     glm::mat4 head = RabbitHeadModel(body);
-    DrawCube(head, {0.0f, 0.0f, 0.0f}, {0.2f, 0.18f, 0.18f}, FUR);
-    DrawCube(head, {0.06f, 0.03f, 0.09f}, {0.035f, 0.035f, 0.02f}, DARK); // 눈
-    DrawCube(head, {-0.06f, 0.03f, 0.09f}, {0.035f, 0.035f, 0.02f}, DARK);
-    DrawCube(head, {0.0f, -0.02f, 0.1f}, {0.04f, 0.03f, 0.02f}, PINK);    // 코
+    DrawCube(head, {0.0f, 0.0f, 0.0f}, {0.21f, 0.19f, 0.18f}, FUR);
+    DrawCube(head, {0.0f, -0.035f, 0.1f}, {0.11f, 0.06f, 0.03f}, white);           // 볼록한 주둥이 털
+    DrawCube(head, {0.0f, -0.012f, 0.117f}, {0.04f, 0.028f, 0.012f}, PINK);        // 코
+    for (float side : {-1.0f, 1.0f})
+    {
+        DrawCube(head, {side * 0.06f, 0.03f, 0.092f}, {0.042f, 0.05f, 0.02f}, DARK);            // 눈
+        DrawCube(head, {side * 0.06f - 0.01f, 0.043f, 0.103f}, {0.014f, 0.014f, 0.006f}, white); // 눈의 반짝임
+        DrawCube(head, {side * 0.085f, -0.03f, 0.092f}, {0.04f, 0.025f, 0.02f}, cheek);          // 볼
+        DrawCube(head, {side * 0.014f, -0.062f, 0.113f}, {0.022f, 0.012f, 0.008f}, DARK);         // 입(ㅅ 모양 양쪽)
+    }
     for (float side : {-1.0f, 1.0f})
     {
         glm::mat4 ear = RabbitEarModel(head, side, earMotion);
@@ -76,7 +89,14 @@ void DrawPlayerCharacter(const GameState &state, float time)
 {
     const PlayerState &player = state.player;
     if (state.character == Character::Rabbit) { DrawRabbitRider(player.position, time, player.isJumping); }
-    else { DrawMonkey(player.position, time, player.isJumping); }
+    else
+    {
+        // 표정: 피해 연출 중에는 눈을 질끈 감고, 묘기 중에는 활짝 웃는다.
+        MonkeyFace face = MonkeyFace::Normal;
+        if (player.respawnTimer > 0.0f) { face = MonkeyFace::Hurt; }
+        else if (player.trick != Trick::None && player.trickLeft > 0.0f) { face = MonkeyFace::Joy; }
+        DrawMonkey(player.position, time, player.isJumping, face);
+    }
 }
 
 void DrawTutorialGuide(Character player, const glm::vec3 &position, float time)

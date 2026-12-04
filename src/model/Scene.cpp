@@ -652,6 +652,20 @@ void DrawWorld(const GameState &state, float time, bool decorations)
             SetWorldBase(glm::mat4(1.0f));
             DrawBabyBubbles(state, time);
         }
+        // 전시 장면 13: 원숭이 자세·표정 4가지(탑승·점프·피해·묘기)와 탄 토끼를 동물 등 높이의 받침 위에 나란히 놓는다.
+        if (showcaseActive && showcaseViewIndex == 13)
+        {
+            SetWorldBase(glm::mat4(1.0f));
+            const float xs[5]{1.6f, 0.6f, -0.4f, -1.4f, 2.7f};
+            const MonkeyFace faces[4]{MonkeyFace::Normal, MonkeyFace::Normal, MonkeyFace::Hurt, MonkeyFace::Joy};
+            for (int i = 0; i < 5; ++i)
+            {
+                DrawCube(glm::mat4(1.0f), {xs[i], 0.2f, 5.0f}, {0.8f, 0.4f, 0.9f}, glm::vec3(0.42f, 0.36f, 0.30f)); // 동물 등 대신 받침.
+                glm::vec3 seat(xs[i], 0.4f, 5.0f);
+                if (i < 4) { DrawMonkey(seat + glm::vec3(0.0f, i == 1 ? 0.25f : 0.0f, 0.0f), time, i == 1, faces[i]); }
+                else { DrawRabbitRider(seat, time, false); }
+            }
+        }
         // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
         if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
         {
@@ -784,6 +798,10 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 10: // 마주 달려오는 동물과 바닥의 붉은 경고 띠.
         eye = glm::vec3(2.4f, 4.4f, 2.0f);
         target = glm::vec3(-1.1f, 1.0f, 13.0f);
+        break;
+    case 13: // 원숭이 자세·표정 4가지와 탄 토끼를 정면 조금 위에서 가까이.
+        eye = glm::vec3(0.6f, 1.7f, 9.8f);
+        target = glm::vec3(0.6f, 0.75f, 5.0f);
         break;
     case 11: // 묘기: 덤블링 중간 장면(코끼리 등 위 원숭이 가까이).
     case 12: // 묘기: 춤 중간 장면(코끼리 등 위 원숭이 가까이).

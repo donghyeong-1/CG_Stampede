@@ -10,8 +10,11 @@
 void DrawAnimal(const Animal &animal, bool hovered, bool boosted);
 // 코끼리 코끝의 월드 위치. direction에는 코끝이 가리키는 방향(정규화)을 돌려준다. 물 조각을 여기서 뿜는다.
 glm::vec3 ElephantTrunkTip(const Animal &animal, glm::vec3 &direction);
-// position은 앉은 자리(동물 등 위). jumping이면 팔을 들고 다리를 편다.
-void DrawMonkey(const glm::vec3 &position, float time, bool jumping);
+// 원숭이 표정: 보통(눈 + 웃는 입, 가끔 깜빡임), 피해 연출 중(눈을 질끈), 묘기 중(활짝 웃음).
+enum class MonkeyFace { Normal, Hurt, Joy };
+// position은 앉은 자리(동물 등 위). jumping이면 두 팔을 들고 다리를 벌리며 꼬리를 뒤로 뻗는다.
+// 탑승 중에는 두 손으로 동물 등을 붙잡고 달리는 박자에 맞춰 들썩인다.
+void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace face = MonkeyFace::Normal);
 // 바위 장벽. 부서진 뒤에는 time 기준으로 파편이 튀고 사라진다.
 void DrawRockWall(const Obstacle &obstacle, float time);
 // 균열: 바닥이 끊긴 자리의 절벽 면과 아래쪽 불빛.
