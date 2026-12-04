@@ -6,3 +6,6 @@
 *.ppm
 *.bmp
 !assets/textures/*.bmp
+
+# 비밀 값(API 키). 커밋하지 않는다.
+.env
