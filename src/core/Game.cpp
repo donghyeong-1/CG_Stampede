@@ -15,6 +15,7 @@
 #include "ui/Hud.h"
 #include "ui/Menu.h"
 #include "ui/WorldGuides.h"
+#include <chrono>
 
 static constexpr float SHAKE_TIME = 0.4f;
 static constexpr float AUTO_MENU_DELAY = 0.6f; // 자동 플레이가 메뉴·인트로·안내 패널에서 기다리는 시간(초).
@@ -26,6 +27,7 @@ static GameState gameState;
 static std::string lastTitle;
 static bool autoPlay = false;
 static bool saveEnabled = true;  // 자동 플레이·화면 지정(--screen) 중에는 저장 파일을 쓰지 않는다.
+static bool traceRun = false;    // 검증 실행에서 결과와 바퀴 전환을 출력한다.
 static int autoStage = 0;        // 자동 플레이가 고르는 스테이지(--stage).
 static bool minimapOn = true;    // M 키로 켜고 끈다.
 static float elapsed = 0.0f;     // 실행 후 지난 시간(초).
@@ -81,6 +83,8 @@ struct WatchState
     int brokenRocks = 0, brokenLogs = 0, outFires = 0;
     bool inRiver = false;
     bool valid = false; // 스테이지를 새로 만들면 false(첫 갱신은 비교하지 않는다).
+    int lap = 0, leg = 0;
+    float distance = 0.0f;
 };
 static WatchState watched;
 
@@ -92,6 +96,9 @@ static WatchState Watch()
     now.brokenLogs = BrokenLogs();
     now.outFires = ConsumedObstacles(ObstacleType::FireWall);
     now.inRiver = PlayerInRiver();
+    now.lap = gameState.lap;
+    now.leg = gameState.legIndex;
+    now.distance = RecordDistance(gameState);
     now.valid = true;
     return now;
 }
@@ -148,6 +155,24 @@ static void EnterIntro(int stageIndex, float introTime)
     gameState.introLeft = introTime;
 }
 
+static unsigned int NewRecordSeed()
+{
+    auto ticks = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
+    return static_cast<unsigned int>(ticks ^ (ticks >> 32));
+}
+
+static void EnterRecord(unsigned int seed, float introTime = INTRO_TIME + COUNTDOWN_TIME)
+{
+    StartRecordRun(gameState, seed);
+    BuildStageWorld(gameState);
+    ClearParticles();
+    ResetCamera(CameraTarget());
+    shakeLeft = 0.0f;
+    watched.valid = false;
+    SetMode(GameMode::Intro);
+    gameState.introLeft = introTime;
+}
+
 static void StartPlaying()
 {
     SetMode(GameMode::Playing);
@@ -157,11 +182,13 @@ static void StartPlaying()
 
 static void RestartStage()
 {
-    EnterIntro(gameState.stageIndex, COUNTDOWN_TIME);
+    if (gameState.playMode == PlayMode::Record) { EnterRecord(NewRecordSeed(), COUNTDOWN_TIME); }
+    else { EnterIntro(gameState.stageIndex, COUNTDOWN_TIME); }
 }
 
 static void TogglePause()
 {
+    ClearInputBuffer(gameState);
     gameState.paused = !gameState.paused;
     gameState.menuCursor = 0;
     PlaySfx(Sfx::Pause);
@@ -172,6 +199,12 @@ static void FinishResult()
 {
     gameState.stars = 0;
     gameState.newRecord = false;
+    if (gameState.playMode == PlayMode::Record)
+    {
+        ApplyRecordToSave(gameState);
+        if (gameState.newRecord && saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+        return;
+    }
     if (!gameState.resultSuccess) { return; }
     ApplyClearToSave(gameState); // 별, 신기록 여부, 다음 스테이지 열기, 훈련장 완료 기록.
     if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
@@ -194,6 +227,13 @@ static void ActivateMenuItem(const MenuItem &item)
         else { EnterStageSelect(); }
         break;
     case MenuAction::OpenSelect: EnterStageSelect(); break;
+    case MenuAction::StartRecord: EnterRecord(NewRecordSeed()); break;
+    case MenuAction::SameRoute: EnterRecord(gameState.runSeed, COUNTDOWN_TIME); break;
+    case MenuAction::SelectCharacter:
+        gameState.character = item.character;
+        gameState.save.character = item.character;
+        if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+        break;
     case MenuAction::Quit: glfwSetWindowShouldClose(gameWindow, GLFW_TRUE); break;
     case MenuAction::PlayStage: EnterIntro(item.stage, INTRO_TIME + COUNTDOWN_TIME); break;
     case MenuAction::Back: EnterTitle(); break;
@@ -216,12 +256,74 @@ void StartShowcase(int view, int floorTexture)
 }
 
 // 검증용(--screen): 그 화면을 바로 띄운다. 결과 화면은 성공(result)·실패(fail)를 고른다.
-static void ShowTestScreen(const std::string &screen, int stageIndex)
+static void SetPreviewProgress(bool rabbitUnlocked)
+{
+    gameState.save.tutorialDone = true;
+    gameState.save.unlockedStages = PLAY_STAGE_COUNT;
+    for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
+    {
+        gameState.save.bestTime[i] = STAGES[i].starTime * 0.8f;
+        gameState.save.bestStars[i] = 3;
+    }
+    if (!rabbitUnlocked)
+    {
+        gameState.save.bestTime[PLAY_STAGE_COUNT - 1] = 0.0f;
+        gameState.save.bestStars[PLAY_STAGE_COUNT - 1] = 0;
+    }
+    gameState.save.rabbitUnlocked = rabbitUnlocked;
+}
+
+static void ShowRecordPreview(const std::string &screen, unsigned int seed)
+{
+    SetPreviewProgress(true);
+    EnterRecord(seed);
+    if (screen == "record-intro") { return; }
+    StartPlaying();
+    int index = static_cast<int>(gameState.character);
+    float &best = gameState.save.recordDistance[index];
+    best = 836.0f;
+    if (screen == "record-lap")
+    {
+        // 출구 바로 앞부터 실제 바퀴 전환 경로를 실행한다.
+        gameState.legIndex = gameState.legCount - 1;
+        gameState.player.checkpoint = static_cast<int>(gameState.obstacles.size());
+        Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+        mount->position.z = gameState.stageLength - 0.008f;
+        gameState.player.position = RiderPosition(*mount);
+        return;
+    }
+    if (screen == "record-result" || screen == "record-result-best")
+    {
+        gameState.lap = 2;
+        gameState.distance = screen == "record-result-best" ? 912.0f : 745.0f;
+        gameState.player.hp = 0;
+        gameState.player.hurtCause = HurtCause::Fork;
+        SetMode(GameMode::Result);
+        FinishResult();
+    }
+}
+
+static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned int seed)
 {
     if (screen == "title") { return; }
-    if (screen == "select")
+    if (screen == "title-record-locked") { gameState.save = SaveData{}; return; }
+    if (screen == "title-record-open") { SetPreviewProgress(true); return; }
+    if (screen.rfind("record-", 0) == 0) { ShowRecordPreview(screen, seed); return; }
+    if (screen == "select" || screen == "select-rabbit-locked" || screen == "select-rabbit-open")
     {
+        if (screen != "select") { SetPreviewProgress(screen == "select-rabbit-open"); }
         EnterStageSelect();
+        if (screen != "select")
+        {
+            Menu menu = CurrentMenu(gameState);
+            for (int i = 0; i < menu.count; ++i)
+            {
+                if (menu.items[i].action == MenuAction::SelectCharacter && menu.items[i].character == Character::Rabbit)
+                {
+                    gameState.menuCursor = i;
+                }
+            }
+        }
         return;
     }
     if (screen == "intro" || screen == "countdown")
@@ -229,8 +331,20 @@ static void ShowTestScreen(const std::string &screen, int stageIndex)
         EnterIntro(stageIndex, screen == "intro" ? INTRO_TIME + COUNTDOWN_TIME : COUNTDOWN_TIME);
         return;
     }
-    EnterIntro(screen.rfind("tutorial", 0) == 0 ? TUTORIAL_STAGE : stageIndex, 0.0f); // 나머지는 플레이 화면에서 시작한다.
+    bool rabbitDemo = screen == "rabbit-ride" || screen == "rabbit-jump";
+    if (rabbitDemo) { gameState.character = Character::Rabbit; }
+    int previewStage = screen.rfind("tutorial", 0) == 0 ? TUTORIAL_STAGE : stageIndex;
+    if (screen == "result-rabbit-unlock")
+    {
+        SetPreviewProgress(false);
+        previewStage = PLAY_STAGE_COUNT - 1;
+    }
+    EnterIntro(previewStage, 0.0f); // 나머지는 플레이 화면에서 시작한다.
     StartPlaying();
+    if (screen == "rabbit-jump" && gameState.animals.size() > 1)
+    {
+        StartJump(gameState, gameState.animals[1].id);
+    }
     if (screen == "pause") { gameState.paused = true; }
     // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
     const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
@@ -268,12 +382,13 @@ static void ShowTestScreen(const std::string &screen, int stageIndex)
         }
     }
     if (screen == "fail") { gameState.player.hurtCause = HurtCause::MissedJump; }
-    if (screen == "result" || screen == "result-full" || fail)
+    if (screen == "result" || screen == "result-full" || screen == "result-rabbit-unlock" || fail)
     {
         // 예시 값: result는 기준 시간 안·체력 1(별 2개), result-full은 체력 3(별 3개), 실패는 체력 0.
         gameState.mode = GameMode::Result;
         gameState.resultSuccess = !fail;
-        gameState.player.hp = fail ? 0 : (screen == "result-full" ? START_HP : 1);
+        bool full = screen == "result-full" || screen == "result-rabbit-unlock";
+        gameState.player.hp = fail ? 0 : (full ? StartHp(gameState) : 1);
         gameState.time = CurrentStage(gameState).starTime * 0.8f;
         FinishResult();
     }
@@ -283,15 +398,26 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
 {
     gameWindow = window;
     autoPlay = options.autoPlay;
-    saveEnabled = !autoPlay && options.screen.empty();
+    traceRun = options.verification;
+    saveEnabled = !options.verification && !autoPlay && options.screen.empty() && !options.record && !options.character;
     autoStage = options.stage >= 0 ? options.stage : 0;
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
-    if (!autoPlay) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
+    if (saveEnabled) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
+    gameState.character = options.character.value_or(gameState.save.character);
+    if (!options.character && gameState.character == Character::Rabbit && !gameState.save.rabbitUnlocked)
+    {
+        gameState.character = Character::Monkey;
+    }
 
     ResetStage(autoStage); // 타이틀 뒤에 보일 장면을 미리 구성.
     EnterTitle();
-    if (!options.screen.empty()) { ShowTestScreen(options.screen, autoStage); }
+    if (!options.screen.empty()) { ShowTestScreen(options.screen, autoStage, options.recordSeed.value_or(7u)); }
+    else if (options.record)
+    {
+        if (autoPlay) { SetPreviewProgress(true); } // 봇은 이야기 진행을 마친 조건에서 모든 배치를 검증한다.
+        EnterRecord(options.recordSeed ? *options.recordSeed : NewRecordSeed());
+    }
     else if (options.stage >= 0) { EnterIntro(options.stage, INTRO_TIME + COUNTDOWN_TIME); } // --stage: 그 스테이지로 바로.
     lastMode = gameState.mode;
 }
@@ -472,6 +598,11 @@ static void UpdatePlaying(float dt)
     const Animal *mount = FindAnimal(gameState, player.mountedAnimalId);
     bool steady = player.respawnTimer <= 0.0f && before.player.respawnTimer <= 0.0f; // 피해·복귀 순간이 아니다.
     Sfx sound = Sfx::Count; // 한 프레임에 여러 일이 겹치면 뒤에 검사한 것(더 중요한 것)이 이긴다.
+    bool record = gameState.playMode == PlayMode::Record;
+    int character = static_cast<int>(gameState.character);
+    float bestDistance = gameState.save.recordDistance[character];
+    bool ranked = record && bestDistance > 0.0f && before.distance <= bestDistance && now.distance > bestDistance;
+    if (now.leg > before.leg) { sound = Sfx::Land; }
 
     if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
     if (mount && before.player.mountedAnimalId < 0 && before.player.isJumping)
@@ -508,10 +639,38 @@ static void UpdatePlaying(float dt)
         sound = player.hurtCause == HurtCause::Water ? Sfx::Splash : Sfx::Hurt; // 물에 빠지면 첨벙, 나머지(불길·균열·바위·통나무)는 피해음.
         StartShake(SHAKE_TIME, 0.3f);
     }
+    if (record && now.lap != before.lap)
+    {
+        BuildStageWorld(gameState);
+        ClearParticles();
+        ResetCamera(CameraTarget());
+        shakeLeft = 0.0f;
+        gameState.notice = EXTENSION_COPY.newLap;
+        gameState.noticeLeft = 1.55f;
+        sound = Sfx::Start;
+        if (traceRun)
+        {
+            std::cout << "RECORD completed=" << now.lap << " distance=" << now.distance << " hp=" << player.hp
+                      << " seed=" << gameState.runSeed << '\n';
+        }
+    }
+    if (ranked)
+    {
+        gameState.notice = EXTENSION_COPY.newRecord;
+        gameState.noticeLeft = 1.55f;
+        sound = Sfx::Clear;
+    }
     if (gameState.mode == GameMode::Result)
     {
-        sound = gameState.resultSuccess ? Sfx::Clear : Sfx::Fail;
         FinishResult();
+        if (record) { sound = gameState.newRecord && bestDistance == 0.0f ? Sfx::Clear : Sfx::Land; }
+        else { sound = gameState.resultSuccess ? (gameState.newRabbitUnlock ? Sfx::Start : Sfx::Clear) : Sfx::Fail; }
+        if (traceRun)
+        {
+            std::cout << "RESULT mode=" << (record ? "record" : "story") << " stage=" << gameState.stageIndex
+                      << " success=" << gameState.resultSuccess << " hp=" << player.hp << " distance=" << gameState.distance
+                      << " seed=" << gameState.runSeed << " newRecord=" << gameState.newRecord << '\n';
+        }
     }
     PlaySfx(sound);
 
@@ -600,7 +759,11 @@ static void UpdateWindowTitle()
     // 창 제목은 게임 이름과, 스테이지 안에서는 스테이지 이름만(상태 표시는 화면 안에서 한다).
     std::string title = "STAMPEDE";
     bool inStage = gameState.mode == GameMode::Intro || gameState.mode == GameMode::Playing || gameState.mode == GameMode::Result;
-    if (inStage && showcaseView < 0) { title += " - " + StageName(gameState.stageIndex); }
+    if (inStage && showcaseView < 0)
+    {
+        title += " - ";
+        title += gameState.playMode == PlayMode::Record ? EXTENSION_COPY.record : StageName(gameState.stageIndex);
+    }
     if (title != lastTitle)
     {
         glfwSetWindowTitle(gameWindow, title.c_str());

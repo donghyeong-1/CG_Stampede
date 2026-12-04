@@ -16,7 +16,7 @@ enum class UiImage
     Star, StarEmpty, Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
     IconCrack, IconRock, IconFire, IconRiver, Arrow,
     AnimalGazelle, AnimalBison, AnimalElephant, AnimalHippo, ShadeV, ShadeH,
-    Rabbit, RabbitOops, SpeechTail, Check, Mouse, Dot, Ring, Count
+    Rabbit, RabbitOops, SpeechTail, Check, Mouse, Dot, Ring, MonkeyGuide, MonkeyOops, Count
 };
 constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
 extern GLuint uiTextures[UI_IMAGE_COUNT];

@@ -100,6 +100,23 @@
   - Q 저장 파일은? / A `--autoplay`나 `--screen`이 있으면 쓰지 않는다. `--screen`은 읽기는 해서 저장된 별·잠김을 보여 준다.
 - 직접 확인하는 방법: `Stampede.exe --screen pause --shot 1 pause.bmp --exit-after 1.2`, `Stampede.exe --window 800 600 --screen play --shot 1.5 play.bmp --exit-after 1.7`, `Stampede.exe --autoplay --stage 3 --shot 56 result.bmp --exit-after 56.3`(자동 플레이 결과 화면은 스테이지 1 약 27초, 2 약 41초, 3 약 51초, 훈련장 약 18초부터), `Stampede.exe --screen tutorial-mount --shot 1.2 mount.bmp --exit-after 1.4`. 이렇게 찍은 화면이 `docs/ui/`에 있다.
 
+### 기록 모드와 캐릭터의 화면 연결
+
+- 무엇을 하는가. 기록 모드를 기존 메뉴·인트로·플레이·결과 화면에 연결하고, 저장한 캐릭터로 이야기와 기록을 시작한다.
+- 왜 수업 방식으로 안 되는가. 수업에서는 바퀴가 바뀌면서 만들어지는 배치, 저장 조건에 따른 잠금, 캐릭터별 진행 기록을 다루지 않는다.
+- 동작 순서
+  1. 캐릭터 판의 선택은 기존 `MenuAction`을 거쳐 `state.character`와 `save.character`에 기록한다. 잠긴 판은 설명용 널빤지와 현재 별 수를 그리며 선택 동작은 건너뛴다.
+  2. 기록을 열면 `StartRecordRun`을 호출해 배치를 만들고 기존 인트로를 보여 준다. 결과의 다시는 새 시드, 같은 길은 `state.runSeed`로 시작한다.
+  3. 규칙이 바퀴를 올리면 `UpdatePlaying`이 바닥·구조물·효과를 갱신하고 카메라를 현재 위치로 옮긴다. 끝난 기록은 `ApplyRecordToSave`를 통해 선택한 캐릭터에 반영한다.
+  4. 화면 위쪽의 기록 판은 최고 도달 거리와 현재 바퀴를 읽는다. 이전 최고 거리를 처음 넘으면 알림과 소리를 내고, 결과 판에서 마지막 피해의 안내와 길 번호를 보여 준다.
+- 수업 내용과 닿는 부분은 실습24의 상태 변경, 실습19의 부모 행렬, 실습30·31의 텍스처와 알파 블렌딩이다.
+- 코드 위치는 `src/core/Game.cpp`의 `ActivateMenuItem`, `EnterRecord`, `UpdatePlaying`, `FinishResult`와 `src/ui/Menu.cpp`, `Hud.cpp`다.
+- 받을 만한 질문과 답
+  - Q 마우스와 키보드가 캐릭터 판을 따로 구현하는가? / A 둘 다 같은 메뉴 항목을 활성화한다. 마우스만 `MenuItemRect`로 그 판을 찾는다.
+  - Q 바퀴가 바뀌면 카메라를 왜 바로 옮기는가? / A 플레이어의 지역 z가 새 배치의 시작점으로 돌아가므로 이전 위치부터 보간하면 카메라가 장면을 가로지른다.
+  - Q 검증 실행에서 최고 기록을 만들면 실제 저장 파일에도 들어가는가? / A 검증 실행은 저장 파일을 읽거나 쓰지 않는다. 결과 판에서 기록이 보이도록 그 실행의 메모리 값만 갱신한다.
+- 직접 확인하려면 `--record 7 --exit-after 32`, `--autoplay --record 7 --exit-after 210`, `--screen select-rabbit-locked --exit-after 2`, `--screen record-result-best --character rabbit --exit-after 2`를 실행한다.
+
 ## 2. 화면 (`shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/audio/`)
 
 ### 메뉴 입력 통일(커서 하나)과 글자 폭 미리 재기

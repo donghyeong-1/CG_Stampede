@@ -5,6 +5,7 @@
 #pragma once
 #include "core/GameState.h"
 #include "core/Save.h"
+#include <optional>
 
 // 실행 옵션(main.cpp가 명령줄에서 읽는다). 모두 검증용이며 없으면 일반 게임이다.
 struct LaunchOptions
@@ -12,6 +13,10 @@ struct LaunchOptions
     bool autoPlay = false; // --autoplay: 스스로 메뉴를 넘기고 플레이한다. 소리를 끄고 저장하지 않는다.
     int stage = -1;        // --stage: 시작할 스테이지(STAGES 인덱스). -1이면 지정 안 함.
     std::string screen;    // --screen: 바로 띄울 화면(title, select, intro, play, pause, result, fail, tutorial).
+    bool record = false;   // --record: 바로 기록 모드로 들어간다.
+    std::optional<unsigned int> recordSeed; // 생략하면 매번 새 길을 뽑는다.
+    std::optional<Character> character;    // --character: 검증용 캐릭터 선택.
+    bool verification = false; // 검증 실행에서는 실제 진행 파일을 건드리지 않는다.
 };
 
 // 셰이더·버퍼·텍스처를 만든 뒤 한 번 호출한다. 저장 파일을 읽고 타이틀 화면(또는 옵션의 화면)으로 둔다.
