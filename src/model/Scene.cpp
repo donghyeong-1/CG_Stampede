@@ -345,12 +345,12 @@ void DrawWorld(const GameState &state, float time, bool decorations)
     if (!blinkHidden && player.position.y > -6.0f)
     {
         SetWorldBase(PlayerDrawBase(state)); // 탄 동물과 같은 행렬.
-        DrawMonkey(player.position, time, player.isJumping);
+        DrawPlayerCharacter(state, time);    // 원숭이 또는 토끼(규칙 좌표로 그린다).
     }
     // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
     if (state.stageIndex == TUTORIAL_STAGE && UseLegOf(state, player.position.z))
     {
-        DrawRabbitBuddy(glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
+        DrawTutorialGuide(state.character, glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
     }
     // 바닥 그림자와 출구의 빛(반투명 목록에 넣는다). 미니맵(decorations = false)에서는 그리지 않는다.
     if (decorations)

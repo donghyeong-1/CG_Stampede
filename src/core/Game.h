@@ -4,6 +4,8 @@
 // 규칙 자체(점프·능력·충돌)는 logic/Simulation에 있고, 여기서는 입력·화면·효과·소리·저장을 연결한다.
 #pragma once
 #include "core/GameState.h"
+#include "core/Save.h"
+#include <optional>
 
 // 실행 옵션(main.cpp가 명령줄에서 읽는다). 모두 검증용이며 없으면 일반 게임이다.
 struct LaunchOptions
@@ -12,6 +14,10 @@ struct LaunchOptions
     int stage = -1;        // --stage: 시작할 스테이지(STAGES 인덱스). -1이면 지정 안 함.
     std::string screen;    // --screen: 바로 띄울 화면(title, select, intro, play, pause, result, fail, tutorial).
     std::string path;      // --path(또는 --testlegs): 자동 플레이가 갈림길 3번에서 고를 방향(예: "LRL"). 비우면 탄 동물에 맞는 쪽.
+    bool record = false;   // --record: 바로 기록 모드로 들어간다.
+    std::optional<unsigned int> recordSeed; // 생략하면 매번 새 길을 뽑는다.
+    std::optional<Character> character;    // --character: 검증용 캐릭터 선택.
+    bool verification = false; // 검증 실행에서는 실제 진행 파일을 건드리지 않는다.
 };
 
 // 셰이더·버퍼·텍스처를 만든 뒤 한 번 호출한다. 저장 파일을 읽고 타이틀 화면(또는 옵션의 화면)으로 둔다.
@@ -32,9 +38,3 @@ void StartShowcase(int view, int floorTexture);
 
 // 지금 그려진 화면(백 버퍼)을 24비트 BMP로 저장한다. 버퍼를 교체하기 전에 호출한다.
 bool SaveScreenshot(const std::string &path);
-
-// 저장 파일(글자 파일, 줄마다 이름과 값) 읽기·쓰기. 읽기에 실패하면 save를 바꾸지 않고 false.
-bool ReadSaveFile(const std::filesystem::path &path, SaveData &save);
-bool WriteSaveFile(const std::filesystem::path &path, const SaveData &save);
-// 검증용(--savetest): 예시 값을 path에 쓰고 다시 읽어 같은지 확인한다. 실패 수를 반환한다.
-int RunSaveTest(const std::string &path);

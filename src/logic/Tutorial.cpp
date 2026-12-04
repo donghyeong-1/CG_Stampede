@@ -169,6 +169,7 @@ static bool NeedsHint(ObstacleType type)
 
 void CheckFirstMeeting(GameState &state)
 {
+    if (state.playMode == PlayMode::Record) { return; } // 이야기에서 이미 만난 장애물만 기록 모드에 나온다.
     TutorialState &tutorial = state.tutorial;
     const PlayerState &player = state.player;
     if (tutorial.active || tutorial.panelOpen || player.respawnTimer > 0.0f || player.isJumping) { return; }

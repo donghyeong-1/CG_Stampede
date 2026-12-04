@@ -1,5 +1,6 @@
 #include "ui/Hud.h"
 #include "logic/Simulation.h"
+#include "logic/Stage.h"
 #include "logic/Tutorial.h"
 #include "render/Texture.h"
 #include <cstdio>
@@ -26,7 +27,7 @@ static void DrawStatus(const GameState &state, float u)
     const PlayerState &player = state.player;
     glm::mat4 screen(1.0f);
     float x0 = u * 0.03f, y0 = u * 0.03f, heart = u * 0.052f;
-    for (int i = 0; i < START_HP; ++i)
+    for (int i = 0; i < StartHp(state); ++i)
     {
         UiImage image = i < player.hp ? UiImage::Heart : UiImage::HeartEmpty;
         DrawIcon(screen, static_cast<int>(image), x0 + heart * 0.5f + static_cast<float>(i) * heart * 1.05f, y0 + heart * 0.5f, heart,
@@ -40,7 +41,7 @@ static void DrawStatus(const GameState &state, float u)
     DrawPlank(portrait, frameSize, frameSize, WoodTone::Light, 3, true, 1);
     float icon = frameSize * 0.72f;
     if (mount) { DrawAnimalIcon(portrait, mount->type, -icon * 0.5f, -icon * 0.42f, icon); }
-    else { DrawIcon(portrait, static_cast<int>(UiImage::Monkey), 0.0f, 0.0f, icon); }
+    else { DrawIcon(portrait, CharacterImage(state.character), 0.0f, 0.0f, icon); }
 
     // 능력: 초상 오른쪽에 짙은 선반 하나를 대고, 그 위에 게이지(재사용 비율)와 Space 키를 나란히 놓아 한 덩어리로 보이게 한다.
     float ready = 1.0f - std::clamp(player.abilityCooldownLeft / ABILITY_COOLDOWN, 0.0f, 1.0f);
@@ -63,19 +64,47 @@ static void DrawProgressRope(const GameState &state, float w, float u)
 {
     glm::mat4 screen(1.0f);
     float trackW = std::min(u * 0.55f, w - u * 0.84f), trackX = w * 0.5f - trackW * 0.5f, y = u * 0.05f;
-    float progress = std::clamp(state.player.position.z / std::max(state.stageLength, 1.0f), 0.0f, 1.0f);
+    const TrackLeg &leg = state.legs[state.legIndex];
+    float length = std::max(1.0f, leg.zEnd - leg.zStart);
+    float progress = std::clamp((state.player.position.z - leg.zStart) / length, 0.0f, 1.0f);
     // 밧줄 뒤에 짙은 널빤지 띠를 받쳐 밝은 불길·하늘 앞에서도 길이 보이게 한다.
     DrawPlank(UiPivot(trackX + trackW * 0.5f, y, 0.0f), trackW + u * 0.07f, u * 0.046f, WoodTone::Dark, 9, false, 2);
     DrawRope(trackX, y, trackX + trackW, y, u * 0.016f);
     for (const Obstacle &obstacle : state.obstacles)
     {
-        float t = std::clamp(obstacle.position.z / state.stageLength, 0.0f, 1.0f);
+        if (obstacle.position.z < leg.zStart || obstacle.position.z >= leg.zEnd) { continue; }
+        float t = (obstacle.position.z - leg.zStart) / length;
         glm::vec4 tint = ObstaclePassed(state, obstacle) ? glm::vec4(1.0f, 1.0f, 1.0f, 0.35f) : glm::vec4(1.0f);
         DrawIcon(screen, ObstacleImage(obstacle.type), trackX + trackW * t, y, u * 0.042f, tint);
     }
-    DrawIcon(screen, static_cast<int>(UiImage::Flag), trackX + trackW + u * 0.022f, y - u * 0.012f, u * 0.045f);
-    DrawIcon(screen, static_cast<int>(UiImage::Monkey), trackX + trackW * progress, y + u * 0.004f, u * 0.046f, glm::vec4(1.0f),
+    if (state.legIndex + 1 == state.legCount)
+    {
+        DrawIcon(screen, static_cast<int>(UiImage::Flag), trackX + trackW + u * 0.022f, y - u * 0.012f, u * 0.045f);
+    }
+    int runner = state.character == Character::Rabbit ? CharacterImage(state.character) : static_cast<int>(UiImage::Monkey);
+    DrawIcon(screen, runner, trackX + trackW * progress, y + u * 0.004f, u * 0.046f, glm::vec4(1.0f),
              std::sin(UiTime() * 9.0f) * 6.0f);
+}
+
+static void DrawRecordHud(const GameState &state, float w, float u)
+{
+    float width = std::min(u * 0.53f, w - u * 0.86f);
+    glm::mat4 board = UiPivot(w * 0.5f, u * 0.075f, -1.8f);
+    DrawPlank(board, width, u * 0.105f, WoodTone::Dark, 13, false, 2);
+    std::string distance = DistanceText(RecordDistance(state));
+    float big = FitSize(distance, u * 0.068f, width * 0.47f);
+    Ink(board, distance, -width * 0.40f, -big * 0.66f, big, UI_EMBER_LIGHT);
+    float right = width * 0.40f;
+    std::string lap = LapText(RecordLap(state));
+    float best = state.save.recordDistance[static_cast<int>(state.character)];
+    float lapSize = FitSize(lap, u * 0.032f, width * 0.32f);
+    Ink(board, lap, right, best > 0.0f ? -u * 0.040f : -lapSize * 0.66f, lapSize, UI_CREAM, TextAlign::Right);
+    if (best > 0.0f)
+    {
+        std::string previous = BestDistanceText(best);
+        float bestSize = FitSize(previous, u * 0.024f, width * 0.33f);
+        Ink(board, previous, right, u * 0.005f, bestSize, UI_CREAM, TextAlign::Right);
+    }
 }
 
 // 맞는 동물을 타고 있을 때 지금이 능력을 쓸 때인가(HUD 안내용 어림 거리. 규칙 판정과는 별개).
@@ -184,7 +213,8 @@ void DrawPlayingHud(const GameState &state)
     float u = UiUnit(state.framebufferWidth, state.framebufferHeight);
     DrawHurtEdges(state, w, h, u);
     DrawStatus(state, u);
-    DrawProgressRope(state, w, u);
+    if (state.playMode == PlayMode::Record) { DrawRecordHud(state, w, u); }
+    else { DrawProgressRope(state, w, u); }
     DrawNextTag(state, w, u);
     DrawNotice(state, w, h, u);
 
@@ -239,7 +269,7 @@ void DrawTutorialPanel(const GameState &state)
     float pw = u * 0.62f, ph = u * (showKeys ? 0.36f : 0.29f), face = u * 0.15f;
     float paperX = std::min(w * 0.58f, w - pw * 0.5f - u * 0.03f), cy = h * 0.36f;
     float faceX = paperX - pw * 0.5f - face * 0.32f - face * 0.42f;
-    glm::mat4 paper = DrawRabbitBubble(faceX, cy, face, pw, ph, false, 1.5f);
+    glm::mat4 paper = DrawGuideBubble(state.character, faceX, cy, face, pw, ph, false, 1.5f);
     float left = -pw * 0.42f, maxW = pw * 0.84f, y = -ph * 0.5f + u * 0.045f;
     float titleWidth = Ink(paper, PanelTitle(state), left, y, u * 0.034f, UI_SCORCH_INK);
     if (state.tutorial.active && state.tutorial.hint < 0)

@@ -4,7 +4,7 @@
 #pragma once
 #include "ui/UiCommon.h"
 
-enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart, SkipTutorial };
+enum class MenuAction { None, Start, OpenSelect, Quit, PlayStage, Back, Resume, Restart, SkipTutorial, StartRecord, SameRoute, SelectCharacter };
 
 struct MenuItem
 {
@@ -14,9 +14,10 @@ struct MenuItem
     WoodTone tone = WoodTone::Light; // 판 색: 밝은 판(보통) / 짙은 판(나가기·뒤로처럼 물러나는 항목).
     bool locked = false;  // 잠김: 어둡게 그리고 골라도 들어가지 않는다.
     bool card = false;    // 스테이지 카드(크게 그린다).
+    Character character = Character::Monkey; // SelectCharacter에서 고를 캐릭터.
 };
 
-constexpr int MAX_MENU_ITEMS = 6;
+constexpr int MAX_MENU_ITEMS = 7;
 
 struct Menu
 {

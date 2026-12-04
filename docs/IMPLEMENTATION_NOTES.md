@@ -57,28 +57,36 @@
   - Q 자동 플레이로 찍은 화면이 매번 같은가? / A 규칙은 같지만 프레임 시간(dt)이 실행마다 조금 달라 위치가 약간씩 다르다. 구도·모델·UI가 같은지 눈으로 비교하는 용도다.
 - 직접 확인하는 방법: `bin\Release`에서 `Stampede.exe --autoplay --shot 5 play5.bmp --exit-after 6`을 실행하면 `play5.bmp`가 생긴다. `Stampede.exe --selftest`는 `SELFTEST OK (0 failed)`를 출력한다. 화면별 그림은 `docs/ui/`.
 
-### 저장 파일(`save.txt`) 읽기·쓰기
-- 무엇을 하는가: 튜토리얼 완료 여부, 열린 스테이지 수, 스테이지별 최고 기록·최고 별 수(`SaveData`)를 실행 파일 옆 `save.txt`에 남긴다. 다시 실행하면 스테이지 선택 카드에 잠김·별·최고 기록이 그대로 나오고, "게임 시작"이 훈련장을 건너뛴다. 값을 어떻게 고치는지(별 계산, 더 좋은 값만 갱신)는 3구역 "별 계산과 저장 갱신 규칙"에 있고, 여기서는 파일만 다룬다.
-- 왜 수업 방식으로 안 되는가: 수업은 파일 저장을 다루지 않는다(셰이더·이미지 읽기만 한다).
-- 동작 순서: 1) `InitGame`이 `ReadSaveFile(ExecutableFolder() / "save.txt", state.save)`로 읽는다(자동 플레이는 읽지도 않는다). 없거나 깨졌으면 처음 상태(스테이지 1만 열림)로 시작한다. 2) 규칙이 `Result`(성공)로 바꾼 갱신에서 `FinishResult`가 규칙 쪽 `ApplyClearToSave`(별·신기록·잠금 해제)를 부르고 `WriteSaveFile`로 쓴다. 3) 훈련장 일시정지 메뉴의 "튜토리얼 건너뛰기"는 `tutorialDone = true`로 바꾸고 바로 쓴다. 4) `--autoplay`·`--screen` 실행에서는 2)·3)의 파일 쓰기를 하지 않는다(`saveEnabled = false`).
-- 파일 형식(글자 파일, 줄마다 이름과 값, `#`으로 시작하면 주석):
-  ```
+### 저장 형식 2판(임시 파일에 쓰고 이름 바꾸기, 1판 올림)
+
+- 무엇을 하는가. 실행 파일 옆 `save.txt`에 이야기 진행, 캐릭터 선택·해금과 캐릭터별 기록 모드 최고 거리·바퀴를 보관한다.
+- 왜 수업 방식으로 안 되는가. 수업은 셰이더·텍스처 파일을 읽는다. 게임의 진행을 보존하고 이전 형식도 읽을 수 있게 만드는 과정은 별도로 필요하다.
+- 동작 순서
+  1. `ReadSaveFile`이 줄마다 이름과 값을 읽어 임시 `SaveData`에 담는다. 숫자와 범위를 검사하고 모르는 이름의 줄은 건너뛴다. 판 번호가 없으면 기존 네 항목을 유지하고 새 항목을 기본값으로 채워 메모리에서 2판으로 올린다.
+  2. `WriteSaveFile`이 같은 폴더에 프로세스 번호와 호출 순번이 붙은 임시 파일을 완성하고 닫는다. `std::filesystem::rename`이 성공하면 그 파일이 기존 저장을 대체한다. 쓰기나 이름 바꾸기에 실패하면 임시 파일을 정리한다.
+  3. 자동 플레이와 예시 화면의 저장은 기존 진행 코드의 `saveEnabled`로 제어한다.
+- 파일 예시
+  ```text
   # STAMPEDE save
+  version 2
   tutorialDone 1
   unlockedStages 2
-  stage 1 24.6000004 3     ← 스테이지 번호, 최고 기록(초, 0이면 없음), 최고 별 수
+  stage 1 73.17 3
   stage 2 0 0
   stage 3 0 0
+  rabbitUnlocked 0
+  character 0
+  record 0 546 3
+  record 1 0 0
   ```
-- 코드 위치: `src/core/Game.cpp:ReadSaveFile`, `WriteSaveFile`, `SameSave`, `RunSaveTest`, `FinishResult`, `ActivateMenuItem`(`SkipTutorial`), 화면은 `src/ui/Menu.cpp:DrawStageCard`, `DrawResult`
-- 수업 내용과 닿는 부분: 없음(C++ 표준 파일 입출력 `std::ifstream`·`std::ofstream`). 실행 파일 폴더를 구하는 방법은 실습의 `AssetPath`와 같다(`GetModuleFileNameW`).
-- 받을 만한 질문과 답:
-  - Q 왜 이진 파일이 아니라 글자 파일인가? / A 메모장으로 열어 값이 맞는지 바로 볼 수 있고, 줄마다 이름이 있어 항목이 늘어도 예전 파일을 읽을 수 있다(모르는 이름의 줄은 건너뛴다).
-  - Q 기록을 소수점 9자리로 쓰는 이유는? / A `float`는 10진 9자리면 다시 읽었을 때 정확히 같은 값이 된다. 6자리(기본값)로 쓰면 읽은 값이 아주 조금 달라져 "같은 기록인데 신기록"이 될 수 있다.
-  - Q 파일이 깨졌으면? / A 숫자 자리에 글자가 있으면 읽기가 실패(`fail()`)하고, 이때는 저장 상태를 바꾸지 않고 `false`를 돌려준다. 게임은 처음 상태로 시작한다. 열린 스테이지 수·별 수는 읽은 뒤 범위(1~3, 0~3)로 자른다.
-  - Q 자동 플레이와 `--screen`은 왜 저장하지 않나? / A 검증용 봇·예시 화면의 기록이 사람의 기록을 덮어쓰지 않게 하기 위해서다. 메모리 안에서는 반영(별·잠금 해제)해서 화면은 같게 보인다.
-  - Q 예전 `best_record.txt`는? / A 더 읽지 않는다. 기록 하나뿐이던 파일을 스테이지별 기록·별·잠금까지 담는 `save.txt`로 바꿨다.
-- 직접 확인하는 방법: `Stampede.exe --savetest test.txt`는 예시 값을 쓰고 다시 읽어 같은지, 기본값, 깨진 파일, 없는 파일을 확인하고 `SAVETEST OK (0 failed)`를 출력한다(실패 수가 종료 코드). 한 판을 성공한 뒤 `bin\Release\save.txt`를 열어 본다. 파일을 지우면 스테이지 1만 열린 상태로 돌아간다.
+- 코드 위치는 `src/core/Save.cpp`의 `ReadSaveFile`, `WriteSaveFile`, `RunSaveTest`다.
+- 수업 내용과 닿는 부분은 C++ 파일 입출력과 실행 파일 기준 경로다. 형식 올림과 파일 바꾸기는 수업 범위 밖이다.
+- 받을 만한 질문과 답
+  - Q 저장 중 프로그램이 꺼지면 어떻게 되는가? / A 먼저 임시 파일을 쓰므로 이름을 바꾸기 전까지 이전 저장 파일이 유지된다. 갑자기 종료되면 임시 파일이 남을 수 있고, 다음 시작은 `save.txt`를 읽는다.
+  - Q 판 번호 없는 파일을 읽은 순간 디스크의 파일도 바뀌는가? / A 메모리에서 2판의 기본값을 채운다. 다음 정상 저장에서 2판 파일을 쓴다.
+  - Q 손상된 숫자 한 줄만 생기면 어떻게 되는가? / A 읽는 동안 별도 구조체에 담으므로 파일을 거부할 때 기존 진행 상태가 부분적으로 바뀌지 않는다.
+  - Q 실수 값을 왜 유효 숫자 9자리까지 쓰는가? / A `float` 값을 같은 값으로 다시 읽을 수 있어, 파일 왕복 반올림 때문에 같은 거리가 새 기록으로 처리되는 일을 막는다.
+- 직접 확인하려면 `--savetest build/savetest.txt`로 2판 왕복, 1판 올림, 잘못된 파일 거부, 교체 실패 시 원본 유지와 임시 파일 정리를 확인한다.
 
 ### 검증용 실행 옵션(`--stage`, `--screen`, `--window`, `--savetest`)
 - 무엇을 하는가: 사람이 메뉴를 눌러 들어가지 않아도 원하는 화면을 바로 띄워 `--shot`으로 찍는다. 창 크기를 바꿔 배치가 잘리지 않는지 본다.
@@ -91,6 +99,23 @@
   - Q 자동 플레이가 메뉴를 넘기는 것과 사람이 누르는 것이 같은 길인가? / A 타이틀은 커서를 "스테이지 선택"에 두고 `ActivateMenuItem`(사람의 Enter·클릭과 같은 함수)을 부른다. 스테이지 선택은 잠김을 무시하고 `EnterIntro`를 바로 부른다(검증용).
   - Q 저장 파일은? / A `--autoplay`나 `--screen`이 있으면 쓰지 않는다. `--screen`은 읽기는 해서 저장된 별·잠김을 보여 준다.
 - 직접 확인하는 방법: `Stampede.exe --screen pause --shot 1 pause.bmp --exit-after 1.2`, `Stampede.exe --window 800 600 --screen play --shot 1.5 play.bmp --exit-after 1.7`, `Stampede.exe --autoplay --stage 3 --shot 56 result.bmp --exit-after 56.3`(자동 플레이 결과 화면은 스테이지 1 약 27초, 2 약 41초, 3 약 51초, 훈련장 약 18초부터), `Stampede.exe --screen tutorial-mount --shot 1.2 mount.bmp --exit-after 1.4`. 이렇게 찍은 화면이 `docs/ui/`에 있다.
+
+### 기록 모드와 캐릭터의 화면 연결
+
+- 무엇을 하는가. 기록 모드를 기존 메뉴·인트로·플레이·결과 화면에 연결하고, 저장한 캐릭터로 이야기와 기록을 시작한다.
+- 왜 수업 방식으로 안 되는가. 수업에서는 바퀴가 바뀌면서 만들어지는 배치, 저장 조건에 따른 잠금, 캐릭터별 진행 기록을 다루지 않는다.
+- 동작 순서
+  1. 캐릭터 판의 선택은 기존 `MenuAction`을 거쳐 `state.character`와 `save.character`에 기록한다. 잠긴 판은 설명용 널빤지와 현재 별 수를 그리며 선택 동작은 건너뛴다.
+  2. 기록을 열면 `StartRecordRun`을 호출해 배치를 만들고 기존 인트로를 보여 준다. 결과의 다시는 새 시드, 같은 길은 `state.runSeed`로 시작한다.
+  3. 규칙이 바퀴를 올리면 `UpdatePlaying`이 바닥·구조물·효과를 갱신하고 카메라를 현재 위치로 옮긴다. 끝난 기록은 `ApplyRecordToSave`를 통해 선택한 캐릭터에 반영한다.
+  4. 화면 위쪽의 기록 판은 최고 도달 거리와 현재 바퀴를 읽는다. 이전 최고 거리를 처음 넘으면 알림과 소리를 내고, 결과 판에서 마지막 피해의 안내와 길 번호를 보여 준다.
+- 수업 내용과 닿는 부분은 실습24의 상태 변경, 실습19의 부모 행렬, 실습30·31의 텍스처와 알파 블렌딩이다.
+- 코드 위치는 `src/core/Game.cpp`의 `ActivateMenuItem`, `EnterRecord`, `UpdatePlaying`, `FinishResult`와 `src/ui/Menu.cpp`, `Hud.cpp`다.
+- 받을 만한 질문과 답
+  - Q 마우스와 키보드가 캐릭터 판을 따로 구현하는가? / A 둘 다 같은 메뉴 항목을 활성화한다. 마우스만 `MenuItemRect`로 그 판을 찾는다.
+  - Q 바퀴가 바뀌면 카메라를 왜 바로 옮기는가? / A 플레이어의 지역 z가 새 배치의 시작점으로 돌아가므로 이전 위치부터 보간하면 카메라가 장면을 가로지른다.
+  - Q 검증 실행에서 최고 기록을 만들면 실제 저장 파일에도 들어가는가? / A 검증 실행은 저장 파일을 읽거나 쓰지 않는다. 결과 판에서 기록이 보이도록 그 실행의 메모리 값만 갱신한다.
+- 직접 확인하려면 `--record 7 --exit-after 32`, `--autoplay --record 7 --exit-after 210`, `--screen select-rabbit-locked --exit-after 2`, `--screen record-result-best --character rabbit --exit-after 2`를 실행한다.
 
 ## 2. 화면 (`shaders/`, `src/render/`, `src/model/`, `src/ui/`, `src/fx/`, `src/audio/`)
 
@@ -489,6 +514,25 @@
   - Q 피킹은 어느 자리로 하나? / A 그리는 자리와 같게, 같은 `AnimalDrawBase`의 역행렬로 레이를 옮긴다.
   - Q 복귀할 때도 미끄러지나? / A 아니다. z가 한 프레임에 2m 넘게 바뀌면 순간 이동으로 보고 연출을 끊는다.
 - 직접 확인하는 방법: `--autoplay --stage 1 --path LRL`의 갈림길 통과를 0.05초 간격으로 찍은 화면.
+### 절벽 덩어리 종류를 번호와 고정 무늬로 정하는 방식
+- 무엇을 하는가: 5m 길이의 절벽 덩어리마다 기본·계단·기둥·움푹·무너짐·굴·폭포·좁은 목 8가지 중 하나의 종류를 정한다. 스테이지를 구역으로 나눠 구역마다 종류 비율·벽 높이·색 밝기가 달라지게 하고, 장애물 직전은 좁은 목, 직후 복귀 지점은 무너짐으로 강약을 둔다.
+- 왜 수업 방식으로 안 되는가: 수업 실습은 난수(`Random`)를 실행할 때마다 새로 뽑거나 모든 물체를 고정 배열에 미리 넣어 둔다. 절벽은 매 프레임 보이는 구간(`visibleStart ~ visibleEnd`)만 골라 그리면서도, 어느 구간을 건너뛰어 그려도, 그리고 그리기·불 위치 계산(`CanyonFireSpots`)·구조물 배치(`CanyonWallBlockShape`)·검증(`CanyonWallBoxes`) 중 누가 불러도 늘 똑같은 모양이 나와야 한다.
+- 동작 순서:
+  1) 구역 주제(`SetWallThemes`)와 장애물·갈림길 강약(`SetWallReliefZones`) 표를 스테이지 시작 시 `Props.cpp:SetupWallThemes`가 `state.legs[]`의 실제 구간 경계로 채운다(표가 비어 있으면 스테이지 길이를 4등분한 기본 주제를 쓰고, 훈련장은 단일 구역으로 둔다).
+  2) `MakeWallBlock(index, sideIndex, ...)`은 덩어리 번호 `index`와 좌우 `sideIndex`(0 = 건너편 −X, 1 = 카메라 쪽 +X)만으로 `centerZ = zStart + (index + 0.5) × 5`를 구한다.
+  3) `RawBlockKind`가 먼저 `WallReliefZone` 표를 확인해 갈림길 직전·직후 10m는 양쪽 모두 6m 이하(`maxHeight = 6.0`, 숲 나무 0그루)의 무너짐(`Collapsed`)으로, 장애물 ±2m·표지판 자리면 큰 모양 회피(`avoidFeature = true`)를 켜고, 장애물 직전이면 `Narrow`, 직후 복귀 지점이면 `Collapsed`를 고른다.
+  4) 강제 종류가 없으면 `WallThemeAt(centerZ)`의 가중치 배열 `weights[0..7]`에서 제약에 걸리는 종류(카메라 쪽이나 회피 구역의 기둥·굴·폭포, 숲의 기둥·폭포)의 가중치를 0으로 만든 뒤, `pick = Hash(index × 2 + sideIndex + 1050) × total`로 누적 가중치에서 하나를 뽑는다(`Hash(n) = fract(sin(n × 12.9898) × 43758.5453)`).
+  5) `PickBlockKind`는 건너편에서 기둥·굴·폭포가 바로 앞 번호(`index - 1`)의 `RawBlockKind`와 같으면 계단·기본으로 엇갈리게 바꿔 같은 큰 모양의 연속 반복을 막는다.
+  6) 높이·안쪽 면·나무 배치·세부 상자(`DrawBasicBlock` ~ `DrawNarrowBlock`)도 모두 `seed = index × 2 + sideIndex`의 `Hash`만으로 결정한다. 카메라 쪽(+X)은 모든 상자의 윗면을 시선 높이 `1.3 + 2 × (minX - 3.2) - 0.25`(최대 6.8m) 아래로 자른다.
+  7) `WallGapAt(side, block.z)`에 걸리는 빈 자리(갈림길에서 옆으로 열리는 곳)는 종류와 무관하게 덩어리와 나무를 모두 건너뛴다.
+- 코드 위치: `src/model/Models.h`(`WallBlockKind`, `WallTheme`, `WallReliefZone`, `SetWallThemes`, `SetWallReliefZones`, `SetWallTime`, `CanyonWallBlockKind`, `CanyonWallKindCounts`), `src/model/Models.cpp:WallThemeAt`, `RawBlockKind`, `PickBlockKind`, `MakeWallBlock`, `DrawCanyonWalls`, `src/model/Props.cpp:SetupWallThemes`, `RunPropTest`
+- 수업 내용과 닿는 부분: 선택된 종류를 그리는 과정은 실습19의 부모 행렬 `T · R · S`와 `DrawCube(parent, position, size, color)` 그대로다. 폭포는 실습31의 반투명 블렌딩(`DrawTransparentCube`)과 실습15의 `sin` 진동을 쓰고, `Hash()`는 실습의 `Random()`을 번호 기반 고정 값으로 바꾼 것이다.
+- 받을 만한 질문과 답:
+  - Q 왜 덩어리를 배열에 미리 저장하지 않고 매번 `index`로 계산하나? / A `DrawCanyonWalls`가 보이는 구간(`visibleStart ~ visibleEnd`)만 골라 그리는데, `index`만으로 모양이 결정되면 앞쪽 덩어리를 건너뛰어도 뒤쪽 모양이 절대 흔들리지 않는다. 메모리도 쓰지 않고 스테이지 길이가 240~280m나 기록 모드로 늘어나도 배열 크기 상한에 걸리지 않는다.
+  - Q 앞 덩어리(`index - 1`)를 비교하면 재귀로 느려지지 않나? / A `PickBlockKind`는 자기 자신(`PickBlockKind`)이 아니라 1차 추첨 함수 `RawBlockKind(index - 1)`만 한 번 본다. 항상 최대 2번 호출로 끝나므로 계산량이 일정하다.
+  - Q 밤 스테이지(잿빛 숲)에서 굴 입구와 갈라진 틈이 검은 얼룩처럼 보이지 않나? / A 굴 안쪽 벽과 갈라진 틈의 색에 최소 밝기 하한(`glm::max(color * 0.34, (0.065, 0.062, 0.082))` 등)을 두고, 굴 입구 앞에 따뜻한 갈색 나무 기둥·가로대 받침목을 세워 밤 조명 아래서도 구조가 읽히게 했다.
+  - Q 폭포의 반투명 판이나 기둥이 길을 침범하거나 카메라를 가리지 않나? / A 기둥·굴·폭포는 건너편(−X)에만 놓고 모든 상자를 `|x| ≥ halfWidth(4.0m)` 바깥에 둔다. 반투명 판도 `RockTransparentCube`를 거쳐 `CanyonWallBoxes`에 기록되므로 `--proptest`가 모든 상자의 길 안 침범·카메라 겹침·시선 가림을 자동으로 검사한다.
+- 직접 확인하는 방법: `bin\Release\Stampede.exe --proptest`에서 스테이지별 "절벽 종류:" 개수와 위반 0건을 확인한다. 화면 비교는 `docs/visual/cliffs/before_*`와 `after_*`(스테이지 1~3 구역 4곳, 타이틀, `--showcase`).
 
 ## 3. 규칙 (`src/logic/`)
 
@@ -664,3 +708,25 @@
   - Q 클릭을 기억하는 동안 동물이 움직이면 어떻게 되는가? / A 동물 번호만 보관하고 다시 실행할 때 현재 위치를 읽는다. 그 순간 대상이 없어졌거나 사거리 밖이면 예약을 소비하고 점프를 시작하지 않는다.
   - Q 버퍼에서 실행된 물 뿌리기도 소리와 안내로 이어지는가? / A 같은 `UseAbility`를 호출하므로 `abilityActive`, `consumed`, 알림이 함께 바뀐다. 기존 화면 효과 감지는 이 상태 변화를 읽는다.
 - 직접 확인하려면 `--selftest`의 입력 버퍼 항목에서 0.1초 전 입력, 0.3초 전 입력, 착지 직전 클릭과 피해 시 초기화를 확인한다.
+
+### 기록 모드의 길 만들기(시드, 구간별 시드, 검사와 다시 뽑기)
+
+- 무엇을 하는가. 기록 모드에서 출구를 지날 때 네 구간으로 된 새 바퀴를 만들고, 이전 바퀴의 길이와 현재 z를 더해 가장 멀리 간 거리를 남긴다.
+- 왜 수업 방식으로 안 되는가. 수업의 난수는 장면에 물체를 놓는 데 쓰인다. 여기서는 같은 시드에서 같은 구간을 만들어야 하고, 어떤 방향을 골라도 다음 장애물을 통과할 수 있어야 한다.
+- 동작 순서
+  1. 판 시드, 바퀴 번호, 구간 번호, 다시 뽑은 횟수를 부호 없는 정수로 섞고, 그 결과로 각 구간의 `std::mt19937`을 새로 시드한다. 출력값에 나머지 연산을 적용해 필요한 정수 범위를 얻는다.
+  2. 후보에 길이·장애물·동물·통나무를 놓는다. 네 번째 바퀴부터 마지막 구간은 장애물 세 개를 놓고, 여분 동물을 줄인다. 이야기에서 지나지 않은 종류나 현재 바퀴에 열리지 않은 종류로 바뀌는 구간은 두 길에 같은 종류를 쓴다.
+  3. 이야기에도 쓰는 `CheckLegLayout`으로 두 길의 사거리, 대기·복귀 자리, 갈림길 여유를 검사한다. 최대 20번의 후보에서 고르고, 모두 실패하면 확인된 기본 구간을 쓴다.
+  4. 출구에서는 완주한 길이를 누적하고, 다음 바퀴의 `StageDef`로 현재 정의를 덮어쓴다. 시간·체력·능력 쿨다운·탑승 종류는 이어지며 체력이 0이면 기록 모드 결과가 열린다.
+- 코드 위치는 `src/logic/Record.cpp`의 `GenerateRecordStage`, `RecordLegSeed`, `RecordRandomInt`와 `src/logic/Stage.cpp`의 `StartRecordRun`, `AdvanceRecordLap`이다.
+- 수업 내용과 닿는 부분은 실습의 `std::mt19937`, 구조체 배열(실습29), 좌표와 반크기 비교(실습23)다.
+- 받을 만한 질문과 답
+  - Q 왼쪽을 고르면 뒤의 구간 난수는 달라지는가? / A 각 구간의 시드는 판 시드와 번호로 정해진다. 첫 갈림길에서 어느 쪽으로 가든 세 번째 구간의 정의가 같다.
+  - Q C++의 정수 분포를 바로 쓰지 않는 이유는? / A 엔진 출력은 고정돼 있다. 엔진 값에서 정수로 바꾸는 식도 직접 정하면 표준 라이브러리 구현이 달라도 같은 구간을 얻을 수 있다.
+  - Q 다시 뽑기에서 깰 수 없는 길이 계속 나오면? / A 후보를 20회까지만 만든다. 그 이후에는 길이 65m에 균열·바위를 놓은 기본 구간을 사용한다.
+  - Q 복귀했는데 왜 기록 거리가 줄지 않는가? / A 화면의 현재 위치와 지금까지 가장 멀리 간 위치를 따로 관리한다. 기록값은 완주한 길이와 현재 z의 합이 이전 최대값을 넘을 때만 바뀐다.
+- 직접 확인하려면 `--selftest`의 시드 훑기, 고정 난수, 봇 완주, 바퀴 넘김 항목을 실행한다.
+
+### 토끼의 사거리와 별
+
+토끼는 `JumpRange` 6.5m와 `StartHp` 2를 쓴다. 강 전체를 가로지르는 점프는 기존 강 판정을 따르며, 점프 시간과 착지 여유 배율은 두 캐릭터가 공유한다. 체력 별은 두 캐릭터 모두 남은 체력이 2 이상일 때 준다. 토끼는 늘어난 사거리를 이용해 무피해로 완주하면 체력 별을 받을 수 있다. 캐릭터를 바꿔도 동일한 별 조건으로 기록을 비교할 수 있다.

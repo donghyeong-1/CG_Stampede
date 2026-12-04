@@ -152,6 +152,8 @@ struct GameState
     int legEntryCheckpoint = 0;    // 지금 구간에 들어올 때까지 지나온 장애물 수.
     AnimalType legEntryAnimal = AnimalType::Bison; // 지금 구간에 들어올 때 탔던 동물.
     int nextAnimalId = 0;           // 동물을 새로 배치해도 같은 판에서는 번호를 재사용하지 않는다.
+    float completedLapDistance = 0.0f; // 기록 모드에서 끝까지 지난 바퀴들의 길이 합(m).
+    bool newRabbitUnlock = false;       // 이번 클리어에서 토끼가 처음 열렸다.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)

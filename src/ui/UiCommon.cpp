@@ -1,6 +1,7 @@
 #include "ui/UiCommon.h"
 #include "logic/Stage.h"
 #include "render/Texture.h"
+#include <cstdio>
 
 const glm::vec4 UI_INK(0.24f, 0.14f, 0.08f, 1.0f);
 const glm::vec4 UI_CREAM(0.96f, 0.9f, 0.77f, 1.0f);
@@ -10,6 +11,34 @@ const glm::vec4 UI_SCORCH(0.7f, 0.22f, 0.13f, 1.0f);
 const glm::vec4 UI_EMBER_LIGHT(0.99f, 0.68f, 0.32f, 1.0f);
 const glm::vec4 UI_SCORCH_INK(0.55f, 0.14f, 0.08f, 1.0f);
 const glm::vec4 UI_LEAF_INK(0.2f, 0.33f, 0.09f, 1.0f);
+
+const ExtensionCopy EXTENSION_COPY{
+    "기록", "기록 결과", "같은 길", "새 바퀴", "새 기록", "토끼 해금", "한쪽으로 붙었어야지!", "원숭이", "토끼",
+};
+
+std::string DistanceText(float distance)
+{
+    char text[48];
+    std::snprintf(text, sizeof(text), "%.0fm", static_cast<double>(distance));
+    return text;
+}
+
+std::string LapText(int lap) { return std::to_string(lap) + "바퀴"; }
+std::string BestDistanceText(float distance) { return "최고 " + DistanceText(distance); }
+std::string RouteText(unsigned int seed) { return "길 번호 " + std::to_string(seed); }
+
+std::string RabbitStarsText(const SaveData &save)
+{
+    int total = 0;
+    for (int stars : save.bestStars) { total += stars; }
+    return "별 " + std::to_string(total) + " / " + std::to_string(PLAY_STAGE_COUNT * 3);
+}
+
+int CharacterImage(Character character, bool oops)
+{
+    if (character == Character::Rabbit) { return static_cast<int>(oops ? UiImage::RabbitOops : UiImage::Rabbit); }
+    return static_cast<int>(oops ? UiImage::MonkeyOops : UiImage::MonkeyGuide);
+}
 
 static const glm::vec4 EDGE_LIGHT(0.27f, 0.16f, 0.08f, 1.0f); // 밝은 판의 두께(옆면) 색.
 static const glm::vec4 EDGE_DARK(0.15f, 0.09f, 0.05f, 1.0f);  // 짙은 판의 두께 색.
@@ -167,15 +196,16 @@ float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, 
     return width;
 }
 
-glm::mat4 DrawRabbitBubble(float faceX, float faceY, float face, float bubbleW, float bubbleH, bool oops, float tilt)
+glm::mat4 DrawGuideBubble(Character player, float faceX, float faceY, float face, float bubbleW, float bubbleH, bool oops, float tilt)
 {
     float tail = face * 0.32f;
     float paperX = faceX + face * 0.42f + tail + bubbleW * 0.5f;
     glm::mat4 bubble = UiPivot(paperX, faceY, tilt);
     DrawPaper(bubble, bubbleW, bubbleH);
-    // 꼬리: 종이 왼쪽 끝에 붙여 토끼 쪽을 가리킨다(종이와 같은 색이라 종이에서 이어져 나온 것처럼 보인다).
+    // 꼬리는 종이 왼쪽 끝에서 안내하는 얼굴을 가리킨다.
     DrawUiRect(bubble, -bubbleW * 0.5f - tail + 1.0f, -tail * 0.45f, tail, tail * 0.9f, glm::vec4(1.0f), UiTexture(UiImage::SpeechTail));
-    DrawIcon(glm::mat4(1.0f), static_cast<int>(oops ? UiImage::RabbitOops : UiImage::Rabbit), faceX, faceY, face, glm::vec4(1.0f),
+    Character guide = player == Character::Rabbit ? Character::Monkey : Character::Rabbit;
+    DrawIcon(glm::mat4(1.0f), CharacterImage(guide, oops), faceX, faceY, face, glm::vec4(1.0f),
              oops ? -6.0f : 4.0f * std::sin(UiTime() * 2.0f));
     return bubble;
 }

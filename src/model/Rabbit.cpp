@@ -1,4 +1,5 @@
 #include "model/Rabbit.h"
+#include "model/Models.h"
 #include "render/Renderer.h"
 
 static constexpr float HOP_SPEED = 7.0f;   // 1초에 뛰는 횟수 × π.
@@ -30,10 +31,8 @@ static glm::mat4 RabbitEarModel(const glm::mat4 &head, float side, float hop)
            glm::rotate(glm::mat4(1.0f), glm::radians(side * 8.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
-void DrawRabbitBuddy(const glm::vec3 &position, float time)
+static void DrawRabbit(const glm::mat4 &body, float earMotion)
 {
-    float hop = std::abs(std::sin(time * HOP_SPEED)); // 0(땅) ~ 1(가장 높이)
-    glm::mat4 body = RabbitBodyModel(position, hop);
     DrawCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.24f, 0.36f}, FUR);
     DrawCube(body, {0.0f, 0.04f, -0.2f}, {0.12f, 0.12f, 0.1f}, glm::vec3(1.0f)); // 꼬리
     DrawCube(body, {0.0f, -0.13f, 0.12f}, {0.2f, 0.06f, 0.1f}, FUR * 0.9f);      // 앞발
@@ -45,8 +44,43 @@ void DrawRabbitBuddy(const glm::vec3 &position, float time)
     DrawCube(head, {0.0f, -0.02f, 0.1f}, {0.04f, 0.03f, 0.02f}, PINK);    // 코
     for (float side : {-1.0f, 1.0f})
     {
-        glm::mat4 ear = RabbitEarModel(head, side, hop);
+        glm::mat4 ear = RabbitEarModel(head, side, earMotion);
         DrawCube(ear, {0.0f, 0.16f, 0.0f}, {0.07f, 0.32f, 0.035f}, FUR);
         DrawCube(ear, {0.0f, 0.16f, 0.019f}, {0.035f, 0.25f, 0.005f}, PINK);
+    }
+}
+
+void DrawRabbitBuddy(const glm::vec3 &position, float time)
+{
+    float hop = std::abs(std::sin(time * HOP_SPEED));
+    DrawRabbit(RabbitBodyModel(position, hop), hop);
+}
+
+void DrawRabbitRider(const glm::vec3 &position, float time, bool jumping)
+{
+    float motion = std::sin(time * 11.0f);
+    float rise = jumping ? 0.32f : 0.23f + motion * 0.025f;
+    float lean = jumping ? 8.0f : 10.0f + motion * 3.0f;
+    glm::mat4 body = glm::translate(glm::mat4(1.0f), position + glm::vec3(0.0f, rise, 0.0f)) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(lean), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                     glm::scale(glm::mat4(1.0f), glm::vec3(RABBIT_SCALE));
+    // 몸통 기울기까지 감안해 귀 각도를 보정한다.
+    DrawRabbit(body, jumping ? 0.1f : 1.9f + motion * 0.2f);
+}
+
+void DrawPlayerCharacter(const GameState &state, float time)
+{
+    const PlayerState &player = state.player;
+    if (state.character == Character::Rabbit) { DrawRabbitRider(player.position, time, player.isJumping); }
+    else { DrawMonkey(player.position, time, player.isJumping); }
+}
+
+void DrawTutorialGuide(Character player, const glm::vec3 &position, float time)
+{
+    if (player == Character::Monkey) { DrawRabbitBuddy(position, time); }
+    else
+    {
+        float hop = std::abs(std::sin(time * HOP_SPEED));
+        DrawMonkey(position + glm::vec3(0.0f, hop * HOP_HEIGHT, 0.0f), time, hop > 0.25f);
     }
 }

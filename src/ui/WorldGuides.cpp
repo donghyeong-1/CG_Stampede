@@ -21,11 +21,13 @@ static const glm::vec3 GUIDE_ORANGE(0.95f, 0.46f, 0.16f);
 
 // ── 사거리 원·맞는 동물 화살표 ──
 // 사거리 원: 플레이어 발밑 바닥에 반지름 r의 고리. 원 위의 점마다 접선 방향으로 길쭉한 반투명 상자를 놓는다.
-static void DrawRangeRing(const PlayerState &player)
+static void DrawRangeRing(const GameState &state)
 {
-    // 점프 판정은 3차원 거리(동물 발바닥 ↔ 원숭이) ≤ JUMP_RANGE라서, 바닥에서의 반지름은 원숭이 높이만큼 줄어든다.
+    const PlayerState &player = state.player;
+    // 점프 판정은 3차원 거리(동물 발바닥 ↔ 플레이어) ≤ JumpRange(원숭이 5.5m, 토끼 6.5m)라서, 바닥에서의 반지름은 플레이어 높이만큼 줄어든다.
+    float range = JumpRange(state);
     float height = std::max(player.position.y, 0.0f);
-    float radius = std::sqrt(std::max(JUMP_RANGE * JUMP_RANGE - height * height, 0.0f));
+    float radius = std::sqrt(std::max(range * range - height * height, 0.0f));
     float segmentLength = TWO_PI * radius / RING_SEGMENTS * 0.7f;
     for (int i = 0; i < RING_SEGMENTS; ++i)
     {
@@ -123,7 +125,7 @@ void DrawWorldGuides(const GameState &state, float time)
     if (state.mode != GameMode::Playing || player.isJumping || player.respawnTimer > 0.0f) { return; }
     // 안내 표시는 규칙 좌표로 만들고, 그 대상이 있는 구간의 행렬(SetWorldBase)로 꺾인 길 위에 놓는다.
     SetWorldBase(PlayerDrawBase(state));
-    DrawRangeRing(player);
+    DrawRangeRing(state);
     TutorialFocus focus = TutorialHighlight(state); // 튜토리얼이 아니면 모두 -1.
     DrawTutorialFocus(state, focus, time);
 
@@ -143,7 +145,7 @@ void DrawWorldGuides(const GameState &state, float time)
     {
         if (animal.id == player.mountedAnimalId || animal.id == focus.animalId || animal.type != counter) { continue; }
         if (animal.position.z > next->position.z) { continue; } // 장애물 너머의 동물은 아니다.
-        if (glm::distance(animal.position, player.position) > JUMP_RANGE) { continue; } // StartJump와 같은 사거리 판정.
+        if (glm::distance(animal.position, player.position) > JumpRange(state)) { continue; } // StartJump와 같은 사거리 판정.
         SetWorldBase(AnimalDrawBase(state, animal));
         DrawGuideArrow(AnimalArrowTip(animal), time, GUIDE_GREEN, 1.0f);
     }
@@ -263,5 +265,7 @@ void DrawMinimapFrame(const GameState &state)
     glm::vec4 clip = projection * view * PlayerDrawBase(state) * glm::vec4(state.player.position, 1.0f);
     float px = r.x + (clip.x * 0.5f + 0.5f) * r.w;
     float py = r.y + (0.5f - clip.y * 0.5f) * r.h;
-    DrawIcon(screen, static_cast<int>(UiImage::Monkey), px, py, std::max(14.0f, u * 0.04f));
+    // 원숭이는 지금까지의 작은 얼굴 그림, 토끼는 토끼 얼굴(HUD 진행 밧줄의 표식과 같은 규칙).
+    int marker = state.character == Character::Rabbit ? CharacterImage(state.character) : static_cast<int>(UiImage::Monkey);
+    DrawIcon(screen, marker, px, py, std::max(14.0f, u * 0.04f));
 }

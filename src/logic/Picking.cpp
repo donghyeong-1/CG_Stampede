@@ -1,4 +1,5 @@
 #include "logic/Picking.h"
+#include "logic/Simulation.h"
 #include "model/Track.h"
 
 bool RayIntersectsAabb(const Ray &ray, const glm::vec3 &boxMin, const glm::vec3 &boxMax, float &t)
@@ -39,7 +40,7 @@ int PickAnimal(const GameState &state, const Ray &ray, bool limitRange)
     for (const Animal &animal : state.animals)
     {
         if (animal.id == state.player.mountedAnimalId) { continue; }
-        if (limitRange && glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
+        if (limitRange && glm::distance(animal.position, state.player.position) > JumpRange(state)) { continue; } // 원숭이 5.5m, 토끼 6.5m.
         glm::vec3 boxMin, boxMax;
         AnimalAabb(animal, boxMin, boxMax); // 동물 상자는 규칙 좌표(곧은 길)에 있다.
         // 꺾이는 길: 화면 레이는 월드 좌표다. 그릴 때 동물에 곱한 모델 행렬(구간 행렬 + 꺾는 연출)의 역행렬을 레이에 곱해
