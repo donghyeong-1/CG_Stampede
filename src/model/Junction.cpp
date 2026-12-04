@@ -1,6 +1,7 @@
 #include "model/Junction.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
+#include "model/Babies.h"
 #include "model/Scene.h"
 #include "render/Renderer.h"
 #include "render/Texture.h"
@@ -233,6 +234,25 @@ static void SignPicture(const glm::mat4 &parent, float centerX, float centerY, f
     DrawTransparentQuad(corners, uvs, texture, glm::vec3(1.0f), 1.0f, false); // 조명 없이 그림 색 그대로(밤에도 읽히게).
 }
 
+// 갈림길 leg의 험한 쪽 길에서 기다리는 아기. 없으면 nullptr(험한 쪽이 없거나 그 길에 아기가 없다).
+static const Baby *ForkBaby(const GameState &state, int leg)
+{
+    if (leg < 1 || leg >= MAX_LEGS || state.hardTurn[leg] == 0) { return nullptr; }
+    for (int i = 0; i < std::clamp(state.babyCount, 0, BABIES_PER_STAGE); ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.leg == leg && baby.turn == state.hardTurn[leg]) { return &baby; }
+    }
+    return nullptr;
+}
+
+// 저장에 이미 구해 둔 아기인가(이야기 모드만. 기록 모드는 바퀴마다 새로 놓이므로 늘 우는 얼굴).
+static bool ForkBabySaved(const GameState &state, const Baby &baby)
+{
+    if (state.playMode == PlayMode::Record || state.stageIndex < 0 || state.stageIndex >= PLAY_STAGE_COUNT || baby.leg < 1) { return false; }
+    return ((state.save.rescued[state.stageIndex] >> (baby.leg - 1)) & 1) != 0;
+}
+
 void DrawForkSigns(const GameState &state, int leg)
 {
     ObstacleType types[2];
@@ -257,6 +277,16 @@ void DrawForkSigns(const GameState &state, int leg)
         float arrowX = side * 0.55f, pictureX = -side * 0.25f;
         SignPicture(sign, pictureX, 1.55f, 0.95f, uiTextures[animal], false);
         SignPicture(sign, arrowX, 1.55f, 0.5f, UiTexture(UiImage::Arrow), side > 0.0f);
+
+        // 험한 쪽(state.hardTurn: -1 왼쪽 = +X 판, +1 오른쪽 = -X 판) 표지판 위에만 그 길 아기의 말풍선(plan_v4 2.2).
+        // 꼬리 끝을 윗테(2.17m)보다 위에 두어 판의 그림을 가리지 않는다. 이미 구해 둔 아기면 웃는 얼굴.
+        const Baby *baby = ForkBaby(state, leg);
+        if (baby && side == -static_cast<float>(state.hardTurn[leg]))
+        {
+            float bob = 0.08f * std::sin(state.time * 3.0f + static_cast<float>(leg));
+            glm::vec3 tip = glm::vec3(WorldBase() * sign * glm::vec4(0.0f, 2.42f + bob, 0.0f, 1.0f));
+            DrawBabyBubble(tip, baby->type, ForkBabySaved(state, *baby), 1.25f, 1.0f);
+        }
     }
 }
 
