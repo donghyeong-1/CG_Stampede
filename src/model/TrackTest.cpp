@@ -107,6 +107,41 @@ static void TestPicking()
             }
         }
         Check(allMatch && straightMisses, names[t]);
+
+        // 조준 원: 꺾인 구간에서도 살짝 빗나간 커서는 원 안의 동물을 고르고, 원 밖이면 아무것도 고르지 않는다.
+        // 다른 동물의 등 가운데가 더 가까운 점은 그 동물을 고르는 것이 맞으므로 건너뛴다.
+        bool aimNear = true, aimOutside = true;
+        int tested = 0;
+        for (const auto &size : sizes)
+        {
+            state.framebufferWidth = size[0];
+            state.framebufferHeight = size[1];
+            for (const Animal &animal : state.animals)
+            {
+                if (animal.id == state.player.mountedAnimalId) { continue; }
+                glm::vec2 nearMiss, outside;
+                if (!FindAimTestPoints(state, animal, nearMiss, outside)) { continue; }
+                int expectedNear = animal.id, expectedOutside = -1;
+                glm::vec2 own;
+                AnimalScreenPoint(state, animal, own);
+                for (const Animal &other : state.animals)
+                {
+                    glm::vec2 point;
+                    if (other.id == animal.id || other.id == state.player.mountedAnimalId || !AnimalScreenPoint(state, other, point)) { continue; }
+                    if (glm::length(point - nearMiss) < glm::length(own - nearMiss)) { expectedNear = -2; }
+                    if (glm::length(point - outside) <= AimRadiusPixels(state)) { expectedOutside = -2; }
+                }
+                if (expectedNear != -2)
+                {
+                    ++tested;
+                    if (PickAnimalAt(state, nearMiss.x, nearMiss.y, false) != expectedNear) { aimNear = false; }
+                }
+                if (expectedOutside != -2 && PickAnimalAt(state, outside.x, outside.y, false) != expectedOutside) { aimOutside = false; }
+            }
+        }
+        std::printf("    aim circle: tested %d, near %d, outside %d\n", tested, aimNear ? 1 : 0, aimOutside ? 1 : 0);
+        Check(aimNear && aimOutside && tested >= 2, t == 0 ? "조준 원: 왼쪽으로 꺾인 구간에서 살짝 빗나간 커서는 원 안의 동물, 원 밖은 없음"
+                                                            : "조준 원: 오른쪽으로 꺾인 구간에서 살짝 빗나간 커서는 원 안의 동물, 원 밖은 없음");
     }
 }
 

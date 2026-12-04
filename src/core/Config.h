@@ -19,6 +19,9 @@ constexpr float JUMP_RANGE = 5.5f;
 constexpr float JUMP_TIME = 0.6f;
 constexpr float JUMP_HEIGHT = 2.0f;
 constexpr float JUMP_LAND_SLACK = 1.15f; // 착지 순간 대상이 닿을 수 있는 거리(사거리 × 이 값) 밖이면 실패.
+// 조준 원: 레이가 동물 상자를 살짝 빗나가도, 화면에 투영한 동물의 등 가운데가 커서에서 이 반지름 안이면 고른다.
+// 창 높이에 대한 비율이다(720p에서 약 34픽셀). 화면은 같은 반지름으로 커서 둘레에 원을 그린다(AimRadiusPixels).
+constexpr float AIM_RADIUS = 0.047f;
 
 // 능력: 가젤 도약(균열) / 들소 돌진(바위). 지속 시간 동안 빨라진다.
 constexpr float ABILITY_COOLDOWN = 3.0f;

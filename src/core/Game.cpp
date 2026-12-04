@@ -570,8 +570,8 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
             return;
         }
         // 클릭은 사거리와 무관하게 가리킨 동물을 고른다. 너무 멀면 StartJump가 "너무 멀다" 알림을 띄우고 거절한다.
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        StartJump(gameState, PickAnimal(gameState, ray, false)); // 가리킨 동물이 없으면 아무 일도 없다.
+        // 조준 원 안의 동물도 고른다(레이가 상자를 살짝 빗나간 클릭). 강조와 같은 함수다.
+        StartJump(gameState, PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY, false)); // 가리킨 동물이 없으면 아무 일도 없다.
     }
 }
 
@@ -854,8 +854,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
         !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
     {
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        gameState.hoveredAnimalId = PickAnimal(gameState, ray);
+        gameState.hoveredAnimalId = PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY);
     }
     UpdateWindowTitle();
 }

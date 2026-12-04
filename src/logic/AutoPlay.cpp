@@ -352,6 +352,37 @@ static void TestPicking()
           "피킹: 동물의 높이를 적용하고 클릭과 같은 앞 동물에만 사거리 강조 적용");
 }
 
+static void TestAimCircle()
+{
+    // 탄 동물 하나와 앞의 동물 하나만 둔다. 레이가 상자를 살짝 빗나간 클릭은 그 동물을, 원 밖은 아무것도 고르지 않는다.
+    const int sizes[][2]{{1280, 720}, {800, 600}, {1920, 1080}};
+    bool nearPicks = true, outsideMisses = true, sameAsHover = true, radiusScales = true;
+    for (const auto &size : sizes)
+    {
+        GameState state = NewGame();
+        state.framebufferWidth = size[0];
+        state.framebufferHeight = size[1];
+        Animal mount = *FindAnimal(state, state.player.mountedAnimalId);
+        mount.position.x = 0.0f;
+        Animal target = MakeAnimal(99, AnimalType::Gazelle, -2.0f, mount.position.z + 3.5f, 0.0f, 0);
+        state.animals = {mount, target};
+        state.player.position = RiderPosition(mount);
+        ResetCamera(state.player.position);
+        glm::vec2 nearMiss, outside;
+        if (!FindAimTestPoints(state, state.animals[1], nearMiss, outside))
+        {
+            nearPicks = false;
+            continue;
+        }
+        if (PickAnimalAt(state, nearMiss.x, nearMiss.y, false) != target.id) { nearPicks = false; }
+        if (PickAnimalAt(state, nearMiss.x, nearMiss.y) != target.id) { sameAsHover = false; } // 사거리 안이라 강조도 같다.
+        if (PickAnimalAt(state, outside.x, outside.y, false) != -1) { outsideMisses = false; }
+        if (std::abs(AimRadiusPixels(state) - size[1] * AIM_RADIUS) > 1.0e-3f) { radiusScales = false; }
+    }
+    Check(nearPicks && sameAsHover, "조준 원: 상자를 살짝 빗나간 클릭이 원 안의 동물을 고르고 강조와 같음(창 3종)");
+    Check(outsideMisses && radiusScales, "조준 원: 원 밖이면 고르지 않고 반지름은 창 높이에 비례");
+}
+
 // 한 판을 고정 dt로 끝까지 돌린 결과: 성공 여부, 남은 체력, 피해 원인 순서.
 struct RunOutcome
 {
@@ -1038,6 +1069,7 @@ int RunSelfTest()
     TestHazards();
     TestRestart();
     TestPicking();
+    TestAimCircle();
     TestSubstep();
     TestScreenRay();
     TestStageDef();
