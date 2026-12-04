@@ -83,6 +83,14 @@ float Label(const std::string &text, float x, float y, float size, const glm::ve
 float OutlinedLabel(const glm::mat4 &frame, const std::string &text, float x, float y, float size, const glm::vec4 &color,
                     TextAlign align = TextAlign::Center);
 float TextWidth(const std::string &text, float size);
+// 글자의 눈에 보이는 세로 가운데를 cy에 맞출 때의 윗변 y. 한글은 글자 상자 안의 위·아래 여백이 달라 상자 가운데에 두면
+// 아래로 처져 보이므로, 판의 가운데 띠에 글자를 놓는 모든 곳이 이 식 하나를 쓴다.
+float TextTopForCenter(float cy, float size);
+// Ink와 같고, (x, cy)의 cy가 글자의 세로 가운데다.
+float InkMid(const glm::mat4 &frame, const std::string &text, float x, float cy, float size, const glm::vec4 &color,
+             TextAlign align = TextAlign::Left);
+// 기록 모드 점수 글자("870점").
+std::string ScoreText(int score);
 
 // 나무판 한 장: frame의 원점이 판 가운데. 판 아래·오른쪽에 두께(짙은 모서리)를 먼저 깔고, 나무 그림을 입히고,
 // seed에 따라 결·갈라진 틈을 덧그리고 양 끝에 못을 박는다. board = true면 여러 장을 이은 큰 판 그림.

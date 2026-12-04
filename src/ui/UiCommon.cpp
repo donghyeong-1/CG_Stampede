@@ -26,6 +26,7 @@ std::string DistanceText(float distance)
 std::string LapText(int lap) { return std::to_string(lap) + "바퀴"; }
 std::string BestDistanceText(float distance) { return "최고 " + DistanceText(distance); }
 std::string RouteText(unsigned int seed) { return "길 번호 " + std::to_string(seed); }
+std::string ScoreText(int score) { return std::to_string(score) + "점"; }
 
 std::string RabbitRescueText(const SaveData &save)
 {
@@ -114,6 +115,16 @@ float OutlinedLabel(const glm::mat4 &frame, const std::string &text, float x, fl
         DrawUiLabel(frame, text, x + std::cos(a) * o, y + std::sin(a) * o, size, outline, align);
     }
     return DrawUiLabel(frame, text, x, y, size, color, align);
+}
+
+float TextTopForCenter(float cy, float size)
+{
+    return cy - size * 0.66f;
+}
+
+float InkMid(const glm::mat4 &frame, const std::string &text, float x, float cy, float size, const glm::vec4 &color, TextAlign align)
+{
+    return Ink(frame, text, x, TextTopForCenter(cy, size), size, color, align);
 }
 
 float TextWidth(const std::string &text, float size)

@@ -35,9 +35,31 @@ static void DrawStatus(const GameState &state, float u)
                  glm::vec4(1.0f), PlankTilt(i + 1, 8.0f));
     }
 
+    // 구한 아기(이야기 모드): 하트 아래에 이 스테이지의 아기 세 칸(갈림길 순서). 구했으면 웃는 얼굴(구한 순간 톡 커졌다 돌아온다),
+    // 지나쳤으면 우는 얼굴, 아직이면 짙은 갈색 그림자로 빈 칸.
+    float rowBottom = y0 + heart;
+    if (state.playMode == PlayMode::Story && state.babyCount > 0)
+    {
+        float face = u * 0.046f, top = rowBottom + u * 0.008f;
+        for (int i = 0; i < state.babyCount; ++i)
+        {
+            const Baby &baby = state.babies[i];
+            int fork = std::clamp(baby.leg - 1, 0, BABIES_PER_STAGE - 1);
+            float cx = x0 + face * 0.5f + static_cast<float>(fork) * face * 1.12f, cy = top + face * 0.5f;
+            if (baby.rescued)
+            {
+                float t = std::clamp((state.time - baby.rescueTime) / 0.35f, 0.0f, 1.0f);
+                DrawIcon(screen, BabyFaceImage(baby.type, true), cx, cy, face * (1.0f + 0.6f * (1.0f - t) * (1.0f - t)));
+            }
+            else if (baby.missed) { DrawIcon(screen, BabyFaceImage(baby.type, false), cx, cy, face); }
+            else { DrawIcon(screen, BabyFaceImage(baby.type, false), cx, cy, face * 0.9f, {0.2f, 0.12f, 0.07f, 0.32f}); }
+        }
+        rowBottom = top + face;
+    }
+
     // 초상: 작은 나무 틀 안에 탄 동물(점프 중이면 원숭이).
     const Animal *mount = FindAnimal(state, player.mountedAnimalId);
-    float frameSize = u * 0.11f, fx = x0 + frameSize * 0.5f, fy = y0 + heart + u * 0.015f + frameSize * 0.5f;
+    float frameSize = u * 0.11f, fx = x0 + frameSize * 0.5f, fy = rowBottom + u * 0.015f + frameSize * 0.5f;
     glm::mat4 portrait = UiPivot(fx, fy, -3.0f);
     DrawPlank(portrait, frameSize, frameSize, WoodTone::Light, 3, true, 1);
     float icon = frameSize * 0.72f;
@@ -58,6 +80,24 @@ static void DrawStatus(const GameState &state, float u)
     // Space 키: 능력을 쓸 수 있을 때만 밝다.
     bool lit = mount && ready >= 1.0f && !player.abilityActive;
     DrawKey(screen, "Space", gx + gw + pad, fy - keyH * 0.5f, keyH, lit);
+
+    // 묘기: 하는 중이면 선반 오른쪽에 그 묘기의 키(Q 덤블링, E 춤)와 남은 시간 띠. 평소에는 기록 모드에서만 선반 아래에 작은 Q·E 키.
+    if (player.trick != Trick::None && player.trickDuration > 0.0f)
+    {
+        float left = std::clamp(player.trickLeft / player.trickDuration, 0.0f, 1.0f);
+        float kh = u * 0.05f, kx = gx - pad + shelfW + u * 0.02f;
+        float kw = DrawKey(screen, player.trick == Trick::Tumble ? "Q" : "E", kx, fy - kh * 0.5f, kh);
+        float bx = kx + kw + u * 0.012f, bw = u * 0.09f, bh = u * 0.02f;
+        DrawRect(bx, fy - bh * 0.5f, bw, bh, {0.12f, 0.07f, 0.04f, 0.9f});
+        DrawRect(bx + bh * 0.18f, fy - bh * 0.32f, (bw - bh * 0.36f) * left, bh * 0.64f, UI_EMBER_LIGHT);
+    }
+    else if (state.playMode == PlayMode::Record)
+    {
+        float kh = u * 0.04f, ky = fy + shelfH * 0.5f + u * 0.012f;
+        bool canTrick = mount && !player.abilityActive;
+        float kw = DrawKey(screen, "Q", gx, ky, kh, canTrick);
+        DrawKey(screen, "E", gx + kw + u * 0.008f, ky, kh, canTrick);
+    }
 }
 
 // 위쪽 가운데: 출구까지 밧줄 길. 장애물 그림을 줄 위에 달고, 원숭이가 진행만큼 줄을 타고 간다.
@@ -87,24 +127,49 @@ static void DrawProgressRope(const GameState &state, float w, float u)
              std::sin(UiTime() * 9.0f) * 6.0f);
 }
 
+// 점수가 오른 순간의 "+25" 숫자들(최근 4개). 게임 시간(state.time)으로 떠오르므로 일시정지 중에는 멈춰 있다.
+struct ScorePopup
+{
+    int amount = 0;
+    float time = -100.0f;
+};
+static ScorePopup scorePopups[4];
+static int nextScorePopup = 0;
+static constexpr float SCORE_POPUP_TIME = 1.1f;
+
+void AddScorePopup(int amount, float time)
+{
+    scorePopups[nextScorePopup] = {amount, time};
+    nextScorePopup = (nextScorePopup + 1) % 4;
+}
+
+// 기록 모드 위쪽 판: 점수를 크게(왼쪽), 거리와 바퀴를 작게 두 줄(오른쪽). 점수가 오르면 판 오른쪽 아래에서 "+25"가 떠오른다.
 static void DrawRecordHud(const GameState &state, float w, float u)
 {
-    float width = std::min(u * 0.53f, w - u * 0.86f);
-    glm::mat4 board = UiPivot(w * 0.5f, u * 0.075f, -1.8f);
-    DrawPlank(board, width, u * 0.105f, WoodTone::Dark, 13, false, 2);
-    std::string distance = DistanceText(RecordDistance(state));
-    float big = FitSize(distance, u * 0.068f, width * 0.47f);
-    Ink(board, distance, -width * 0.40f, -big * 0.66f, big, UI_EMBER_LIGHT);
-    float right = width * 0.40f;
-    std::string lap = LapText(RecordLap(state));
-    float best = state.save.recordDistance[static_cast<int>(state.character)];
-    float lapSize = FitSize(lap, u * 0.032f, width * 0.32f);
-    Ink(board, lap, right, best > 0.0f ? -u * 0.040f : -lapSize * 0.66f, lapSize, UI_CREAM, TextAlign::Right);
-    if (best > 0.0f)
+    float width = std::min(u * 0.53f, w - u * 0.86f), height = u * 0.105f;
+    float cx = w * 0.5f, cy = u * 0.075f;
+    glm::mat4 board = UiPivot(cx, cy, -1.8f);
+    DrawPlank(board, width, height, WoodTone::Dark, 13, false, 2);
+    std::string score = ScoreText(state.score);
+    float big = FitSize(score, u * 0.064f, width * 0.48f);
+    InkMid(board, score, -width * 0.39f, 0.0f, big, UI_EMBER_LIGHT);
+    float right = width * 0.39f, lineSize = u * 0.03f;
+    std::string distance = DistanceText(RecordDistance(state)), lap = LapText(RecordLap(state));
+    lineSize = std::min(FitSize(distance, lineSize, width * 0.3f), FitSize(lap, lineSize, width * 0.3f));
+    InkMid(board, distance, right, -height * 0.2f, lineSize, UI_CREAM, TextAlign::Right);
+    InkMid(board, lap, right, height * 0.2f, lineSize, UI_CREAM, TextAlign::Right);
+
+    int shown = 0;
+    for (const ScorePopup &popup : scorePopups)
     {
-        std::string previous = BestDistanceText(best);
-        float bestSize = FitSize(previous, u * 0.024f, width * 0.33f);
-        Ink(board, previous, right, u * 0.005f, bestSize, UI_CREAM, TextAlign::Right);
+        float t = (state.time - popup.time) / SCORE_POPUP_TIME;
+        if (t < 0.0f || t > 1.0f) { continue; }
+        float alpha = t < 0.7f ? 1.0f : 1.0f - (t - 0.7f) / 0.3f;
+        float rise = 1.0f - (1.0f - t) * (1.0f - t); // 빠르게 올라와 천천히 멈춘다.
+        float size = u * 0.042f * (t < 0.12f ? 0.7f + 2.5f * t : 1.0f);
+        glm::mat4 frame = UiPivot(cx + width * 0.36f - static_cast<float>(shown) * u * 0.08f, cy + height * 0.5f + u * 0.06f - rise * u * 0.035f, -4.0f);
+        OutlinedLabel(frame, "+" + std::to_string(popup.amount), 0.0f, TextTopForCenter(0.0f, size), size, {glm::vec3(UI_EMBER_LIGHT), alpha});
+        ++shown;
     }
 }
 
@@ -123,6 +188,52 @@ static bool AbilityMoment(const Animal &mount, const Obstacle &next)
     case ObstacleType::River: return false;
     }
     return false;
+}
+
+// 다음이 갈림길인가(지금 구간에 남은 장애물이 없고 뒤에 구간이 더 있다).
+static bool ForkIsNext(const GameState &state)
+{
+    if (state.legIndex + 1 >= state.legCount) { return false; }
+    const Obstacle *next = NextObstacle(state);
+    return !next || next->position.z >= state.legs[state.legIndex].zEnd - 0.01f;
+}
+
+// 갈림길 예고: 오른쪽 위에 널빤지 두 장(위 = 왼쪽 길, 아래 = 오른쪽 길). 줄마다 방향 화살표, 그 길의 첫 장애물 → 맞는 동물.
+// 험한 쪽 줄 끝에는 그 길의 아기 얼굴(우는 얼굴. 저장에 이미 구해 둔 아기면 웃는 얼굴)을 붙인다. 글자는 쓰지 않는다.
+static void DrawForkTag(const GameState &state, float w, float u)
+{
+    int nextLeg = state.legIndex + 1;
+    int hard = state.hardTurn[nextLeg];
+    const Baby *baby = nullptr;
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        if (state.babies[i].leg == nextLeg) { baby = &state.babies[i]; }
+    }
+    bool saved = baby && state.playMode == PlayMode::Story && state.stageIndex < PLAY_STAGE_COUNT &&
+                 ((state.save.rescued[state.stageIndex] >> (nextLeg - 1)) & 1);
+    float tagW = u * 0.37f, rowH = u * 0.085f, gap = u * 0.012f;
+    float cx = w - u * 0.03f - tagW * 0.5f, top = u * 0.03f;
+    for (int row = 0; row < 2; ++row)
+    {
+        int turn = row == 0 ? -1 : 1;
+        glm::mat4 tag = UiPivot(cx + (row == 0 ? -u * 0.008f : u * 0.004f), top + rowH * 0.5f + static_cast<float>(row) * (rowH + gap),
+                                row == 0 ? 1.5f : -1.0f);
+        DrawPlank(tag, tagW, rowH, WoodTone::Light, 8 + row);
+        float icon = rowH * 0.8f;
+        DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.36f, 0.0f, rowH * 0.5f, glm::vec4(1.0f), turn < 0 ? 180.0f : 0.0f);
+        ObstacleType type;
+        if (NextForkObstacle(state, turn, type))
+        {
+            DrawIcon(tag, ObstacleImage(type), -tagW * 0.19f, 0.0f, icon);
+            DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.055f, 0.0f, icon * 0.38f, {1.0f, 1.0f, 1.0f, 0.85f});
+            DrawAnimalIcon(tag, CounterAnimal(type), tagW * 0.0f, -icon * 0.5f, icon);
+        }
+        if (baby && turn == hard)
+        {
+            float wobble = saved ? 0.0f : std::sin(UiTime() * 9.0f) * 5.0f; // 우는 아기는 조금 들썩인다.
+            DrawIcon(tag, BabyFaceImage(baby->type, saved), tagW * 0.34f, 0.0f, rowH * 0.78f, glm::vec4(1.0f), wobble);
+        }
+    }
 }
 
 // 오른쪽 위 나무 꼬리표: 장애물 그림 → 맞는 동물 그림, 남은 거리 숫자. 맞는 동물을 타고 있으면 동물 그림 옆에 초록 확인 표시.
@@ -237,7 +348,8 @@ void DrawPlayingHud(const GameState &state)
     DrawStatus(state, u);
     if (state.playMode == PlayMode::Record) { DrawRecordHud(state, w, u); }
     else { DrawProgressRope(state, w, u); }
-    DrawNextTag(state, w, u);
+    if (ForkIsNext(state)) { DrawForkTag(state, w, u); }
+    else { DrawNextTag(state, w, u); }
     DrawNotice(state, w, h, u);
 
     DrawAimRing(state);

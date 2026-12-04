@@ -54,7 +54,9 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //                          fail-jump / -crack / -rock / -log / -fire / -water / -fork / -oncoming(피해 원인별 실패 화면), tutorial,
 //                          tutorial-dodge / -mount / -leap / -charge(훈련장 그 단계로 바로, 패널 닫음),
 //                          rescue(아기를 막 구한 장면), oncoming(마주 오는 동물이 막 달려오기 시작), trick-tumble / trick-dance(묘기 중),
-//                          aim-near / aim-far / aim-none(마우스를 사거리 안의 동물 / 사거리 밖의 동물 / 빈 곳에 둔 조준 원).
+//                          aim-near / aim-far / aim-none(마우스를 사거리 안의 동물 / 사거리 밖의 동물 / 빈 곳에 둔 조준 원),
+//                          fork-next / fork-next-saved(첫 갈림길 12m 앞의 예고 판, -saved는 아기를 저장에 구해 둔 상태),
+//                          record-play(기록 모드 플레이), record-trick(기록 모드 묘기 중, 점수 "+25").
 //                          화면을 지정하면 저장 파일을 쓰지 않는다.
 //   --window <폭> <높이>    창 크기(기본 1280 × 720).
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).

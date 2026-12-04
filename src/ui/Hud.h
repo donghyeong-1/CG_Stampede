@@ -5,5 +5,9 @@
 
 void DrawPlayingHud(const GameState &state);
 
+// 기록 모드에서 묘기를 해내거나 아기를 구해 점수가 오른 순간(Game.cpp의 사건 감지가 부른다). time = state.time.
+// 점수 판 옆에서 "+25" 같은 숫자가 잠깐 떠올랐다 사라진다.
+void AddScorePopup(int amount, float time);
+
 // state.tutorial.panelOpen일 때 화면 가운데에 안내 패널(제목, 안내 2~3줄, "Enter / 클릭: 계속")을 그린다.
 void DrawTutorialPanel(const GameState &state);

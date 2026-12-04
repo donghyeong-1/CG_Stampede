@@ -90,6 +90,7 @@ struct WatchState
     int lap = 0, leg = 0;
     float distance = 0.0f;
     int score = 0;
+    int rescues = 0, trickScore = 0, trickCount = 0;
 };
 static WatchState watched;
 
@@ -106,6 +107,9 @@ static WatchState Watch()
     now.leg = gameState.legIndex;
     now.distance = RecordDistance(gameState);
     now.score = gameState.score;
+    now.rescues = gameState.rescueCount;
+    now.trickScore = gameState.trickScore;
+    now.trickCount = gameState.trickCount;
     now.valid = true;
     return now;
 }
@@ -322,6 +326,14 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     int index = static_cast<int>(gameState.character);
     gameState.save.recordDistance[index] = 836.0f;
     gameState.save.recordScore[index] = 950; // 순위는 점수로 매긴다.
+    if (screen == "record-trick") // 기록 모드 묘기 중(끝나면 다시 시작해 점수 "+25"가 계속 떠오른다).
+    {
+        gameState.hazards.clear();
+        gameState.hintsShown = ~0u;
+        previewTrick = Trick::Dance;
+        StartTrick(gameState, previewTrick);
+        return;
+    }
     if (screen == "record-lap")
     {
         // 출구 바로 앞부터 실제 바퀴 전환 경로를 실행한다.
@@ -435,6 +447,13 @@ static void ShowV4PlayPreview(const std::string &screen)
             MovePreviewMount(oncomer.position.x > 0.0f ? -1.4f : 1.4f, oncomer.startZ - ONCOMER_TRIGGER + 0.5f);
             break;
         }
+    }
+    if (screen == "fork-next" || screen == "fork-next-saved")
+    {
+        // 첫 갈림길 12m 앞(그 구간의 장애물은 모두 지남): 오른쪽 위 예고 판이 갈림길 두 줄로 바뀐다. -saved는 그 아기를 저장에 구해 둔 상태.
+        if (screen == "fork-next-saved") { SetPreviewProgress(true); }
+        EnterPreviewHardLeg(0);
+        MovePreviewMount(0.0f, gameState.legs[0].zEnd - 12.0f);
     }
     if (screen == "aim-near") { previewAim = 1; }
     if (screen == "aim-far") { previewAim = 2; }
@@ -784,6 +803,12 @@ static void UpdatePlaying(float dt)
     int bestScore = gameState.save.recordScore[character]; // 기록 모드의 순위는 점수로 매긴다.
     bool ranked = record && bestScore > 0 && before.score <= bestScore && now.score > bestScore;
     if (now.leg > before.leg) { sound = Sfx::Land; }
+    // 기록 모드: 묘기를 해내거나 아기를 구해 점수가 오른 순간 점수 판 옆에 "+25"를 띄운다(거리로 1점씩 오르는 것은 띄우지 않는다).
+    if (record && now.lap == before.lap)
+    {
+        if (now.trickScore > before.trickScore) { AddScorePopup(now.trickScore - before.trickScore, gameState.time); }
+        if (now.rescues > before.rescues) { AddScorePopup((now.rescues - before.rescues) * BABY_SCORE, gameState.time); }
+    }
 
     if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
     if (mount) { SetParticleLeg(LegOf(gameState, mount->position.z)); } // 아래 흙먼지 조각은 탄 동물의 구간에서 생긴다.
