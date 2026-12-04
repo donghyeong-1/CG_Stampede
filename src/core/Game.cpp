@@ -38,6 +38,7 @@ static float panelTime = 0.0f;   // 튜토리얼 안내 패널이 떠 있은 시
 static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
+static Trick previewTrick = Trick::None; // 검증 화면(--screen trick-*): 묘기가 끝나면 같은 묘기를 다시 시작해 언제 찍어도 보이게 한다.
 
 // ── 화면 흐름 ──
 // 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).
@@ -350,6 +351,75 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     }
 }
 
+// 검증 화면: 갈림길 1~leg를 모두 험한 쪽으로 지나 구간 leg에 들어선 플레이 상태로 만든다(장애물은 그 구간 것까지 지난 것으로).
+static void EnterPreviewHardLeg(int leg)
+{
+    for (int k = 1; k <= leg && k < gameState.legCount; ++k)
+    {
+        Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+        if (!mount) { return; }
+        mount->position.z = gameState.legs[k - 1].zEnd - 0.01f; // 갈림길 바로 앞에서 험한 쪽으로 들어간다.
+        EnterNextLeg(gameState, gameState.hardTurn[k]);
+    }
+    const TrackLeg &track = gameState.legs[gameState.legIndex];
+    for (Obstacle &obstacle : gameState.obstacles)
+    {
+        if (obstacle.position.z >= track.zEnd) { break; }
+        obstacle.consumed = obstacle.type == ObstacleType::Rock || obstacle.type == ObstacleType::FireWall;
+        gameState.player.checkpoint = static_cast<int>(&obstacle - gameState.obstacles.data()) + 1;
+    }
+    gameState.hintsShown = ~0u; // 첫 만남 안내 종이가 가리지 않게.
+}
+
+// 탄 동물을 (x, z)로 옮기고 장면·카메라를 다시 맞춘다.
+static void MovePreviewMount(float x, float z)
+{
+    Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+    if (!mount) { return; }
+    mount->position = {x, 0.0f, z};
+    gameState.player.position = RiderPosition(*mount);
+    BuildStageWorld(gameState);
+    ResetTurnBlend();
+    SnapCamera();
+    watched.valid = false;
+}
+
+// 4차 확장 확인용 플레이 장면(모델·화면 작업자가 찍는다):
+//   rescue: 첫 험한 구간의 아기를 막 구한 순간. oncoming: 마주 오는 동물이 막 달려오기 시작한 순간(아기 쪽 줄이라 부딪히지 않음).
+//   trick-tumble, trick-dance: 그 묘기를 하는 중(끝나면 다시 시작한다. 길의 통나무는 치운다. 7초쯤 뒤 첫 균열에 닿는다).
+static void ShowV4PlayPreview(const std::string &screen)
+{
+    if (screen == "rescue" && gameState.babyCount > 0)
+    {
+        EnterPreviewHardLeg(gameState.babies[0].leg);
+        Baby &baby = gameState.babies[0];
+        float side = baby.position.x > 0.0f ? 1.0f : -1.0f;
+        gameState.time = 40.0f;
+        MovePreviewMount(baby.position.x - side * 1.0f, baby.position.z + 0.4f);
+        baby.rescued = true;
+        baby.rescueTime = gameState.time - 0.3f;
+        gameState.rescueCount = 1;
+    }
+    if (screen == "oncoming")
+    {
+        for (int leg = 1; leg < gameState.legCount; ++leg)
+        {
+            if (StageLegForTurn(CurrentStage(gameState), leg, gameState.hardTurn[leg]).oncomers.empty()) { continue; }
+            EnterPreviewHardLeg(leg);
+            const Oncomer &oncomer = gameState.oncomers.front();
+            MovePreviewMount(oncomer.position.x > 0.0f ? -1.4f : 1.4f, oncomer.startZ - ONCOMER_TRIGGER + 0.5f);
+            break;
+        }
+    }
+    if (screen == "trick-tumble" || screen == "trick-dance")
+    {
+        gameState.hazards.clear();
+        gameState.hintsShown = ~0u;
+        previewTrick = screen == "trick-tumble" ? Trick::Tumble : Trick::Dance;
+        StartTrick(gameState, previewTrick);
+    }
+}
+
 static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned int seed)
 {
     if (screen == "title") { return; }
@@ -393,6 +463,7 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         StartJump(gameState, gameState.animals[1].id);
     }
     if (screen == "pause") { gameState.paused = true; }
+    ShowV4PlayPreview(screen);
     // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
     const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
     const TutorialStep stepValues[]{TutorialStep::Dodge, TutorialStep::Mount, TutorialStep::Leap, TutorialStep::Charge};
@@ -422,11 +493,11 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.panelOpen = true;
     }
     // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water, -fork. 그냥 fail은 착지 실패.
-    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water", "fail-fork"};
+    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water", "fail-fork", "fail-oncoming"};
     const HurtCause causeValues[]{HurtCause::MissedJump, HurtCause::Crack, HurtCause::Rock, HurtCause::Log, HurtCause::Fire, HurtCause::Water,
-                                   HurtCause::Fork};
+                                   HurtCause::Fork, HurtCause::Oncoming};
     bool fail = screen == "fail";
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         if (screen == causes[i])
         {
@@ -664,6 +735,7 @@ static void UpdatePlaying(float dt)
     const WatchState before = watched;
 
     StepSimulation(gameState, dt);
+    if (previewTrick != Trick::None && gameState.player.trick == Trick::None) { StartTrick(gameState, previewTrick); }
 
     const WatchState now = Watch();
     watched = now;
