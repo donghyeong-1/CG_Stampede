@@ -26,6 +26,7 @@ static constexpr float CLIP_BAND_HALF_WIDTH = 10.0f; // 구간의 길 띠 반폭
 static std::vector<FireSpot> fireSpots; // 절벽 턱 위의 불타는 나무 위치(스테이지마다 다시 계산).
 static int floorTextureOverride = -1;   // 0 이상이면 스테이지 값 대신 이 바닥 텍스처를 쓴다(전시 장면).
 static bool showcaseActive = false;     // --showcase 전시 장면 여부.
+static int showcaseViewIndex = -1;      // --showcase 카메라 번호(검증 장면 분기용).
 
 // 바닥·절벽을 그리는 z 끝. 스테이지 길이에 따라 달라진다.
 static float WorldZEnd(const GameState &state)
@@ -366,9 +367,37 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         SetWorldBase(PlayerDrawBase(state)); // 탄 동물과 같은 행렬.
         DrawPlayerCharacter(state, time);    // 원숭이 또는 토끼(규칙 좌표로 그린다).
     }
-    DrawBabies(state, time);
+    if (showcaseActive && (showcaseViewIndex == 7 || showcaseViewIndex == 8 || showcaseViewIndex == 9))
+    {
+        // 전시 검증용 아기 배치: 7 = 길가 우는 아기, 8 = 등에 1마리, 9 = 등에 3마리.
+        GameState preview = state;
+        preview.babyCount = 0;
+        if (showcaseViewIndex == 7)
+        {
+            preview.babyCount = 2;
+            preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 10.2f}, false, -1.0f};
+            preview.babies[1] = {AnimalType::Elephant, 0, 0, {2.4f, 0.0f, 9.6f}, false, -1.0f};
+        }
+        else if (showcaseViewIndex == 8)
+        {
+            preview.babyCount = 1;
+            preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
+        }
+        else
+        {
+            preview.babyCount = 3;
+            preview.babies[0] = {AnimalType::Gazelle, 0, 0, {-2.4f, 0.0f, 9.0f}, true, 1.0f};
+            preview.babies[1] = {AnimalType::Bison, 0, 0, {-2.4f, 0.0f, 9.5f}, true, 2.0f};
+            preview.babies[2] = {AnimalType::Hippo, 0, 0, {-2.4f, 0.0f, 10.0f}, true, 3.0f};
+        }
+        DrawBabies(preview, time);
+    }
+    else
+    {
+        DrawBabies(state, time);
+    }
     // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
-    if (showcaseActive)
+    if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
     {
         SetWorldBase(glm::mat4(1.0f));
         const float xs[ANIMAL_TYPE_COUNT]{1.5f, 0.5f, -0.5f, -1.5f};
@@ -459,6 +488,7 @@ void BuildShowcase(GameState &state, int floorTexture)
 
 void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
 {
+    showcaseViewIndex = view;
     switch (view)
     {
     case 1: // 앞쪽(출구 쪽) 위에서 거꾸로: 동물의 얼굴과 물줄기, 불길 너머가 보인다.
@@ -484,6 +514,15 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 6: // 아기 동물 4종 웃는 모습(뒷줄 z=1.5, +Z를 향함) 정면 가까이.
         eye = glm::vec3(0.0f, 1.15f, 4.3f);
         target = glm::vec3(0.0f, 0.42f, 1.5f);
+        break;
+    case 7: // 길가에서 우는 아기(눈물방울 발광 표시 포함) 플레이어 접근 시점.
+        eye = glm::vec3(0.8f, 3.2f, 4.5f);
+        target = glm::vec3(-1.4f, 0.8f, 10.2f);
+        break;
+    case 8: // 구한 아기 1마리가 코끼리 등(원숭이 뒤)에 탄 모습.
+    case 9: // 구한 아기 3마리가 코끼리 등(원숭이 뒤)에 한 줄로 탄 모습.
+        eye = glm::vec3(0.8f, 3.8f, 9.6f);
+        target = glm::vec3(-2.3f, 2.2f, 11.7f);
         break;
     default: // 뒤쪽 위에서 전체.
         eye = glm::vec3(1.5f, 12.5f, -4.0f);
