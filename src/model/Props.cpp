@@ -1381,11 +1381,10 @@ void DrawProps(const GameState &state, float time)
     }
 }
 
-void AppendPropFireSpots(const GameState &state, std::vector<FireSpot> &spots)
+void AppendPropFireSpots(const GameState &state, WallStyle style, std::vector<FireSpot> &spots)
 {
     // BuildProps에서 스테이지별 절벽 주제·강약을 설정했으므로 벽 나무 불 자리를 최신 절벽 모양으로 다시 맞춘 뒤
     // 구간의 강약 표(WallFireKept)로 거른다.
-    WallStyle style = CurrentStage(state).floorTexture == 1 ? WallStyle::Forest : WallStyle::Canyon;
     spots.erase(std::remove_if(spots.begin(), spots.end(),
                                [](const FireSpot &spot) { return std::abs(spot.position.x) > CANYON_HALF_WIDTH; }),
                 spots.end());
@@ -1517,7 +1516,7 @@ int RunPropTest()
         std::vector<FireSpot> spots = CanyonFireSpots(CANYON_HALF_WIDTH, WALL_Z_START_FOR_TEST, state.stageLength + 40.0f, style);
         BuildProps(state);
         size_t wallCandidates = CanyonFireSpots(CANYON_HALF_WIDTH, WALL_Z_START_FOR_TEST, state.stageLength + 40.0f, style).size();
-        AppendPropFireSpots(state, spots);
+        AppendPropFireSpots(state, style, spots);
 
         // 구간의 강약을 숫자로(level-design의 "강약을 데이터로 확인"): 장애물 직전 12m, 직후 8m, 나머지 구간의
         // 10m당 불 개수. 직전 > 나머지 > 직후여야 톱니 모양이 된다.

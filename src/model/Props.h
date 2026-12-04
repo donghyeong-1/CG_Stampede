@@ -25,7 +25,7 @@ void DrawProps(const GameState &state, float time);
 // 불이 붙은 구조물(타는 덤불 등)의 위치를 spots에 더한다. BuildProps 뒤에 부른다.
 // 여기 넣은 자리에서 불꽃 조각이 나고, 가까우면 불빛 광원으로도 쓰인다.
 // 먼저 spots 안의 벽 나무 불(|x| > CANYON_HALF_WIDTH) 가운데 구간의 강약 표가 끈 것을 뺀다.
-void AppendPropFireSpots(const GameState &state, std::vector<FireSpot> &spots);
+void AppendPropFireSpots(const GameState &state, WallStyle style, std::vector<FireSpot> &spots);
 
 // 검증(--proptest): 스테이지 4개의 구조물을 만들어 모든 상자가 놓는 규칙을 지키는지 창 없이 검사한다.
 // 종류별 개수와 위반을 출력하고 위반 수를 돌려준다(종료 코드).

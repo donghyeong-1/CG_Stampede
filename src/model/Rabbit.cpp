@@ -12,6 +12,7 @@ static const glm::vec3 DARK(0.2f, 0.12f, 0.08f);
 // 몸통: 발 위치에서 뜀 높이만큼 올리고, 뛰는 동안 앞으로 조금 숙인다(+Z가 진행 방향). T · R · S 순서로 크기를 키운다.
 static glm::mat4 RabbitBodyModel(const glm::vec3 &position, float hop)
 {
+    // 오른쪽부터 적용: 토끼 크기를 맞추고(S) → 몸을 기울이고(R) → 도약 높이를 더한 자리로 옮긴다(T).
     return glm::translate(glm::mat4(1.0f), position + glm::vec3(0.0f, (0.22f + hop * HOP_HEIGHT) * RABBIT_SCALE, 0.0f)) *
            glm::rotate(glm::mat4(1.0f), glm::radians(-12.0f * hop), glm::vec3(1.0f, 0.0f, 0.0f)) *
            glm::scale(glm::mat4(1.0f), glm::vec3(RABBIT_SCALE));
@@ -20,12 +21,14 @@ static glm::mat4 RabbitBodyModel(const glm::vec3 &position, float hop)
 // 머리: 몸통 앞 위쪽.
 static glm::mat4 RabbitHeadModel(const glm::mat4 &body)
 {
+    // 오른쪽부터 적용: 몸통에서 머리 자리로 옮기고(T) → 몸통의 부모 행렬을 적용한다.
     return body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.16f, 0.2f));
 }
 
 // 귀: 머리 위 피벗에서 뒤로 젖힌다(side = -1 왼쪽, +1 오른쪽). 뛸 때 더 젖혀진다.
 static glm::mat4 RabbitEarModel(const glm::mat4 &head, float side, float hop)
 {
+    // 오른쪽부터 적용: 귀를 좌우로 벌리고(Rz) → 앞뒤로 기울이고(Rx) → 귀 뿌리로 옮겨(T) 머리에 붙인다.
     return head * glm::translate(glm::mat4(1.0f), glm::vec3(side * 0.05f, 0.08f, -0.02f)) *
            glm::rotate(glm::mat4(1.0f), glm::radians(-5.0f - 20.0f * hop), glm::vec3(1.0f, 0.0f, 0.0f)) *
            glm::rotate(glm::mat4(1.0f), glm::radians(side * 8.0f), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -61,6 +64,7 @@ void DrawRabbitRider(const glm::vec3 &position, float time, bool jumping)
     float motion = std::sin(time * 11.0f);
     float rise = jumping ? 0.32f : 0.23f + motion * 0.025f;
     float lean = jumping ? 8.0f : 10.0f + motion * 3.0f;
+    // 오른쪽부터 적용: 토끼 크기를 맞추고(S) → 몸을 기울이고(R) → 들썩이는 높이를 더한 탑승 위치로 옮긴다(T).
     glm::mat4 body = glm::translate(glm::mat4(1.0f), position + glm::vec3(0.0f, rise, 0.0f)) *
                      glm::rotate(glm::mat4(1.0f), glm::radians(lean), glm::vec3(1.0f, 0.0f, 0.0f)) *
                      glm::scale(glm::mat4(1.0f), glm::vec3(RABBIT_SCALE));

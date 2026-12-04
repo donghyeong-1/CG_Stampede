@@ -16,6 +16,7 @@ static void RockBox(const glm::mat4 &parent, const glm::vec3 &position, const gl
 {
     if (boxRecord)
     {
+        // 오른쪽부터 적용: 단위 상자의 크기를 맞추고(S) → 상자 자리로 옮겨(T) 부모 행렬을 적용한다.
         boxRecord->push_back(parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size));
         return;
     }

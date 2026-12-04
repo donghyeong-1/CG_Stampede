@@ -102,9 +102,10 @@ void BuildStageWorld(const GameState &state)
     }
     BuildFloor(grouped, FLOOR_HALF_WIDTH);
 
-    fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), StageWallStyle(state));
+    const WallStyle style = StageWallStyle(state);
+    fireSpots = CanyonFireSpots(CANYON_HALF_WIDTH, WORLD_Z_START, WorldZEnd(state), style);
     BuildProps(state);
-    AppendPropFireSpots(state, fireSpots);
+    AppendPropFireSpots(state, style, fireSpots);
     // 갈림길 모퉁이(두 구간의 절벽이 서로의 길 띠에 걸려 그려지지 않는 자리)의 길 밖 불은 뺀다.
     for (int leg = 1; leg < legCount; ++leg)
     {
@@ -117,6 +118,13 @@ void BuildStageWorld(const GameState &state)
                                        }),
                         fireSpots.end());
     }
+}
+
+static glm::mat4 AnimalEmitterToLeg(const GameState &state, const Animal &animal)
+{
+    int leg = LegOf(state, animal.position.z);
+    // 오른쪽부터 적용: 화면에 보이는 동물의 행렬로 월드에 놓고 → 조각이 저장될 구간의 좌표로 되돌린다.
+    return glm::inverse(LegMatrix(state, leg)) * AnimalDrawBase(state, animal);
 }
 
 void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt)
@@ -155,8 +163,7 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
             else if (i % 2 == 0) { EmitSmoke(position, 1.0f, dt); }
         }
     }
-    SetParticleLeg(LegOf(state, focus.z));
-    EmitEmbers(focus, dt);
+    EmitEmbers(state, focus, dt);
 
     for (const Animal &animal : state.animals)
     {
@@ -166,7 +173,7 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
         {
             glm::vec3 direction;
             glm::vec3 tip = ElephantTrunkTip(animal, direction);
-            EmitWater(tip, direction, 70.0f * animal.abilityPose, dt);
+            EmitWater(tip, direction, AnimalEmitterToLeg(state, animal), 70.0f * animal.abilityPose, dt);
         }
         // 물보라: 물에 잠긴(헤엄치는) 동물 주위. 움직이는 동안 더 많이.
         if (animal.yOffset < -0.1f)
@@ -184,7 +191,8 @@ void UpdateWorldEffects(const GameState &state, const glm::vec3 &focus, float dt
             if (animal.waiting || std::abs(animal.yOffset) > 0.05f || !visible(animal.position.z)) { continue; }
             bool boosted = state.player.abilityActive && animal.id == state.player.mountedAnimalId;
             float rate = (animal.type == AnimalType::Bison ? 12.0f : 8.0f) * (boosted ? 3.5f : 1.0f);
-            EmitDust(animal.position - glm::vec3(0.0f, 0.0f, animal.halfSize.z * 0.8f), rate, dt);
+            glm::vec3 rear = animal.position - glm::vec3(0.0f, 0.0f, animal.halfSize.z * 0.8f);
+            EmitDust(rear, AnimalEmitterToLeg(state, animal), rate, dt);
         }
     }
 }

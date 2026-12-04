@@ -33,10 +33,11 @@ void ClearParticles();
 
 // dt 동안 나올 만큼의 조각을 만든다(초당 개수 × dt, 소수 부분은 확률로 처리).
 void EmitFire(const glm::vec3 &position, float scale, float dt);     // 불꽃과 연기.
-void EmitEmbers(const glm::vec3 &center, float dt);                  // 바람에 날리는 불티.
-void EmitDust(const glm::vec3 &position, float perSecond, float dt); // 발굽 뒤 흙먼지.
+void EmitEmbers(const GameState &state, const glm::vec3 &center, float dt); // 바람에 날리는 불티. 생성점으로 구간을 고른다.
+// 흙먼지와 물줄기의 emitterToLeg는 동물을 그리는 위치·방향을 조각의 저장 구간 좌표로 옮기는 행렬이다.
+void EmitDust(const glm::vec3 &position, const glm::mat4 &emitterToLeg, float perSecond, float dt);
 void BurstDust(const glm::vec3 &position, int count, float power);   // 착지·파괴 때 한꺼번에.
 void EmitSmoke(const glm::vec3 &position, float scale, float dt);    // 꺼진 불길의 연기만.
 // 코끼리 물 뿌리기: position(코끝)에서 direction 쪽으로 파란 물 조각을 뿜는다.
-void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, float perSecond, float dt);
+void EmitWater(const glm::vec3 &position, const glm::vec3 &direction, const glm::mat4 &emitterToLeg, float perSecond, float dt);
 void EmitSplash(const glm::vec3 &position, float perSecond, float dt); // 헤엄치는 동물 주위의 물보라(파란·흰 조각).
