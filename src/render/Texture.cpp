@@ -8,6 +8,13 @@ GLuint floorTextures[FLOOR_TEXTURE_COUNT]{};
 GLuint waterTexture = 0;
 GLuint uiTextures[UI_IMAGE_COUNT]{};
 GLuint skyTextures[SKY_IMAGE_COUNT]{};
+GLuint worldTextures[WORLD_TEXTURE_COUNT]{};
+
+static const char *WORLD_TEXTURE_FILES[WORLD_TEXTURE_COUNT]{
+    "assets/textures/world/wall_canyon.png",
+    "assets/textures/world/wall_forest.png",
+    "assets/textures/world/wall_river.png",
+};
 
 static const char *SKY_IMAGE_FILES[SKY_IMAGE_COUNT]{
     "sky_gradient.png", "clouds.png", "sun.png", "moon.png", "shadow.png", "beam.png",
@@ -155,4 +162,17 @@ void InitTexture()
     stbi_set_flip_vertically_on_load(1);
     glGenTextures(SKY_IMAGE_COUNT, skyTextures); // 하늘·빛 그림은 v = 1이 그림의 위쪽(뒤집어 읽는다).
     for (int i = 0; i < SKY_IMAGE_COUNT; ++i) { LoadSkyTexture(skyTextures[i], SKY_IMAGE_FILES[i], i == static_cast<int>(SkyImage::Clouds)); }
+    // 월드 상자(절벽 등) 질감: 반복·mipmap으로 올린다. 실패하면 흰 1×1(objectColor 그대로 단색).
+    glGenTextures(WORLD_TEXTURE_COUNT, worldTextures);
+    const unsigned char white[4]{255, 255, 255, 255};
+    for (int i = 0; i < WORLD_TEXTURE_COUNT; ++i)
+    {
+        if (!LoadTexture(worldTextures[i], WORLD_TEXTURE_FILES[i]))
+        {
+            glBindTexture(GL_TEXTURE_2D, worldTextures[i]);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+            SetRepeatMipmap();
+        }
+    }
 }

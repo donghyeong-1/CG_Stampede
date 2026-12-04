@@ -94,6 +94,7 @@ GLuint make_shaderProgram()
     uniforms.useTexture = UniformLocation(program, "useTexture");
     uniforms.outTexture = UniformLocation(program, "outTexture");
     uniforms.alpha = UniformLocation(program, "alpha");
+    uniforms.texScale = UniformLocation(program, "texScale");
     uniforms.ambientStrength = UniformLocation(program, "ambientStrength");
     uniforms.shininess = UniformLocation(program, "shininess");
     uniforms.fogColor = UniformLocation(program, "fogColor");

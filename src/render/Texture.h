@@ -32,5 +32,11 @@ constexpr int SKY_IMAGE_COUNT = static_cast<int>(SkyImage::Count);
 extern GLuint skyTextures[SKY_IMAGE_COUNT];
 inline GLuint SkyTexture(SkyImage image) { return skyTextures[static_cast<int>(image)]; }
 
-// 바닥·물 텍스처를 만든다(GL_REPEAT, mipmap). 그림을 읽지 못해도 체크 무늬로 대신하므로 항상 텍스처가 생긴다.
+// 월드 상자(절벽·동물·장애물) 질감(assets/textures/world/*.png, 반복·mipmap). 순서는 WORLD_TEXTURE_FILES와 같다.
+enum class WorldTexture { WallCanyon, WallForest, WallRiver, Count };
+constexpr int WORLD_TEXTURE_COUNT = static_cast<int>(WorldTexture::Count);
+extern GLuint worldTextures[WORLD_TEXTURE_COUNT];
+inline GLuint GetWorldTexture(WorldTexture tex) { return worldTextures[static_cast<int>(tex)]; }
+
+// 바닥·물·UI·하늘·월드 텍스처를 만든다(GL_REPEAT, mipmap). 그림을 읽지 못해도 기본 무늬로 대신하므로 항상 텍스처가 생긴다.
 void InitTexture();

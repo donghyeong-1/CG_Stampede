@@ -8,7 +8,7 @@ struct Uniforms
 {
     GLint model, view, projection;
     GLint viewPos, lightPos, lightColor, objectColor, useLighting;
-    GLint useTexture, outTexture, alpha;
+    GLint useTexture, outTexture, alpha, texScale;
     GLint ambientStrength, shininess;
     GLint fogColor, fogAmount, fogStart, fogRange;
     GLint fireCount, firePos, fireColor; // 배열은 첫 원소(firePos[0])의 위치. glUniform3fv(위치, 개수, …)로 한 번에 넘긴다.
