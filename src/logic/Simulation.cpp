@@ -299,6 +299,45 @@ static void CheckHazards(GameState &state, Animal &mount)
     }
 }
 
+// 탄 동물과 마주 달려오는 동물의 충돌(두 상자가 겹침). 가젤 도약으로 떠 있으면 넘는다. 부딪힌 것은 지나간 것으로 둔다.
+static void CheckOncomers(GameState &state, const Animal &mount)
+{
+    for (Oncomer &oncomer : state.oncomers)
+    {
+        if (!oncomer.active || oncomer.passed) { continue; }
+        if (!OverlapXZ(mount.position, mount.halfSize, oncomer.position, oncomer.halfSize)) { continue; }
+        if (mount.yOffset > LOG_CLEAR_HEIGHT) { continue; }
+        oncomer.passed = true;
+        ApplyHurt(state, HurtCause::Oncoming);
+        return;
+    }
+}
+
+// 마주 달려오는 동물: 플레이어가 ONCOMER_TRIGGER 안으로 오면 달리기 시작해 -Z로 달린다(속도 배율은 무리와 같다).
+// 플레이어를 지나쳐 ONCOMER_LEAVE_BEHIND만큼 뒤로 가면 사라진다.
+static void UpdateOncomers(GameState &state, float dt)
+{
+    float playerZ = state.player.position.z;
+    for (Oncomer &oncomer : state.oncomers)
+    {
+        if (!oncomer.active)
+        {
+            if (oncomer.passed || oncomer.position.z - playerZ > ONCOMER_TRIGGER) { continue; }
+            oncomer.active = true;
+            oncomer.activeTime = state.time;
+        }
+        float moved = oncomer.speed * state.speedScale * dt;
+        oncomer.position.z -= moved;
+        oncomer.legPhase = std::fmod(oncomer.legPhase + moved * 4.0f, 2.0f * PI);
+        if (oncomer.position.z < playerZ - oncomer.halfSize.z) { oncomer.passed = true; } // 지나쳤다.
+        if (oncomer.position.z < playerZ - ONCOMER_LEAVE_BEHIND)
+        {
+            oncomer.active = false;
+            oncomer.passed = true;
+        }
+    }
+}
+
 // 탄 동물이 장애물을 완전히 지나면 체크포인트 번호를 올린다.
 static void UpdateCheckpoint(GameState &state, const Animal &mount)
 {
@@ -398,21 +437,35 @@ static void UpdateHurt(GameState &state, float dt)
     player.invincibleLeft = INVINCIBLE_TIME;
 }
 
+// 앞쪽의 상자 하나(중심, 반크기)를 피하려면 어느 쪽으로 가야 하는가. 피할 필요가 없으면 0.
+static float DodgeBox(const Animal &animal, const glm::vec3 &center, const glm::vec3 &half, float lookAhead)
+{
+    float ahead = center.z - animal.position.z;
+    if (ahead < -(half.z + animal.halfSize.z) || ahead > lookAhead) { return 0.0f; }
+    float need = half.x + animal.halfSize.x + 0.3f; // 이만큼 떨어져야 스치지 않는다.
+    float offset = animal.position.x - center.x;
+    if (std::abs(offset) >= need) { return 0.0f; }
+    // 가까운 쪽으로 비키되, 그쪽이 절벽에 막혀 있으면 반대쪽으로 간다.
+    float direction = offset >= 0.0f ? 1.0f : -1.0f;
+    float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
+    if (std::abs(center.x + direction * need) > limit) { direction = -direction; }
+    return direction;
+}
+
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead)
 {
     for (const Hazard &hazard : state.hazards)
     {
         if (hazard.broken) { continue; }
-        float ahead = hazard.position.z - animal.position.z;
-        if (ahead < -(hazard.halfSize.z + animal.halfSize.z) || ahead > lookAhead) { continue; }
-        float need = hazard.halfSize.x + animal.halfSize.x + 0.3f; // 이만큼 떨어져야 스치지 않는다.
-        float offset = animal.position.x - hazard.position.x;
-        if (std::abs(offset) >= need) { continue; }
-        // 가까운 쪽으로 비키되, 그쪽이 절벽에 막혀 있으면 반대쪽으로 간다.
-        float direction = offset >= 0.0f ? 1.0f : -1.0f;
-        float limit = CANYON_HALF_WIDTH - animal.halfSize.x;
-        if (std::abs(hazard.position.x + direction * need) > limit) { direction = -direction; }
-        return direction;
+        float direction = DodgeBox(animal, hazard.position, hazard.halfSize, lookAhead);
+        if (direction != 0.0f) { return direction; }
+    }
+    // 마주 오는 동물은 서로 가까워지는 빠르기가 커서 더 멀리서부터 피한다(서 있는 동안에도 피해 둔다).
+    for (const Oncomer &oncomer : state.oncomers)
+    {
+        if (oncomer.passed) { continue; }
+        float direction = DodgeBox(animal, oncomer.position, oncomer.halfSize, lookAhead * ONCOMER_DODGE_SCALE);
+        if (direction != 0.0f) { return direction; }
     }
     return 0.0f;
 }
@@ -443,6 +496,7 @@ void ApplyHurt(GameState &state, HurtCause cause)
     case HurtCause::Fire: text = "불길에 닿았다"; break;
     case HurtCause::Water: text = "물에 빠졌다"; break;
     case HurtCause::Fork: text = "갈림길 바위에 부딪혔다"; break;
+    case HurtCause::Oncoming: text = "마주 오는 애한테 부딪혔다"; break;
     default: return;
     }
     Notify(state, text);
@@ -626,6 +680,7 @@ static void UpdateSimulation(GameState &state, float dt)
     player.invincibleLeft = std::max(0.0f, player.invincibleLeft - dt);
 
     bool hurting = player.respawnTimer > 0.0f;
+    UpdateOncomers(state, dt);
     for (Animal &animal : state.animals)
     {
         if (animal.id != player.mountedAnimalId) { UpdateNpc(state, animal, dt); }
@@ -657,6 +712,7 @@ static void UpdateSimulation(GameState &state, float dt)
         UpdateMounted(state, *mount, dt);
         CheckObstacles(state, *mount);
         if (player.respawnTimer <= 0.0f) { CheckHazards(state, *mount); }
+        if (player.respawnTimer <= 0.0f) { CheckOncomers(state, *mount); }
         if (player.respawnTimer <= 0.0f)
         {
             UpdateCheckpoint(state, *mount);

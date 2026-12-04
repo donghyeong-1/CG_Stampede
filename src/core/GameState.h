@@ -81,6 +81,9 @@ struct Oncomer
     float legPhase = 0.0f;      // 달리기 다리 위상.
     bool active = false;        // 달려오는 중(플레이어가 가까워지면 켜진다).
     bool passed = false;        // 지나갔거나 부딪혔다(더는 충돌하지 않는다).
+    float activeTime = -1.0f;   // 달리기 시작한 시각(GameState::time). 경고음·바닥 경고 띠 연출용.
+    float startZ = 0.0f;        // 처음 서 있던 z. 피해 뒤 복귀하면 아직 오지 않은 것은 이 자리로 되돌린다.
+    // 그리기: !passed(서 있거나 달려오는 중)이거나 active(부딪히거나 지나친 뒤에도 달려가는 중)이면 그린다.
 };
 
 struct PlayerState

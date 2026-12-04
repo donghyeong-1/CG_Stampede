@@ -67,6 +67,14 @@ constexpr float BABY_RESCUE_RADIUS = 1.6f; // 탄 동물 중심이 아기에게 
 constexpr float BABY_SIDE_X = 2.4f;        // 아기가 서 있는 길가(벽 쪽)의 |x|.
 constexpr int BABY_SCORE = 30;             // 기록 모드에서 아기 한 마리를 구하면 받는 점수.
 
+// 마주 달려오는 동물(plan_v4 2.3).
+constexpr float ONCOMER_TRIGGER = 22.0f;    // 플레이어가 이 거리 안으로 오면 달리기 시작한다.
+constexpr float ONCOMER_SPEED = 5.0f;       // -Z 방향 속도(m/s).
+constexpr float ONCOMER_LINE_X = 0.6f;      // 달려오는 줄의 |x|(가운데에서 아기 반대쪽으로 조금 치우친 줄. 길가 통나무와 겹치지 않는다).
+constexpr float ONCOMER_LEAVE_BEHIND = 25.0f; // 플레이어보다 이만큼 뒤로 가면 사라진다(active = false).
+constexpr float ONCOMER_DODGE_SCALE = 2.0f; // 피하기를 내다보는 거리 배율(마주 오므로 통나무보다 빨리 가까워진다).
+constexpr int ONCOMER_RECORD_LAP = 1;       // 기록 모드에서 이 바퀴(0부터)부터 험한 길에 나온다.
+
 // 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
 constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).
 constexpr float SHININESS = 64.0f;             // 거울 반사 지수(클수록 하이라이트가 작고 날카롭다).

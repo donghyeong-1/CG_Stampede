@@ -553,7 +553,7 @@ static BotRun BotClear(int stageIndex)
         {
             run.hurts.push_back(state.player.hurtCause);
             std::cout << "    (스테이지 " << stageIndex << " 피해: 원인 " << static_cast<int>(state.player.hurtCause)
-                      << ", z " << state.player.position.z << ", 체크포인트 " << state.player.checkpoint << ")\n";
+                      << ", z " << state.player.position.z << ", x " << state.player.position.x << ", 체크포인트 " << state.player.checkpoint << ")\n";
         }
         lastRespawn = state.player.respawnTimer;
     }
@@ -1081,14 +1081,25 @@ static GameState EnterHardLeg(int stageIndex)
     return state;
 }
 
+// 지금 구간의 장애물을 모두 지난 것으로 둔다(체크포인트 = 구간의 마지막 장애물 뒤).
+static void PassLegObstacles(GameState &state)
+{
+    const TrackLeg &track = state.legs[state.legIndex];
+    for (Obstacle &obstacle : state.obstacles)
+    {
+        if (obstacle.position.z < track.zStart || obstacle.position.z >= track.zEnd) { continue; }
+        obstacle.consumed = true;
+        state.player.checkpoint = static_cast<int>(&obstacle - state.obstacles.data()) + 1;
+    }
+}
+
 // 탄 동물을 아기 3m 앞, x 줄에 둔다.
 static void PlaceBeforeBaby(GameState &state, const Baby &baby, float x)
 {
     Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
     mount->position = {x, 0.0f, baby.position.z - 3.0f};
     state.player.position = RiderPosition(*mount);
-    state.player.checkpoint = static_cast<int>(state.obstacles.size()); // 장애물은 다 지난 것으로 둔다.
-    for (Obstacle &obstacle : state.obstacles) { obstacle.consumed = true; }
+    PassLegObstacles(state);
 }
 
 static void TestBabies()
@@ -1141,6 +1152,102 @@ static void TestBabies()
     StepSimulation(easy, DT);
     Check(easy.legs[1].turn == -easy.hardTurn[1] && easy.babies[0].missed && !easy.babies[0].rescued,
           "아기 구조: 쉬운 쪽 길로 가면 그 갈림길의 아기는 못 구함");
+}
+
+// 탄 동물을 x 줄, 마주 오는 동물 앞 distance에 둔다(장애물은 다 지난 것으로).
+static void PlaceBeforeOncomer(GameState &state, float x, float distance)
+{
+    Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    mount->position = {x, 0.0f, state.oncomers[0].startZ - distance};
+    state.player.position = RiderPosition(*mount);
+    PassLegObstacles(state);
+}
+
+static void TestOncomers()
+{
+    // 배치: 험한 길에만 있고 쉬운 길에는 없다. 스테이지 2의 첫 험한 구간에는 하나.
+    GameState hard = EnterHardLeg(1);
+    GameState easy = NewStage(1, true);
+    PlaceAtFork(easy, static_cast<float>(easy.hardTurn[1]), AnimalType::Bison);
+    StepSimulation(easy, DT);
+    Check(hard.oncomers.size() == 1 && !hard.oncomers[0].active && !hard.oncomers[0].passed && easy.oncomers.empty() &&
+              hard.oncomers[0].position.x * hard.babies[0].position.x < 0.0f,
+          "마주 오는 동물: 험한 길에만 있고 아기 반대쪽 줄에서 기다림");
+
+    // 22m 안으로 오면 달리기 시작하고(시각 기록) -Z로 온다. 그 줄에 그대로 있으면 부딪혀 체력 -1, 통나무처럼 체크포인트에서 복귀.
+    GameState hit = hard;
+    PlaceBeforeOncomer(hit, hit.oncomers[0].position.x, ONCOMER_TRIGGER + 0.5f);
+    StepSimulation(hit, DT);
+    bool waiting = !hit.oncomers[0].active;
+    Run(hit, 1.0f, false, [](const GameState &s) { return s.oncomers[0].active; });
+    bool started = hit.oncomers[0].active && hit.oncomers[0].activeTime > 0.0f;
+    float z0 = hit.oncomers[0].position.z;
+    Run(hit, 5.0f, false, [](const GameState &s) { return s.player.respawnTimer > 0.0f; });
+    bool hurt = hit.player.hurtCause == HurtCause::Oncoming && hit.player.hp == START_HP - 1 && hit.oncomers[0].position.z < z0 &&
+                hit.notice == "마주 오는 애한테 부딪혔다";
+    Run(hit, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    const Obstacle &lastPassed = hit.obstacles[hit.player.checkpoint - 1];
+    Check(waiting && started && hurt && hit.player.position.z < lastPassed.position.z + lastPassed.halfSize.z + CHECKPOINT_MARGIN + 3.0f,
+          "마주 오는 동물: 22m 안에서 달려오기 시작, 그 줄에 있으면 체력 -1(원인 Oncoming), 지난 장애물 뒤에서 복귀");
+
+    // 복귀 지점에서 멀리 있던 것은 처음 자리로 돌아가 다시 기다리고, 가까우면 지나간 것으로 둔다.
+    bool restored = true, cases[2]{};
+    for (int passedObstacles : {1, 2}) // 첫 장애물 뒤(멀다) / 마지막 장애물 뒤(가깝다)에서 복귀.
+    {
+        GameState reset = hard;
+        PlaceBeforeOncomer(reset, 0.0f, 30.0f);
+        reset.player.checkpoint = reset.legEntryCheckpoint + passedObstacles;
+        reset.oncomers[0].active = true;
+        reset.oncomers[0].position.z -= 5.0f;
+        SpawnHerd(reset, reset.player.checkpoint);
+        const Animal *mount = FindAnimal(reset, reset.player.mountedAnimalId);
+        const Oncomer &oncomer = reset.oncomers[0];
+        bool distant = oncomer.startZ - mount->position.z > ONCOMER_TRIGGER;
+        cases[distant ? 0 : 1] = true;
+        restored = restored && (distant ? (!oncomer.active && !oncomer.passed && oncomer.position.z == oncomer.startZ) : oncomer.passed);
+    }
+    Check(restored && cases[0] && cases[1],
+          "마주 오는 동물: 피해 뒤 복귀하면 멀리 있던 것은 처음 자리에서 다시 기다리고, 22m 안이면 지나간 것으로 둠");
+
+    // 조향으로 피하면 무사하고, 지나간 것은 더는 부딪히지 않는다. 타지 않은 동물도 스스로 비킨다.
+    GameState dodge = hard;
+    PlaceBeforeOncomer(dodge, dodge.oncomers[0].position.x, ONCOMER_TRIGGER + 0.5f);
+    Animal npc = *FindAnimal(dodge, dodge.player.mountedAnimalId);
+    npc.id = 77;
+    npc.position.z -= 4.0f;
+    npc.segment = dodge.player.checkpoint;
+    dodge.animals.push_back(npc);
+    bool npcClear = true;
+    for (float t = 0.0f; t < 8.0f && dodge.mode == GameMode::Playing; t += DT)
+    {
+        const Animal *ride = FindAnimal(dodge, dodge.player.mountedAnimalId);
+        dodge.player.steerInput = ride ? DodgeDirection(dodge, *ride, 8.0f) * STEER_RIGHT_SIGN : 0.0f;
+        StepSimulation(dodge, DT);
+        const Animal *other = FindAnimal(dodge, 77);
+        const Oncomer &oncomer = dodge.oncomers[0];
+        if (other && oncomer.active && std::abs(other->position.x - oncomer.position.x) < other->halfSize.x + oncomer.halfSize.x &&
+            std::abs(other->position.z - oncomer.position.z) < other->halfSize.z + oncomer.halfSize.z)
+        {
+            npcClear = false;
+        }
+    }
+    Check(dodge.player.hp == START_HP && dodge.oncomers[0].passed && npcClear,
+          "마주 오는 동물: 조향으로 피하면 피해 없음, 타지 않은 동물도 스스로 비켜 겹치지 않음");
+
+    // 가젤 도약으로 떠 있으면 넘는다.
+    GameState leap = hard;
+    PlaceBeforeOncomer(leap, leap.oncomers[0].position.x, ONCOMER_TRIGGER + 0.5f);
+    Animal *gazelle = FindAnimal(leap, leap.player.mountedAnimalId);
+    *gazelle = MakeAnimal(gazelle->id, AnimalType::Gazelle, gazelle->position.x, gazelle->position.z, gazelle->speed, gazelle->segment);
+    Run(leap, 5.0f, false, [](const GameState &s)
+        {
+            const Animal *ride = FindAnimal(s, s.player.mountedAnimalId);
+            return ride && s.oncomers[0].position.z - ride->position.z < 5.0f; // 도약 중(빨라짐) 겹치는 구간이 떠 있는 동안에 든다.
+        });
+    leap.player.abilityCooldownLeft = 0.0f;
+    UseAbility(leap);
+    Run(leap, 2.0f, false, [](const GameState &s) { return s.oncomers[0].passed; });
+    Check(leap.player.hp == START_HP && leap.oncomers[0].passed, "마주 오는 동물: 가젤 도약으로 뛰어넘으면 피해 없음");
 }
 
 static void TestRescueSave()
@@ -1199,6 +1306,7 @@ int RunSelfTest()
     TestMirroredLegs();
     TestInputBuffer();
     TestBabies();
+    TestOncomers();
     TestRescueSave();
     failures += RunRecordTests();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";

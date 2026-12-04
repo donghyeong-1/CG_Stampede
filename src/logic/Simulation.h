@@ -26,7 +26,7 @@ bool UseAbility(GameState &state);
 // 대기 중인 Space와 클릭을 지운다. 진행 쪽은 일시정지·화면 전환 때 호출한다.
 void ClearInputBuffer(GameState &state);
 
-// 앞쪽 통나무를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
+// 앞쪽 통나무(와 마주 달려오는 동물)를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
 // 타지 않은 동물의 회피와 자동 플레이 조향이 함께 쓴다.
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead);
 

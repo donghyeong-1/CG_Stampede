@@ -63,7 +63,7 @@ static void TestGeneration(int &failures)
     const SaveData cleared = ClearedStory();
     std::set<std::string> different;
     bool reproducible = true, types = true;
-    int valid = 0, variants = 0;
+    int valid = 0, variants = 0, oncomersEarly = 0, oncomersLater = 0, babies = 0;
     for (unsigned int seed = 0; seed < 200; ++seed)
     {
         std::string path;
@@ -83,6 +83,8 @@ static void TestGeneration(int &failures)
                     ++variants;
                     if (check.positions && check.gaps && leg.length >= RECORD_LEG_MIN && leg.length <= RECORD_LEG_MAX) { ++valid; }
                     types = types && CanUseTypes(leg, lap + 2);
+                    (lap < ONCOMER_RECORD_LAP ? oncomersEarly : oncomersLater) += static_cast<int>(leg.oncomers.size());
+                    babies += leg.hasBaby ? 1 : 0;
                 }
             }
         }
@@ -100,7 +102,10 @@ static void TestGeneration(int &failures)
     std::cout << "  시드 200개 × 3바퀴: 배치 " << valid << '/' << variants
               << ", 추첨 " << stats.attempts << "회, 후보 통과율 " << acceptRate << "%, 다시 뽑기 "
               << stats.retried << '/' << stats.legs << " (" << retryRate << "%), 기본 구간 "
-              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개\n";
+              << stats.fallbacks << ", 서로 다른 3바퀴 길 " << different.size() << "개, 아기 " << babies
+              << ", 마주 오는 동물 1바퀴 " << oncomersEarly << " / 2·3바퀴 " << oncomersLater << "\n";
+    Check(babies == 200 * 3 * (MAX_LEGS - 1) && oncomersEarly == 0 && oncomersLater > 200,
+          "기록 생성: 바퀴마다 험한 쪽 구간 3곳에 아기, 마주 오는 동물은 2바퀴째부터 험한 쪽에만", failures);
     Check(reproducible && different.size() == 200, "기록 생성: 같은 시드는 같은 정의, 시드 200개에 서로 다른 길 200개", failures);
     Check(valid == variants && stats.fallbacks == 0, "기록 생성: 좌우 배치 검사 통과, 기본 구간 사용 0개", failures);
     Check(types, "기록 생성: 바퀴와 이야기 진행으로 아직 열리지 않은 장애물은 양쪽 길에 없음", failures);

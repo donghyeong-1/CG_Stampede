@@ -62,8 +62,9 @@ static TrackLegDef BasicRecordLeg(int lap)
     return leg;
 }
 
-// 갈림길 뒤 구간의 험한 쪽: 방향, 아기(마지막 고비 뒤, 자리가 없으면 첫 두 고비 사이), 고비 사이의 통나무 하나.
-static void AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg)
+// 갈림길 뒤 구간의 험한 쪽: 방향, 아기(마지막 고비 뒤, 자리가 없으면 첫 두 고비 사이), 고비 사이의 통나무 하나,
+// 2바퀴째부터는 마주 달려오는 동물(마지막 고비 뒤에 켜지는 자리가 있을 때만).
+static void AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg, int lap)
 {
     int hardTurn = RecordRandomInt(random, 0, 1) == 0 ? -1 : 1;
     const ObstacleSpawn &first = leg.obstacles.front(), &last = leg.obstacles.back();
@@ -85,7 +86,18 @@ static void AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg)
         hardLogs.push_back({logX, static_cast<float>(RecordRandomInt(random, logLow, logHigh))});
     }
     auto babyType = static_cast<AnimalType>(RecordRandomInt(random, 0, ANIMAL_TYPE_COUNT - 1));
-    leg = WithHardSide(leg, hardTurn, {babyType, babyX, babyZ}, hardLogs);
+    std::vector<OncomerSpawn> oncomers;
+    float oncomerZ = std::ceil(lastBack + ONCOMER_TRIGGER);
+    bool laneClear = true; // 아기 쪽 줄(비켜 설 자리)에 아기와 마주 오는 동물 사이의 통나무가 없다.
+    for (const LogSpawn &log : leg.logs)
+    {
+        if (log.x * babyX > 0.0f && log.z > babyZ && log.z < oncomerZ) { laneClear = false; }
+    }
+    if (lap >= ONCOMER_RECORD_LAP && laneClear && oncomerZ <= leg.length - 1.5f && oncomerZ >= babyZ + 8.0f)
+    {
+        oncomers.push_back({AnimalType::Bison, babyX > 0.0f ? -ONCOMER_LINE_X : ONCOMER_LINE_X, oncomerZ});
+    }
+    leg = WithHardSide(leg, hardTurn, {babyType, babyX, babyZ}, hardLogs, oncomers);
 }
 
 static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int typeCount)
@@ -116,7 +128,7 @@ static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int t
         leg.logs.push_back({x, z});
     }
     std::reverse(leg.logs.begin(), leg.logs.end());
-    if (index > 0) { AddRecordHardSide(random, leg); }
+    if (index > 0) { AddRecordHardSide(random, leg, lap); }
     return leg;
 }
 

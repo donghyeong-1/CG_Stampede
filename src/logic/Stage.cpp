@@ -60,11 +60,14 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 36.0f, 6.0f, {{0.3f, 14.0f}, {-2.4f, 48.0f}}),
-            // 험한 길(WithHardSide): 방향, 아기(종류, x, z), 더 놓는 통나무. 첫 갈림길은 장애물·동물이 같고 통나무 하나만 다르다.
+            // 험한 길(WithHardSide): 방향, 아기(종류, x, z), 더 놓는 통나무, 마주 오는 동물(종류, 줄 x, z).
+            // 마주 오는 동물은 마지막 장애물을 지난 뒤에 켜지도록(뒷면 + ONCOMER_TRIGGER 뒤) 갈림길 가까이에 둔다. 자리가 없는 구간은 뺐다.
+            // 마주 오는 동물이 있는 구간은 아기 뒤의 통나무를 아기 반대쪽에 둔다(아기 쪽 줄이 비켜 설 자리다).
+            // 첫 갈림길은 장애물·동물이 같고 통나무 하나만 다르다.
             WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 19.0f, ObstacleType::Rock, 36.0f, 7.5f, {{2.4f, 11.0f}, {-2.4f, 45.0f}}),
                          -1, {AnimalType::Gazelle, BABY_SIDE_X, 39.0f}, {{-2.4f, 24.0f}}),
-            WithHardSide(MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {-2.4f, 49.0f}}),
-                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.5f}, {{2.4f, 27.0f}}),
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {2.4f, 49.0f}}),
+                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.5f}, {{2.4f, 27.0f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 59.0f}}),
             WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 22.0f, ObstacleType::Rock, 43.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 34.0f}, {0.0f, 53.0f}}),
                          -1, {AnimalType::Gazelle, BABY_SIDE_X, 33.0f}, {{-2.4f, 27.5f}}),
         },
@@ -94,9 +97,9 @@ const StageDef STAGES[]{
         {
             MakeLeg(65.0f, ObstacleType::FireWall, 22.0f, ObstacleType::Crack, 41.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 50.0f}}),
             WithHardSide(MakeLeg(65.0f, ObstacleType::FireWall, 23.0f, ObstacleType::Rock, 40.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 50.0f}}),
-                         1, {AnimalType::Elephant, BABY_SIDE_X, 43.5f}, {{-2.4f, 37.0f}}),
-            WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {-2.4f, 54.0f}}),
-                         -1, {AnimalType::Bison, -BABY_SIDE_X, 43.0f}, {{2.4f, 26.5f}}),
+                         1, {AnimalType::Elephant, BABY_SIDE_X, 43.5f}, {{-2.4f, 37.0f}}, {{AnimalType::Bison, -ONCOMER_LINE_X, 63.0f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {2.4f, 54.0f}}),
+                         -1, {AnimalType::Bison, -BABY_SIDE_X, 43.0f}, {{2.4f, 26.5f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 62.0f}}),
             WithHardSide(MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 38.0f}, {0.0f, 61.0f}}),
                          1, {AnimalType::Hippo, BABY_SIDE_X, 41.0f}, {{2.4f, 36.0f}}),
         },
@@ -125,9 +128,9 @@ const StageDef STAGES[]{
         {
             MakeLeg(70.0f, ObstacleType::River, 22.0f, ObstacleType::Rock, 44.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 58.0f}}),
             WithHardSide(MakeLeg(70.0f, ObstacleType::FireWall, 24.0f, ObstacleType::Crack, 43.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 56.0f}}),
-                         1, {AnimalType::Hippo, BABY_SIDE_X, 47.5f}, {{-2.4f, 39.5f}}),
-            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {-2.4f, 61.0f}}),
-                         1, {AnimalType::Elephant, -BABY_SIDE_X, 48.5f}, {{2.4f, 30.0f}}),
+                         1, {AnimalType::Hippo, BABY_SIDE_X, 47.5f}, {{-2.4f, 39.5f}}, {{AnimalType::Bison, -ONCOMER_LINE_X, 66.0f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {2.4f, 61.0f}}),
+                         1, {AnimalType::Elephant, -BABY_SIDE_X, 48.5f}, {{2.4f, 30.0f}}, {{AnimalType::Bison, ONCOMER_LINE_X, 67.0f}}),
             WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 24.0f, ObstacleType::Crack, 49.0f, 7.5f, {{2.4f, 13.0f}, {-2.4f, 39.0f}, {0.0f, 61.0f}}),
                          -1, {AnimalType::Gazelle, BABY_SIDE_X, 42.0f}, {{2.4f, 36.0f}}),
         },
@@ -345,6 +348,22 @@ static Obstacle MakeObstacle(const ObstacleSpawn &spawn, float legStart)
     return obstacle;
 }
 
+// 고른 구간의 마주 달려오는 동물을 놓는다(쉬운 쪽은 비어 있다). 이전 구간의 것은 지운다.
+static void PlaceLegOncomers(GameState &state, const TrackLegDef &leg, const TrackLeg &track)
+{
+    state.oncomers.clear();
+    for (const OncomerSpawn &spawn : leg.oncomers)
+    {
+        Oncomer oncomer;
+        oncomer.type = spawn.type;
+        oncomer.position = {spawn.x, 0.0f, track.zStart + spawn.z};
+        oncomer.halfSize = AnimalHalfSize(spawn.type);
+        oncomer.speed = ONCOMER_SPEED;
+        oncomer.startZ = oncomer.position.z;
+        state.oncomers.push_back(oncomer);
+    }
+}
+
 // 구간 하나의 통나무를 놓는다. 그 구간에 있던 통나무는 지우고, 전체를 z 순서로 다시 맞춘다(DodgeDirection이 앞에서부터 본다).
 static void PlaceLegLogs(GameState &state, const TrackLegDef &leg, const TrackLeg &track)
 {
@@ -393,6 +412,7 @@ void EnterNextLeg(GameState &state, int turn)
         state.obstacles[state.legEntryCheckpoint + i] = MakeObstacle(leg.obstacles[i], track.zStart);
     }
     PlaceLegLogs(state, leg, track);
+    PlaceLegOncomers(state, leg, track);
 
     // 탑승 동물만 경계를 지난다. x는 새 길의 가운데에서 다시 센다.
     riderMount.segment = state.legEntryCheckpoint;
@@ -415,6 +435,17 @@ static void SpawnHerdAt(GameState &state, int checkpoint, AnimalType mountType, 
     if (state.playMode == PlayMode::Record) { speed *= RecordSpeedScale(state.lap); }
     state.animals.push_back(MakeAnimal(state.nextAnimalId++, mountType, 0.0f, mountZ, speed, state.legEntryCheckpoint));
     AddLegAnimals(state, leg, checkpoint);
+
+    // 마주 오는 동물: 복귀 지점보다 앞에 있던 것은 처음 자리로 되돌려 다시 경고하며 달려오게 한다.
+    // 복귀하자마자 켜질 만큼 가까우면(ONCOMER_TRIGGER 안) 피할 틈이 없으므로 지나간 것으로 둔다.
+    for (Oncomer &oncomer : state.oncomers)
+    {
+        if (oncomer.startZ <= mountZ) { continue; }
+        oncomer.active = false;
+        oncomer.activeTime = -1.0f;
+        oncomer.position.z = oncomer.startZ;
+        oncomer.passed = oncomer.startZ - mountZ <= ONCOMER_TRIGGER;
+    }
 
     PlayerState &player = state.player;
     player.mountedAnimalId = state.animals[0].id;
