@@ -496,6 +496,23 @@ static void TestJump()
     Run(state, 2.0f, false, [](const GameState &s) { return !s.player.isJumping; });
     Check(state.player.mountedAnimalId == target && state.player.hp == START_HP, "점프: 착지 시 대상 동물에 탑승");
 
+    // 갈아타면 능력 초기화(V5): 들소 돌진을 쓴 직후(쿨다운이 남고 발동 중) 가젤로 갈아타면 착지 순간 쿨다운 0,
+    // 발동 중이던 능력과 눌러 둔 능력 입력이 지워지고, 새 동물(가젤 도약)을 바로 쓸 수 있다.
+    GameState swap = NewGame();
+    int gazelle = FirstOfType(swap, AnimalType::Gazelle, swap.player.mountedAnimalId);
+    bool charged = UseAbility(swap) && swap.player.abilityActive && swap.player.abilityCooldownLeft > 0.0f;
+    bool jumped = gazelle >= 0 && StartJump(swap, gazelle);
+    swap.player.abilityActive = true; // 점프 중에 능력이 남아 있던 경우까지 착지가 지우는지 본다.
+    swap.player.abilityTimeLeft = ABILITY_DURATION;
+    swap.player.bufferedAbilityLeft = INPUT_BUFFER_TIME * 0.5f;
+    float cooldownBefore = swap.player.abilityCooldownLeft;
+    for (float t = 0.0f; t < 2.0f && swap.player.isJumping; t += DT) { StepSimulation(swap, DT); }
+    const PlayerState &sp = swap.player;
+    Check(charged && jumped && cooldownBefore > 1.0f && sp.mountedAnimalId == gazelle && sp.abilityCooldownLeft == 0.0f &&
+              !sp.abilityActive && sp.abilityTimeLeft == 0.0f && sp.bufferedAbilityLeft == 0.0f,
+          "갈아타기: 다른 동물에 착지하면 능력 쿨다운 0, 발동 중이던 능력·눌러 둔 입력은 끝난다");
+    Check(UseAbility(swap) && swap.player.abilityActive, "갈아타기: 착지 직후 새 동물의 능력을 바로 쓸 수 있다");
+
     GameState miss = NewGame();
     target = FirstOfType(miss, AnimalType::Gazelle, miss.player.mountedAnimalId);
     StartJump(miss, target);

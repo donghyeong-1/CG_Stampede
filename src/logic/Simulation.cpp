@@ -254,6 +254,13 @@ static void UpdateJump(GameState &state, float dt)
     }
     player.mountedAnimalId = target->id;
     player.jumpTargetId = -1;
+    // 다른 동물로 갈아탔다(StartJump는 지금 탄 동물을 고르지 않는다): 능력을 새 동물 것으로 바로 쓸 수 있게 초기화한다
+    // (사용자 지시 V5). 쿨다운 0, 발동 중이던 능력과 점프 중에 눌러 둔 능력 입력은 지운다(앞 동물에게 한 입력이므로).
+    // 피해 뒤 복귀(SpawnHerd)는 이 길을 지나지 않으므로 지금 규칙(쿨다운 유지) 그대로다.
+    player.abilityCooldownLeft = 0.0f;
+    player.abilityActive = false;
+    player.abilityTimeLeft = 0.0f;
+    player.bufferedAbilityLeft = 0.0f;
     target->segment = state.legEntryCheckpoint; // 한 번 탄 동물은 내린 뒤에도 그 구간에서 계속 달린다.
     target->waiting = false;
     player.position = RiderPosition(*target);
