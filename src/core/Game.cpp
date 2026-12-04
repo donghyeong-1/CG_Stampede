@@ -373,7 +373,7 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.step = stepValues[i];
         CloseTutorialPanel(gameState);
     }
-    // 토끼 안내 종이 확인용: 훈련장 그 단계의 종이를 연 채로(tutorial-panel-steer … -done), 첫 만남 종이(hint-fire, hint-river).
+    // 토끼 안내 종이 확인용: 훈련장 그 단계의 종이를 연 채로(tutorial-panel-steer … -done), 첫 만남 종이(hint-fire, hint-river, hint-fork).
     const char *panels[]{"tutorial-panel-steer", "tutorial-panel-dodge", "tutorial-panel-mount", "tutorial-panel-leap", "tutorial-panel-charge",
                          "tutorial-panel-done"};
     for (int i = 0; i < 6; ++i)
@@ -387,11 +387,17 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.hint = static_cast<int>(screen == "hint-fire" ? ObstacleType::FireWall : ObstacleType::River);
         gameState.tutorial.panelOpen = true;
     }
-    // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water. 그냥 fail은 착지 실패.
-    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water"};
-    const HurtCause causeValues[]{HurtCause::MissedJump, HurtCause::Crack, HurtCause::Rock, HurtCause::Log, HurtCause::Fire, HurtCause::Water};
+    if (screen == "hint-fork")
+    {
+        gameState.tutorial.hint = FORK_HINT;
+        gameState.tutorial.panelOpen = true;
+    }
+    // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water, -fork. 그냥 fail은 착지 실패.
+    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water", "fail-fork"};
+    const HurtCause causeValues[]{HurtCause::MissedJump, HurtCause::Crack, HurtCause::Rock, HurtCause::Log, HurtCause::Fire, HurtCause::Water,
+                                   HurtCause::Fork};
     bool fail = screen == "fail";
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         if (screen == causes[i])
         {
