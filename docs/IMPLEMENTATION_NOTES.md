@@ -535,6 +535,23 @@
   - Q 폭포의 반투명 판이나 기둥이 길을 침범하거나 카메라를 가리지 않나? / A 기둥·굴·폭포는 건너편(−X)에만 놓고 모든 상자를 `|x| ≥ halfWidth(4.0m)` 바깥에 둔다. 반투명 판도 `RockTransparentCube`를 거쳐 `CanyonWallBoxes`에 기록되므로 `--proptest`가 모든 상자의 길 안 침범·카메라 겹침·시선 가림을 자동으로 검사한다.
 - 직접 확인하는 방법: `bin\Release\Stampede.exe --proptest`에서 스테이지별 "절벽 종류:" 개수와 위반 0건을 확인한다. 화면 비교는 `docs/visual/cliffs/before_*`와 `after_*`(스테이지 1~3 구역 4곳, 타이틀, `--showcase`).
 
+### 갈림길 주변 구조물·표지판 정리와 벽 양식 맞춤
+- 무엇을 하는가: 1) 갈림길 앞뒤 `JUNCTION_CORNER`(13.5m) 안에 길가·절벽 턱 구조물과 구조물 불을 배치 단계에서 비운다. 2) 갈림길 표지판(`FORK_SIGN_DISTANCE` = 20m 앞) 앞뒤 6m 안에 겹치는 체크포인트 표지판은 달려온 쪽으로 옮기거나 세우지 않는다. 3) 숲·강기슭의 갈림길 바위 색과 윗면 띠를 스테이지 벽 양식에 맞추고 숲 정면 높은 단 위에 기존 불탄 나무(`DrawBurntTree`) 8그루를 세운다. 4) 오른쪽으로 꺾은 직후 화면 왼쪽 1/4을 덮던 정면 앞턱 평판을 3단 × 3구간 계단과 윗면 돌덩이로 나눈다.
+- 왜 수업 방식으로 안 되는가: 수업 실습은 직선 단일 장면에 정적 배치를 한다. 꺾이는 갈림길에서는 앞 구간과 다음 구간의 구조물·표지판·정면 절벽이 서로 겹치거나 시야를 차지하므로, 배치 규칙과 구간별 모양 분할·자동 검증(`--proptest`)으로 미리 풀어야 한다.
+- 동작 순서:
+  1) `Props.cpp`: `NearForkRange(state, zMin, zMax, JUNCTION_CORNER)`로 길가(`EdgeStone`, 덤불·그루터기·갈대 등), 절벽 턱, 선반·수레·랜드마크·다리 잔해, 구조물 불이 갈림길 앞뒤 13.5m에 걸치지 않게 배치를 건너뛴다(`Plateau`·`Backdrop`·`ExitFlags` 제외).
+  2) `ResolveCheckpointSignZ`: `ForkSignZ`로 갈림길 표지판 자리를 구하고, 체크포인트 표지판·깃대 전체 범위가 갈림길 표지판 앞뒤 6m 또는 갈림길 13.5m 안에 걸치면 직전 장애물 뒤 여유까지 앞으로 옮겨 본다. 자리가 없으면 세우지 않는다(갈림길 표지판 두 장이 다음 구간 양쪽을 안내한다).
+  3) `Junction.cpp`: `floorTexture`로 벽 양식을 가른다(1 = 숲, 2 = 강기슭, 0 = 협곡). 숲은 사암 윗띠 대신 어두운 잿빛 재 윗면(`JunctionCapColor`)을 쓰고 높은 단(4.1~4.8m) 위에 `Models.cpp:DrawBurntTree`로 불탄 나무 8그루를 세운다. 강기슭은 젖은 흙·이끼 톤 윗면으로 맞춘다. 쐐기 바위의 자리·크기·숯불 띠와 안쪽 모퉁이 높이(1.9~3.2m)는 `--tracktest` 카메라 검사 기준 그대로 둔다.
+  4) 정면 앞턱(`zJ + 4.5 ~ 10.5`)의 좌우 날개와 가운데를 z 3단 × x 3구간 계단(기존 3.4~4.0m 이하)과 `RockCapChunk` 작은 돌덩이로 나누고, `Models.cpp:DrawCollapsedBlock`의 갈림길 직후 카메라 쪽 낮은 벽 윗면에도 시선 높이 아래 작은 돌 2개를 얹는다.
+  5) `RunPropTest`(`--proptest`): `갈림길 구조물` 항목으로 갈림길 13.5m 내 구조물·구조물 불, 그리고 갈림길 표지판 ±6m 내 체크포인트 표지판 겹침을 검사한다.
+- 코드 위치: `src/model/Props.cpp:NearForkRange`, `ForkSignZ`, `NearForkSignRange`, `ResolveCheckpointSignZ`, `PlaceWallProps`, `PlaceCheckpointSigns`, `AppendPropFireSpots`, `RunPropTest`, `src/model/Junction.cpp:JunctionRockColor`, `JunctionCapColor`, `RockCapChunk`, `BuildJunctionRocks`, `src/model/Models.h/.cpp:DrawBurntTree`, `DrawCollapsedBlock`
+- 수업 내용과 닿는 부분: 정면 계단·돌덩이와 불탄 나무는 모두 실습19·23의 부모 행렬(`T · R · S`, 오른쪽부터 적용)과 `DrawCube`/`DrawGlowCube` 조합을 그대로 쓴다. 새 셰이더·새 텍스처·새 모델 없이 기존 `DrawBurntTree`를 재사용했다.
+- 받을 만한 질문과 답:
+  - Q 렌더러(`WorldClip`)가 갈림길 근처 상자를 이미 지우는데 배치 단계에서 또 피하는 이유는? / A 렌더러가 매 프레임 그리기 직전에 버리는 대신 배치 자체를 비우면 불필요한 상자·구조물 불을 만들지 않고, 모퉁이 경계에 애매하게 걸린 장식이 반쯤 잘려 보이는 문제도 없어진다.
+  - Q 갈림길 앞 체크포인트 표지판을 옮기지 않고 세우지 않는 경우가 많은 이유는? / A 본 스테이지 1~3의 각 구간 마지막 장애물 뒤 체크포인트가 갈림길 표지판(갈림길 20m 앞)과 0.4~1.8m 차이로 붙어 있고, 6m 앞으로 옮기면 직전 장애물 앞쪽으로 넘어간다. 또 오른쪽 길 장애물이 왼쪽과 달라 체크포인트 표지판이 오히려 갈림길 표지판과 모순되므로 세우지 않는 쪽이 명확하다.
+  - Q 오른쪽으로 꺾은 직후 화면 왼쪽 1/4을 덮던 평판의 정체는 무엇이었나? / A 오른쪽으로 90° 꺾으면 앞 구간의 정면 절벽 오른쪽 날개(`x = -17 ~ -6`, `z = zJ + 4.5 ~ 10.5`, 높이 3.8m 단일 상자)가 새 구간의 카메라 쪽(+X) 벽이 된다. 이 11m × 6m 평판을 3단 × 3구간 계단과 돌덩이로 나누되 모든 높이를 기존 3.8m 이하로 두어 `--tracktest` 2만 프레임 카메라 검사를 깨뜨리지 않고 평판 느낌을 없앴다.
+- 직접 확인하는 방법: `--proptest`(갈림길 구조물 0), `--tracktest`(20,412프레임 0), `--autoplay --stage 2 --path RLR --shot 21.3 …`, `--autoplay --record 7 --character rabbit --shot 19 …`. 전후 비교 화면은 `docs/visual/junction/`.
+
 ## 3. 규칙 (`src/logic/`)
 
 ### 마우스 피킹(역변환으로 레이 만들기)

@@ -22,19 +22,45 @@ static void RockBox(const glm::mat4 &parent, const glm::vec3 &position, const gl
     DrawCube(parent, position, size, color);
 }
 
-// x0~x1, z0~z1 바닥 위로 height만큼 솟은 바위(바닥 아래로 GROUND_DEPTH 묻는다) + 윗면의 햇볕에 바랜 띠.
-static void RockSlab(float x0, float x1, float z0, float z1, float height, const glm::vec3 &color)
+// x0~x1, z0~z1 바닥 위로 height만큼 솟은 바위(바닥 아래로 GROUND_DEPTH 묻는다) + 윗면 띠.
+static void RockSlab(float x0, float x1, float z0, float z1, float height, const glm::vec3 &color, const glm::vec3 &capColor)
 {
     const glm::mat4 world(1.0f);
-    float bodyTop = height - 0.6f;
+    float capH = std::min(0.6f, std::max(height * 0.28f, 0.25f));
+    float bodyTop = height - capH;
     RockBox(world, {(x0 + x1) * 0.5f, (bodyTop - GROUND_DEPTH) * 0.5f, (z0 + z1) * 0.5f}, {x1 - x0, bodyTop + GROUND_DEPTH, z1 - z0}, color);
-    RockBox(world, {(x0 + x1) * 0.5f, height - 0.3f, (z0 + z1) * 0.5f}, {x1 - x0 + 0.1f, 0.6f, z1 - z0 + 0.1f},
-            glm::mix(color, glm::vec3(0.85f, 0.75f, 0.6f), 0.22f));
+    RockBox(world, {(x0 + x1) * 0.5f, height - capH * 0.5f, (z0 + z1) * 0.5f}, {x1 - x0 + 0.1f, capH, z1 - z0 + 0.1f}, capColor);
+}
+
+// 벽 양식(숲/강기슭/협곡)에 맞는 갈림길 바위 본체 색과 윗면 띠 색.
+// 숲은 밝은 사암 띠를 빼고 어두운 잿빛 둔덕에 맞추고, 강기슭은 젖은 흙·이끼 기운이 감도는 차분한 윗면으로 맞춘다.
+static WallStyle JunctionWallStyle(const GameState &state)
+{
+    return CurrentStage(state).floorTexture == 1 ? WallStyle::Forest : WallStyle::Canyon;
 }
 
 static glm::vec3 JunctionRockColor(const GameState &state)
 {
-    return CurrentStage(state).wallColor;
+    const StageDef &stage = CurrentStage(state);
+    if (stage.floorTexture == 1) { return stage.wallColor * 0.94f; } // 숲: 둔덕 벽 색과 같은 어두운 잿빛 갈색.
+    return stage.wallColor;
+}
+
+static glm::vec3 JunctionCapColor(const GameState &state, const glm::vec3 &color)
+{
+    int floorTex = CurrentStage(state).floorTexture;
+    if (floorTex == 1) { return glm::mix(color, glm::vec3(0.24f, 0.21f, 0.20f), 0.35f); } // 숲: 그을린 흙·재 윗면.
+    if (floorTex == 2) { return glm::mix(color, glm::vec3(0.46f, 0.48f, 0.34f), 0.24f); } // 강기슭: 젖은 흙·이끼 윗면.
+    return glm::mix(color, glm::vec3(0.85f, 0.75f, 0.6f), 0.22f);                          // 협곡: 햇볕에 바랜 사암 윗면.
+}
+
+// 정면 앞턱 윗면에 얹는 작은 바위 덩어리(평평한 판 느낌을 깨되 전체 높이는 기존 앞턱 높이 아래에 둔다).
+static void RockCapChunk(float x, float baseY, float z, const glm::vec3 &size, float yawDeg, const glm::vec3 &color)
+{
+    // 오른쪽부터 적용: Y축 회전(R) → 윗면 자리(T).
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(x, baseY + size.y * 0.5f, z)) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), AXIS_Y);
+    RockBox(model, glm::vec3(0.0f), size, color);
 }
 
 // 바위들의 배치(앞 구간의 규칙 좌표). zJ = 갈림길 지점.
@@ -42,21 +68,100 @@ static void BuildJunctionRocks(const GameState &state, int leg)
 {
     if (leg < 1 || leg >= state.legCount) { return; }
     const float zJ = state.legs[leg].zStart, h = JUNCTION_HALF;
+    const WallStyle style = JunctionWallStyle(state);
+    const bool forest = style == WallStyle::Forest;
     const glm::vec3 rock = JunctionRockColor(state);
+    auto slab = [&](float x0, float x1, float z0, float z1, float height, float shade) {
+        glm::vec3 c = rock * shade;
+        RockSlab(x0, x1, z0, z1, height, c, JunctionCapColor(state, c));
+    };
+
     // 1) 정면 절벽: 길 쪽 앞턱은 낮게(꺾는 동안 카메라가 이 위를 지나간다), 그 뒤로 물러서며 높아지는 계단.
-    //    카메라는 꺾은 뒤에도 길의 왼쪽 뒤 위(구간 좌표로 x + 4, 높이 9.3, z - 9)에 있으므로 월드로는 zJ + 8보다 앞으로
-    //    나오지 않는다. 높은 단은 zJ + 10.5부터 세운다.
+    //    오른쪽으로 꺾으면 오른쪽 날개(-17~-6) 앞턱이 새 구간의 카메라 쪽(+X) 벽이 되므로, 한 장의 넓은 평판처럼
+    //    보이지 않게 z로 3단·x로 3구간 나누고 윗면에 작은 바위 덩어리를 얹는다(모든 높이는 기존 3.4~4.0m 이하).
+    //    카메라는 꺾은 뒤에도 월드로는 zJ + 8보다 앞으로 나오지 않으므로 높은 단은 zJ + 10.5부터 세운다.
     const float frontZ = zJ + h - 0.2f;
-    RockSlab(-17.0f, -6.0f, frontZ, zJ + 10.5f, 3.8f, rock * 0.95f);
-    RockSlab(-6.0f, 6.0f, frontZ, zJ + 10.5f, JUNCTION_LOW_HEIGHT, rock);
-    RockSlab(6.0f, 17.0f, frontZ, zJ + 10.5f, 3.4f, rock * 1.05f);
-    RockSlab(-19.0f, -5.0f, zJ + 10.5f, zJ + 17.0f, 10.0f, rock * 0.9f);
-    RockSlab(-5.0f, 5.5f, zJ + 10.5f, zJ + 17.0f, 12.5f, rock * 0.97f);
-    RockSlab(5.5f, 19.0f, zJ + 10.5f, zJ + 17.0f, 8.5f, rock * 0.92f);
-    RockSlab(-3.0f, 3.5f, zJ + 9.0f, zJ + 10.5f, 6.0f, rock * 0.85f); // 높은 단 아래의 무너진 턱.
+    const float zMid1 = zJ + 6.8f, zMid2 = zJ + 8.8f, zBack = zJ + 10.5f;
+
+    // 오른쪽 날개(-17 ~ -6): 오른쪽으로 꺾은 직후 화면 왼쪽 1/4을 차지하는 카메라 쪽 낮은 벽.
+    const float rightXs[4]{-17.0f, -13.2f, -9.6f, -6.0f};
+    const float rightH1[3]{forest ? 1.25f : 2.00f, forest ? 1.55f : 2.35f, forest ? 1.35f : 2.15f};
+    const float rightH2[3]{forest ? 2.05f : 2.85f, forest ? 2.40f : 3.20f, forest ? 2.20f : 3.00f};
+    const float rightH3[3]{forest ? 2.85f : 3.55f, forest ? 3.15f : 3.75f, forest ? 3.00f : 3.65f};
+    const float rightShade[3]{0.91f, 0.99f, 0.94f};
+    for (int i = 0; i < 3; ++i)
+    {
+        slab(rightXs[i], rightXs[i + 1], frontZ, zMid1, rightH1[i], rightShade[i] * 1.02f);
+        slab(rightXs[i], rightXs[i + 1], zMid1, zMid2, rightH2[i], rightShade[i] * 0.94f);
+        slab(rightXs[i], rightXs[i + 1], zMid2, zBack, rightH3[i], rightShade[i] * 0.87f);
+        float cx = (rightXs[i] + rightXs[i + 1]) * 0.5f;
+        RockCapChunk(cx + (i == 1 ? -0.45f : 0.35f), rightH1[i], frontZ + 1.15f,
+                     {1.35f, forest ? 0.34f : 0.44f, 1.05f}, -16.0f + 18.0f * static_cast<float>(i),
+                     JunctionCapColor(state, rock * rightShade[i]));
+        RockCapChunk(cx - (i == 1 ? 0.30f : -0.40f), rightH2[i], zMid1 + 0.95f,
+                     {1.55f, forest ? 0.36f : 0.42f, 0.95f}, 12.0f - 14.0f * static_cast<float>(i),
+                     rock * (rightShade[i] * 0.86f));
+    }
+
+    // 가운데 앞턱(-6 ~ 6): 3단 계단으로 올려 쐐기 바위가 돋보이고 뒤 무너진 턱으로 이어진다.
+    slab(-6.0f, 6.0f, frontZ, zMid1, forest ? 1.85f : 2.65f, 1.00f);
+    slab(-6.0f, 6.0f, zMid1, zMid2, forest ? 2.60f : 3.45f, 0.94f);
+    slab(-6.0f, 6.0f, zMid2, zBack, forest ? 3.25f : JUNCTION_LOW_HEIGHT, 0.89f);
+
+    // 왼쪽 날개(6 ~ 17): 왼쪽으로 꺾은 뒤 건너편 벽. 3구간 × 3단으로 입체감을 맞춘다.
+    const float leftXs[4]{6.0f, 9.6f, 13.2f, 17.0f};
+    const float leftH1[3]{forest ? 1.35f : 2.15f, forest ? 1.50f : 2.30f, forest ? 1.25f : 1.95f};
+    const float leftH2[3]{forest ? 2.15f : 2.85f, forest ? 2.35f : 3.05f, forest ? 2.00f : 2.70f};
+    const float leftH3[3]{forest ? 2.90f : 3.40f, forest ? 3.05f : 3.40f, forest ? 2.75f : 3.25f};
+    const float leftShade[3]{1.03f, 0.97f, 1.05f};
+    for (int i = 0; i < 3; ++i)
+    {
+        slab(leftXs[i], leftXs[i + 1], frontZ, zMid1, leftH1[i], leftShade[i] * 1.01f);
+        slab(leftXs[i], leftXs[i + 1], zMid1, zMid2, leftH2[i], leftShade[i] * 0.94f);
+        slab(leftXs[i], leftXs[i + 1], zMid2, zBack, leftH3[i], leftShade[i] * 0.88f);
+        float cx = (leftXs[i] + leftXs[i + 1]) * 0.5f;
+        RockCapChunk(cx + (i == 0 ? 0.35f : -0.35f), leftH1[i], frontZ + 1.15f,
+                     {1.35f, forest ? 0.32f : 0.40f, 1.05f}, 14.0f - 16.0f * static_cast<float>(i),
+                     JunctionCapColor(state, rock * leftShade[i]));
+    }
+
+    // 뒤쪽 높은 단(zJ + 10.5 ~ 17.0): 숲은 둔덕 비례에 맞춰 낮추고 그 위에 불탄 나무가 정면 시야에 들어오게 세운다.
+    const float highRight = forest ? 4.3f : 10.0f;
+    const float highCenter = forest ? 4.8f : 12.5f;
+    const float highLeft = forest ? 4.1f : 8.5f;
+    slab(-19.0f, -5.0f, zBack, zJ + 17.0f, highRight, 0.90f);
+    slab(-5.0f, 5.5f, zBack, zJ + 17.0f, highCenter, 0.97f);
+    slab(5.5f, 19.0f, zBack, zJ + 17.0f, highLeft, 0.92f);
+    slab(-3.0f, 3.5f, zJ + 9.0f, zBack, forest ? 3.8f : 6.0f, 0.85f); // 높은 단 아래의 무너진 턱.
+
+    // 숲 스테이지 정면 절벽 높은 단 위의 불탄 나무(기존 Models.cpp DrawBurntTree 재사용, 새 모델 없음).
+    if (forest && !boxRecord)
+    {
+        struct CliffTree
+        {
+            float x, y, dz, height;
+            bool burning;
+        };
+        const CliffTree trees[8]{
+            {-15.0f, highRight, 11.2f, 3.2f, false},
+            {-10.2f, highRight, 11.6f, 3.6f, true},
+            {-6.4f, highRight, 11.0f, 3.0f, false},
+            {-2.6f, highCenter, 11.1f, 3.5f, true},
+            {2.4f, highCenter, 11.3f, 3.3f, true},
+            {7.0f, highLeft, 11.0f, 3.2f, true},
+            {11.4f, highLeft, 11.5f, 3.5f, false},
+            {15.4f, highLeft, 11.1f, 3.0f, false},
+        };
+        for (int i = 0; i < 8; ++i)
+        {
+            const CliffTree &t = trees[i];
+            DrawBurntTree({t.x, t.y, zJ + t.dz}, t.height, t.burning, leg * 131 + i * 29 + 9100);
+        }
+    }
 
     // 2) 쐐기 바위: 길 가운데로 끝이 향하는 계단식 쐐기. 끝(zJ + 1.1)이 규칙의 판정 폭(|x| < 0.6) 정도이고 뒤로 갈수록 넓고 높다.
     //    꺾은 탑승 동물은 갈림길 가운데(zJ)에서 옆으로 나가므로(규칙이 x를 새 길 가운데로 맞춘다) 끝을 1m 넘게 띄운다.
+    //    자리·크기·숯불 띠는 --tracktest 카메라 검사 기준이므로 유지하고 색만 벽 양식에 맞춘다.
     const glm::vec3 wedge = rock * 0.78f;
     for (int i = 0; i < 5; ++i)
     {
@@ -65,7 +170,7 @@ static void BuildJunctionRocks(const GameState &state, int leg)
         RockBox(glm::mat4(1.0f), {0.0f, (height - GROUND_DEPTH) * 0.5f, z}, {width, height + GROUND_DEPTH, 0.9f},
                 i % 2 == 0 ? wedge : wedge * 1.08f);
     }
-    RockBox(glm::mat4(1.0f), {0.0f, 3.55f, zJ + 3.7f}, {1.2f, 0.5f, 1.8f}, glm::mix(wedge, glm::vec3(0.85f, 0.75f, 0.6f), 0.2f));
+    RockBox(glm::mat4(1.0f), {0.0f, 3.55f, zJ + 3.7f}, {1.2f, 0.5f, 1.8f}, JunctionCapColor(state, wedge));
     // 쐐기 앞면 아래의 숯불 띠(스스로 빛남): 밤에도 "가운데는 막혔다"가 먼저 읽히게 하는 빛 표시(level-design: 되돌릴 수 없는
     // 선택은 벽이 아니라 빛·랜드마크로 미리 알린다). 기록 중(검증)에는 빛 띠를 상자로 세지 않는다.
     if (!boxRecord)
@@ -82,14 +187,14 @@ static void BuildJunctionRocks(const GameState &state, int leg)
     }
 
     // 3) 안쪽 모퉁이(들어오는 길의 양옆 × 옆으로 열린 길의 앞쪽): 두 구간의 절벽이 서로의 길 띠에 걸려 지워지는 자리를
-    //    낮은 바위로 메운다. 카메라가 꺾으며 이 위를 지나가므로 JUNCTION_LOW_HEIGHT 아래로 둔다.
+    //    낮은 바위로 메운다. 카메라가 꺾으며 이 위를 지나가므로 높이(1.9~3.2m)와 범위를 유지하고 색만 벽 양식에 맞춘다.
     for (float side : {-1.0f, 1.0f})
     {
         float inner = CANYON_HALF_WIDTH + 0.15f;
         float x0 = side > 0.0f ? inner : -JUNCTION_CORNER, x1 = side > 0.0f ? JUNCTION_CORNER : -inner;
-        RockSlab(x0, x1, zJ - JUNCTION_CORNER, zJ - h + 0.2f, 1.9f, rock * (side > 0.0f ? 1.02f : 0.94f));
+        slab(x0, x1, zJ - JUNCTION_CORNER, zJ - h + 0.2f, 1.9f, side > 0.0f ? 1.02f : 0.94f);
         float u0 = side > 0.0f ? 8.5f : -JUNCTION_CORNER, u1 = side > 0.0f ? JUNCTION_CORNER : -8.5f;
-        RockSlab(u0, u1, zJ - JUNCTION_CORNER, zJ - 8.5f, 3.2f, rock * 0.9f); // 길에서 먼 쪽만 한 단 더.
+        slab(u0, u1, zJ - JUNCTION_CORNER, zJ - 8.5f, 3.2f, 0.90f); // 길에서 먼 쪽만 한 단 더.
     }
 }
 
