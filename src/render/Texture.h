@@ -13,12 +13,13 @@ extern GLuint waterTexture;
 enum class UiImage
 {
     PlankLight, PlankDark, BoardLight, BoardDark, Paper, Rope, Chain,
-    Star, StarEmpty, Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
+    Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
     IconCrack, IconRock, IconFire, IconRiver, Arrow,
     AnimalGazelle, AnimalBison, AnimalElephant, AnimalHippo, ShadeV, ShadeH,
     Rabbit, RabbitOops, SpeechTail, Check, Mouse, Dot, Ring, MonkeyGuide, MonkeyOops,
     BabyGazelleCry, BabyGazelleSmile, BabyBisonCry, BabyBisonSmile,
-    BabyElephantCry, BabyElephantSmile, BabyHippoCry, BabyHippoSmile, Bubble, Count
+    BabyElephantCry, BabyElephantSmile, BabyHippoCry, BabyHippoSmile, Bubble,
+    AimRing, AimRingThin, Count
 };
 constexpr int UI_IMAGE_COUNT = static_cast<int>(UiImage::Count);
 extern GLuint uiTextures[UI_IMAGE_COUNT];

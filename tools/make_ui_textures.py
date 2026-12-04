@@ -6,9 +6,9 @@
  - paper.png                         튜토리얼 안내 종이(512×320). 찢긴 가장자리, 얼룩.
  - rope.png                          꼰 밧줄(512×32). 가로로 늘여 쓰고, 세로는 90° 돌려 쓴다.
  - chain.png                         잠긴 판에 두르는 사슬(512×48).
- - star.png, star_empty.png          결과 별(찍힌 별 / 빈 자리), heart.png, heart_empty.png 체력
+ - heart.png, heart_empty.png        체력
  - paw.png                           선택 표시 발자국, nail.png 못 머리
- - flag.png, hourglass.png           결과 별 기준(탈출, 시간). 체력 기준은 heart.png
+ - flag.png, hourglass.png           출구, 능력 재사용 대기
  - key.png                           키 그림 바탕(글자는 게임이 위에 쓴다)
  - monkey.png                        진행 길 위 원숭이 표시
  - icon_crack.png, icon_rock.png, icon_fire.png, icon_river.png   장애물 그림
@@ -21,6 +21,7 @@
  - baby_<동물>_cry/smile.png         아기 동물 4종 × 우는 얼굴·웃는 얼굴(8장, 128×128)
  - check.png, mouse.png              맞는 동물 확인 표시, 마우스(왼쪽 버튼을 칠함)
  - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
+ - aim_ring.png, aim_ring_thin.png   조준 원(흰 고리 + 안팎의 짙은 갈색 가는 선. 게임이 크림색으로 물들이고 투명도를 바꾼다)
  - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
 
 모든 그림은 코드로 그린다(외부 이미지 없음). 작은 그림은 4배 크기로 그린 뒤 줄여 가장자리를 부드럽게 한다.
@@ -290,32 +291,6 @@ def icon(name, draw_fn, size=128):
 
 def wobbly_polygon(points, rng, amount):
     return [(px + (rng.random() - 0.5) * amount, py + (rng.random() - 0.5) * amount) for px, py in points]
-
-
-def star_points(n, cx, cy, r_out, r_in, rot=-90):
-    pts = []
-    for i in range(n * 2):
-        r = r_out if i % 2 == 0 else r_in
-        a = math.radians(rot + i * 180 / n)
-        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    return pts
-
-
-def draw_star(filled):
-    def fn(d, S, im):
-        rng = random.Random(7 if filled else 8)
-        pts = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.46, S * 0.2), rng, S * 0.03)
-        if filled:
-            d.polygon(pts, fill=INK + (255,))
-            inner = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.38, S * 0.16), rng, S * 0.02)
-            d.polygon(inner, fill=EMBER_LIGHT + (255,))
-            hi = star_points(5, S * 0.47, S * 0.48, S * 0.18, S * 0.08)
-            d.polygon(hi, fill=(255, 224, 140, 255))
-        else:
-            d.polygon(pts, fill=INK + (110,))
-            inner = star_points(5, S / 2, S * 0.53, S * 0.36, S * 0.15)
-            d.polygon(inner, fill=(110, 80, 52, 150))
-    return fn
 
 
 def heart_points(S, scale=1.0):
@@ -820,6 +795,37 @@ def ring(name):
     im.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
 
 
+def aim_ring(name, stroke, seed):
+    """조준 원: 손으로 그은 듯 반지름이 아주 조금 출렁이는 흰 고리와, 밝은 불길 앞에서도 보이게 안팎의 짙은 갈색 가는 선.
+    고리 가운데 선은 그림 폭의 0.44배 반지름에 있다(게임은 크기 = 조준 반지름 / 0.44로 그린다)."""
+    s = 4
+    S = 256 * s
+    rng = np.random.default_rng(seed)
+    # 한 바퀴 돌아 제자리로 오는 출렁임(몇 가지 사인파의 합)이라 이음매가 없다.
+    phases = rng.random(3) * 2 * math.pi
+    wobble = [0.25 * math.sin(2 * math.radians(i) + phases[0]) + 0.2 * math.sin(3 * math.radians(i) + phases[1])
+              + 0.12 * math.sin(5 * math.radians(i) + phases[2]) for i in range(360)]
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    edge = S * 0.012
+
+    def circle(radius):
+        pts = []
+        for i in range(360):
+            a = math.radians(i)
+            r = radius + wobble[i] * S * 0.008
+            pts.append((S / 2 + r * math.cos(a), S / 2 + r * math.sin(a)))
+        return pts
+
+    mid = S * 0.44
+    half = S * stroke / 2
+    d.polygon(circle(mid + half + edge), fill=INK + (255,))
+    d.polygon(circle(mid + half), fill=(255, 255, 255, 255))
+    d.polygon(circle(mid - half), fill=INK + (255,))
+    d.polygon(circle(mid - half - edge), fill=(0, 0, 0, 0))
+    im.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
 def gradient(name, horizontal):
     """한쪽 끝이 진하고 반대쪽으로 부드럽게 옅어지는 띠(알파 = (1 − t)²). 256단계라 계단이 보이지 않는다."""
     n = 256
@@ -873,8 +879,6 @@ def main():
     check_center_contrast("paper/INK", pp, INK, 1.00)
     rope("rope.png", 41)
     chain("chain.png")
-    icon("star.png", draw_star(True))
-    icon("star_empty.png", draw_star(False))
     icon("heart.png", draw_heart(True))
     icon("heart_empty.png", draw_heart(False))
     icon("paw.png", draw_paw)
@@ -910,6 +914,8 @@ def main():
     outlined("mouse.png", paint_mouse, 64)
     outlined("dot.png", paint_dot, 64)
     ring("ring.png")
+    aim_ring("aim_ring.png", 0.05, 51)
+    aim_ring("aim_ring_thin.png", 0.022, 52)
     gradient("shade_v.png", False)
     gradient("shade_h.png", True)
     print("saved to", OUT_DIR)

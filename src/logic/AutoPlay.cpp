@@ -1445,13 +1445,13 @@ static void TestRescueSave()
     bool failedKept = state.save.rescued[0] == 0 && state.save.unlockedStages == 1 && state.save.bestTime[0] == 0.0f;
     state.resultSuccess = true;
     ApplyClearToSave(state);
-    bool saved = state.save.rescued[0] == 0b101 && state.stars == 2 && state.save.bestStars[0] == 2 &&
+    bool saved = state.save.rescued[0] == 0b101 && CountBits(RescuedMask(state)) == 2 && SavedRescueTotal(state.save) == 2 &&
                  state.save.unlockedStages == 2 && state.save.bestTime[0] == 70.0f && state.newRecord;
     state.babies[0].rescued = state.babies[2].rescued = false;
     state.babies[1].rescued = true;
     state.time = 80.0f;
     ApplyClearToSave(state);
-    bool merged = state.save.rescued[0] == 0b111 && state.stars == 1 && state.save.bestStars[0] == 3 &&
+    bool merged = state.save.rescued[0] == 0b111 && CountBits(RescuedMask(state)) == 1 && SavedRescueTotal(state.save) == 3 &&
                   state.save.bestTime[0] == 70.0f && !state.newRecord;
     state.stageIndex = TUTORIAL_STAGE;
     ApplyClearToSave(state);

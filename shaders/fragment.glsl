@@ -15,6 +15,7 @@ uniform sampler2D outTexture;
 uniform float alpha;           // 불투명도. 텍스처 알파와 곱한다.
 uniform float ambientStrength;
 uniform float shininess;
+uniform float specularStrength; // 거울 반사 세기(실습26 셰이더의 specularStrength).
 uniform vec3 fogColor;
 uniform float fogAmount;       // 가장 먼 곳에서 안개색이 섞이는 최대 비율(0이면 안개 없음).
 uniform float fogStart;        // 카메라에서 이 거리(m)부터 안개가 끼기 시작한다.
@@ -53,7 +54,7 @@ void main()
         vec3 reflectDir = reflect(-lightDir, normalVector);
         float specularLight = max(dot(viewDir, reflectDir), 0.0);
         specularLight = pow(specularLight, shininess);
-        vec3 specular = specularLight * lightColor;
+        vec3 specular = specularStrength * specularLight * lightColor;
 
         // 불빛(보조 점광원): 산란 반사만, 거리 감쇠 1 / (1 + 0.22d + 0.20d²)
         vec3 fireLight = vec3(0.0);

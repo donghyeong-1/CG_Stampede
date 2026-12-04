@@ -68,7 +68,6 @@ struct StageDef
     glm::vec3 skyColor;                   // 하늘(배경)·안개 색.
     int floorTexture;                     // 바닥 텍스처 번호(0 = 흙, 1 = 재 덮인 땅, 2 = 젖은 풀밭).
     glm::vec3 wallColor;                  // 절벽 바위 색.
-    float starTime;                       // (화면 호환용, 규칙은 쓰지 않는다) 옛 별 기준 시간. 화면이 아기 얼굴로 바뀌면 지운다.
 
     // ── 화면 전용(규칙은 읽지 않는다. src/model/Sky.cpp가 하늘·해·안개·불빛을 정할 때 읽는다) ──
     glm::vec3 skyTopStart, skyTopEnd;         // 하늘 위쪽 색(진행도 0 → 1). 아래쪽(지평선)은 skyColor → horizonEnd.
@@ -157,8 +156,11 @@ int CountBits(int mask);
 int SavedRescueTotal(const SaveData &save);
 // 이번 판(기록 모드는 지금 바퀴)에서 구한 아기의 비트 마스크(비트 i = 갈림길 i의 아기).
 int RescuedMask(const GameState &state);
+// 본 스테이지 stageIndex의 갈림길 fork(0부터)를 지난 험한 길에 있는 아기의 종류를 type에 쓴다. 아기가 없으면 false.
+// 판을 만들기 전의 화면(스테이지 선택 카드)이 스테이지 정의에서 읽는다. 규칙은 쓰지 않는다.
+bool StageBabyType(int stageIndex, int fork, AnimalType &type);
 
 // 클리어 결과를 state.save에 반영한다: 다음 스테이지 열기, 최고 기록은 더 빠를 때만 갱신, 구한 아기는 비트를 켜기만 한다
 // (9마리가 모이면 토끼가 열린다). 훈련장 클리어면 tutorialDone. 실패한 판은 아무것도 남기지 않는다.
-// state.stars(= 이번 판에 구한 수)·newRecord·bestTime도 함께 정한다. 파일 읽기·쓰기는 하지 않는다.
+// newRecord·bestTime도 함께 정한다. 파일 읽기·쓰기는 하지 않는다.
 void ApplyClearToSave(GameState &state);

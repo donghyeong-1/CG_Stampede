@@ -39,5 +39,5 @@ void DrawTitleScreen(const GameState &state);
 void DrawStageSelect(const GameState &state);
 void DrawIntro(const GameState &state);
 void DrawPauseMenu(const GameState &state);
-// screenTime: 결과 화면이 뜬 뒤 지난 시간(초). 별이 하나씩 나타난다.
+// screenTime: 결과 화면이 뜬 뒤 지난 시간(초). 구한 아기의 웃는 얼굴이 하나씩 찍힌다.
 void DrawResult(const GameState &state, float screenTime);

@@ -199,6 +199,7 @@ void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::v
     glUniform3fv(uniforms.lightColor, 1, glm::value_ptr(light.color));
     glUniform1f(uniforms.ambientStrength, light.ambient);
     glUniform1f(uniforms.shininess, SHININESS);
+    glUniform1f(uniforms.specularStrength, SPECULAR_STRENGTH);
     glUniform3fv(uniforms.fogColor, 1, glm::value_ptr(light.fogColor));
     glUniform1f(uniforms.fogAmount, light.fogMax);
     glUniform1f(uniforms.fogStart, light.fogStart);

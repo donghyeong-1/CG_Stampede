@@ -60,7 +60,6 @@ constexpr float RIVER_HALF_LENGTH = 3.0f;
 // 화면 흐름.
 constexpr float INTRO_TIME = 2.0f;      // 스테이지 소개 카드 시간. 뒤이어 3·2·1 카운트다운.
 constexpr float COUNTDOWN_TIME = 3.0f;
-constexpr int STAR_HP_REQUIRED = 2;     // (화면 호환용, 규칙은 쓰지 않는다) 옛 별 기준 체력. 화면이 아기 얼굴로 바뀌면 지운다.
 
 // 아기 동물 구조(plan_v4 2.1).
 constexpr float BABY_RESCUE_RADIUS = 1.6f; // 탄 동물 중심이 아기에게 이 거리(xz) 안으로 지나가면 구한다.
@@ -92,6 +91,9 @@ constexpr float HURT_SPEED_DROP = 0.05f;          // 피해를 받으면 이만�
 // 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
 constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).
 constexpr float SHININESS = 64.0f;             // 거울 반사 지수(클수록 하이라이트가 작고 날카롭다).
+// 거울 반사 세기. 1이면 해(달)의 반사광이 바닥에 크게 맺혀 원숭이 둘레만 유난히 밝아 보였다(사용자 지적).
+// 흙·재·풀 바닥은 광택이 거의 없는 재질이라 낮게 둔다.
+constexpr float SPECULAR_STRENGTH = 0.18f;
 constexpr float LIGHT_DISTANCE = 300.0f;       // 광원을 카메라 초점에서 이만큼 멀리 둔다(멀수록 방향광에 가깝다).
 constexpr float LIGHT_INTENSITY_START = 0.96f; // 시작 지점의 lightColor 세기.
 constexpr float LIGHT_INTENSITY_END = 0.82f;   // 출구 지점의 lightColor 세기.
