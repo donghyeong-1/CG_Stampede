@@ -70,6 +70,8 @@ SOUNDS = [
     ("new_record", 1.5, "Triumphant short fanfare with bells and sparkle, new high score, cute cartoon game", False),
     ("fire_out", 0.9, "Fire being extinguished, sharp hiss and sizzle fading into steam, short", False),
     ("river_cross", 0.9, "Animal climbing out of water onto the bank, dripping splash and wet shake, short cartoon", False),
+    ("leap_land", 0.6, "Light springy landing after a long jump, soft double hoof tap on dirt with a tiny bounce, cartoon", False),
+    ("countdown", 0.5, "Single short wooden block tick, clear countdown beep, dry", False),
     ("ambience", 8.0, "Dry canyon wind with distant crackling wildfire, steady calm background ambience, no music, no voices", True),
 ]
 
