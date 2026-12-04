@@ -195,6 +195,7 @@ static void StartPlaying()
 {
     SetMode(GameMode::Playing);
     gameState.introLeft = 0.0f;
+    watched = Watch(); // 첫 갱신 전 같은 이벤트 묶음에서 들어오는 점프·능력·피해도 비교한다.
     PlaySfx(Sfx::Start);
 }
 
@@ -418,6 +419,22 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
     }
 }
 
+static void UpdateMousePosition(GLFWwindow *window, double x, double y)
+{
+    // GLFW 커서 좌표는 창 좌표다. DPI가 다르면 프레임버퍼 크기와 창 크기의 비율로 옮긴다.
+    int windowWidth = 1, windowHeight = 1;
+    glfwGetWindowSize(window, &windowWidth, &windowHeight);
+    gameState.mouseX = static_cast<float>(x * gameState.framebufferWidth / std::max(windowWidth, 1));
+    gameState.mouseY = static_cast<float>(y * gameState.framebufferHeight / std::max(windowHeight, 1));
+}
+
+static void RefreshMousePosition(GLFWwindow *window)
+{
+    double x = 0.0, y = 0.0;
+    glfwGetCursorPos(window, &x, &y);
+    UpdateMousePosition(window, x, y);
+}
+
 void InitGame(GLFWwindow *window, const LaunchOptions &options)
 {
     gameWindow = window;
@@ -428,6 +445,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     SetAutoPlayPath(options.path.c_str()); // 봇이 갈림길에서 고를 방향(비어 있으면 탄 동물에 맞는 쪽).
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
+    RefreshMousePosition(window);
     if (saveEnabled) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
     gameState.character = options.character.value_or(gameState.save.character);
     if (!options.character && gameState.character == Character::Rabbit && !gameState.save.rabbitUnlocked)
@@ -522,9 +540,10 @@ void KeyCallback(GLFWwindow *window, int key, int, int action, int)
     }
 }
 
-void MouseButtonCallback(GLFWwindow *, int button, int action, int)
+void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
 {
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) { return; }
+    RefreshMousePosition(window);
     // 메뉴 화면: 클릭한 항목을 고르고 실행한다(그리기와 같은 사각형으로 판정).
     Menu menu = CurrentMenu(gameState);
     if (menu.count > 0)
@@ -558,11 +577,7 @@ void MouseButtonCallback(GLFWwindow *, int button, int action, int)
 
 void CursorPosCallback(GLFWwindow *window, double x, double y)
 {
-    // GLFW 커서 좌표는 창 좌표. 프레임버퍼 크기와 다를 수 있으므로(DPI) 비율로 변환한다.
-    int windowWidth = 1, windowHeight = 1;
-    glfwGetWindowSize(window, &windowWidth, &windowHeight);
-    gameState.mouseX = static_cast<float>(x * gameState.framebufferWidth / std::max(windowWidth, 1));
-    gameState.mouseY = static_cast<float>(y * gameState.framebufferHeight / std::max(windowHeight, 1));
+    UpdateMousePosition(window, x, y);
 
     // 메뉴 항목을 가리키면 그 항목으로 커서를 옮긴다(키보드 커서와 같은 강조를 쓴다).
     Menu menu = CurrentMenu(gameState);
@@ -574,11 +589,12 @@ void CursorPosCallback(GLFWwindow *window, double x, double y)
     }
 }
 
-void FramebufferSizeCallback(GLFWwindow *, int width, int height)
+void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
 {
     glViewport(0, 0, width, height);
     gameState.framebufferWidth = std::max(width, 1);
     gameState.framebufferHeight = std::max(height, 1);
+    RefreshMousePosition(window);
 }
 
 void InputProcess(GLFWwindow *window, float)
@@ -717,14 +733,6 @@ static void UpdatePlaying(float dt)
     UpdateTurnBlend(gameState, dt);
     if (std::abs(player.position.z - before.player.position.z) > 3.0f) { SnapCamera(); }
     else { FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState)); }
-
-    // 마우스 조준: 점프할 수 있을 때만 대상을 고른다.
-    gameState.hoveredAnimalId = -1;
-    if (gameState.mode == GameMode::Playing && !player.isJumping && player.respawnTimer <= 0.0f)
-    {
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        gameState.hoveredAnimalId = PickAnimal(gameState, ray);
-    }
 }
 
 // 인트로: 소개 카드 → 3·2·1. 그동안 규칙은 멈춰 있고 월드만 보인다. 숫자가 바뀔 때마다 짧은 소리.
@@ -840,6 +848,14 @@ void Update(float dt)
     {
         UpdateEffects(dt);
         UpdateShake(dt);
+    }
+    // 조준 강조와 클릭은 그리기와 같은 카메라를 사용한다. 흔들림을 적용한 뒤 대상을 고른다.
+    gameState.hoveredAnimalId = -1;
+    if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
+        !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
+    {
+        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
+        gameState.hoveredAnimalId = PickAnimal(gameState, ray);
     }
     UpdateWindowTitle();
 }

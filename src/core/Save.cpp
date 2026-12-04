@@ -20,31 +20,33 @@ static bool ValidDistance(float value)
     return std::isfinite(value) && value >= 0.0f;
 }
 
-static bool ReadStageLine(std::istringstream &line, SaveData &save)
+static bool ReadStageLine(std::istringstream &line, SaveData &save, bool seen[])
 {
     int index = 0, stars = 0;
     float best = 0.0f;
     if (!(line >> index >> best >> stars) || index < 1 || index > PLAY_STAGE_COUNT ||
-        !ValidDistance(best) || stars < 0 || stars > 3)
+        !ValidDistance(best) || stars < 0 || stars > 3 || seen[index - 1])
     {
         return false;
     }
     save.bestTime[index - 1] = best;
     save.bestStars[index - 1] = stars;
+    seen[index - 1] = true;
     return true;
 }
 
-static bool ReadRecordLine(std::istringstream &line, SaveData &save)
+static bool ReadRecordLine(std::istringstream &line, SaveData &save, bool seen[])
 {
     int index = 0, lap = 0;
     float distance = 0.0f;
     if (!(line >> index >> distance >> lap) || index < 0 || index >= CHARACTER_COUNT ||
-        !ValidDistance(distance) || lap < 0)
+        !ValidDistance(distance) || lap < 0 || seen[index])
     {
         return false;
     }
     save.recordDistance[index] = distance;
     save.recordLap[index] = lap;
+    seen[index] = true;
     return true;
 }
 
@@ -56,6 +58,8 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
     SaveData loaded;
     int version = 1; // 판 번호가 없는 파일은 1판이다.
     bool versionSeen = false;
+    bool tutorialSeen = false, unlockedSeen = false, rabbitSeen = false, characterSeen = false;
+    bool stageSeen[PLAY_STAGE_COUNT]{}, recordSeen[CHARACTER_COUNT]{};
     std::string text;
     while (std::getline(file, text))
     {
@@ -70,32 +74,36 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
         }
         else if (key == "tutorialDone")
         {
-            if (!ReadFlag(line, loaded.tutorialDone)) { return false; }
+            if (tutorialSeen || !ReadFlag(line, loaded.tutorialDone)) { return false; }
+            tutorialSeen = true;
         }
         else if (key == "unlockedStages")
         {
-            if (!(line >> loaded.unlockedStages) || loaded.unlockedStages < 1 || loaded.unlockedStages > PLAY_STAGE_COUNT)
+            if (unlockedSeen || !(line >> loaded.unlockedStages) || loaded.unlockedStages < 1 || loaded.unlockedStages > PLAY_STAGE_COUNT)
             {
                 return false;
             }
+            unlockedSeen = true;
         }
         else if (key == "stage")
         {
-            if (!ReadStageLine(line, loaded)) { return false; }
+            if (!ReadStageLine(line, loaded, stageSeen)) { return false; }
         }
         else if (key == "rabbitUnlocked")
         {
-            if (!ReadFlag(line, loaded.rabbitUnlocked)) { return false; }
+            if (rabbitSeen || !ReadFlag(line, loaded.rabbitUnlocked)) { return false; }
+            rabbitSeen = true;
         }
         else if (key == "character")
         {
             int index = 0;
-            if (!(line >> index) || index < 0 || index >= CHARACTER_COUNT) { return false; }
+            if (characterSeen || !(line >> index) || index < 0 || index >= CHARACTER_COUNT) { return false; }
             loaded.character = static_cast<Character>(index);
+            characterSeen = true;
         }
         else if (key == "record")
         {
-            if (!ReadRecordLine(line, loaded)) { return false; }
+            if (!ReadRecordLine(line, loaded, recordSeen)) { return false; }
         }
         else { continue; } // 모르는 줄은 전부 건너뛴다.
         std::string extra;
@@ -103,8 +111,22 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
     }
     if (file.bad() || !file.eof()) { return false; }
 
-    if (version == 1)
+    if (version == SAVE_VERSION)
     {
+        // 2판 쓰기는 모든 항목을 남긴다. 줄 중간에서 잘린 파일은 읽어 둔 상태를 덮어쓰지 않는다.
+        if (!tutorialSeen || !unlockedSeen || !rabbitSeen || !characterSeen) { return false; }
+        for (bool seen : stageSeen) { if (!seen) { return false; } }
+        for (bool seen : recordSeen) { if (!seen) { return false; } }
+    }
+    else
+    {
+        if (!versionSeen)
+        {
+            bool hasStage = false;
+            for (bool seen : stageSeen) { hasStage = hasStage || seen; }
+            if ((!hasStage && !tutorialSeen && !unlockedSeen) || rabbitSeen || characterSeen) { return false; }
+            for (bool seen : recordSeen) { if (seen) { return false; } }
+        }
         loaded.rabbitUnlocked = false;
         loaded.character = Character::Monkey;
         for (int i = 0; i < CHARACTER_COUNT; ++i)
@@ -199,7 +221,16 @@ int RunSaveTest(const std::string &path)
         std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
         if (!condition) { ++failures; }
     };
-    std::filesystem::path file = std::filesystem::u8path(path);
+    // 사용자가 준 이름은 임시 경로의 기준으로만 쓴다. 기존 파일과 이름이 겹치면 그대로 둔다.
+    std::filesystem::path file = TempPrefix(std::filesystem::u8path(path));
+    file += "savetest-" + std::to_string(GetCurrentProcessId());
+    HANDLE reserved = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (reserved == INVALID_HANDLE_VALUE)
+    {
+        std::cerr << "SAVETEST FAILED (검사용 임시 파일 생성 실패)\n";
+        return 1;
+    }
+    CloseHandle(reserved);
     SaveData sample;
     sample.tutorialDone = true;
     sample.unlockedStages = 3;
@@ -231,7 +262,10 @@ int RunSaveTest(const std::string &path)
     check(ReadSaveFile(file, loaded) && SameSave(loaded, migrated), "저장 1판: 기록 보존, 새 항목 기본값, 모르는 줄 무시");
 
     for (const char *text : {"tutorialDone 1\nunlockedStages two\n", "version 2\nrecord 1 -10 2\n",
-                            "stage 1 22.0 4\n", "version 3\n", "unlockedStages 1.5\n"})
+                            "stage 1 22.0 4\n", "version 3\n", "unlockedStages 1.5\n",
+                            "version 2\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 3\nstage 2 47.25 2\nstage 3 0 0\n"
+                            "rabbitUnlocked 1\ncharacter 1\nrecord 0 311.75 2\n",
+                            "stage 1 31.4 3\nstage 1 0 0\n", "character 1\nrecord 0 311.75 2\n", ""})
     {
         { std::ofstream broken(file); broken << text; }
         SaveData kept = sample;

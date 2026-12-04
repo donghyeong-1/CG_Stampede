@@ -83,6 +83,12 @@
 
 ## 작업 로그 (최신순)
 
+### 2026-12-04 · Codex — W4 3차 확장 코드 리뷰와 버그 수정
+- 한 일: `4976019`를 `donghyeong-1/v3-rules`에 병합해 입력·경계 전환·저장·그리기를 검토했다. 무적 중 착지 실패의 진행 멈춤, 첫 입력 효과 누락, 크기 변경 후 좌표, 조준 상자와 강조, 메뉴 가장자리 클릭, 검사용 파일 보호, 손상 저장 판정을 고쳤다.
+- 변경 파일: `src/core/Game.cpp`·`Save.cpp`, `src/logic/AutoPlay.cpp`·`Picking.cpp`·`Simulation.cpp`, `src/main.cpp`, `src/ui/Menu.cpp`, `docs/reviews/code_review_v3.md`.
+- 검증: Release·Debug 경고 0, 자체 검증 98개, 저장 왕복과 꺾이는 길 검사 통과, 구조물 위반 0. 자동 플레이의 스테이지 1·2·3·훈련장 및 1 LRL 완주·체력과 시드 7의 첫 바퀴 기록은 기준과 일치한다. 검증 창 키보드 메시지로 토끼 선택과 기록 재시작 시드도 확인했다.
+- 다음 에이전트 참고: 두 창의 저장 덮어쓰기와 쓰기 실패 표시, 꺾는 동안의 물·먼지 위치 등은 리뷰에 적었다. 보고서 끝의 실제 조작과 효과음 확인이 남아 있다.
+
 ### 2026-12-04 밤 · Claude 작업자 W1-화면 — 574e100(기록 모드·토끼·절벽) 병합과 맞춤
 - 한 일: `refactor/course-style`(574e100)을 `donghyeong-1/v3-track`에 병합하고 충돌(`Game.h/.cpp`, `Scene.cpp`, 문서)을 양쪽 다 살려 풀었다.
   - 기록 모드 시작(`EnterRecord`)과 바퀴 넘어감에서 `ResetTurnBlend` + `SnapCamera`(새 바퀴 첫 구간 방향으로 바로). 바퀴가 넘어간 순간은 구간 변화로 바닥을 한 번 더 만들지 않는다. `TogglePause`의 `ClearInputBuffer`는 한 번만.

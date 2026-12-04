@@ -28,19 +28,19 @@ bool RayIntersectsAabb(const Ray &ray, const glm::vec3 &boxMin, const glm::vec3 
 
 void AnimalAabb(const Animal &animal, glm::vec3 &boxMin, glm::vec3 &boxMax)
 {
-    glm::vec3 center = animal.position + glm::vec3(0.0f, animal.halfSize.y, 0.0f);
+    glm::vec3 center = animal.position + glm::vec3(0.0f, animal.halfSize.y + animal.yOffset, 0.0f);
     boxMin = center - animal.halfSize;
     boxMax = center + animal.halfSize;
 }
 
 int PickAnimal(const GameState &state, const Ray &ray, bool limitRange)
 {
-    int best = -1;
+    const Animal *best = nullptr;
     float bestT = 1.0e9f;
     for (const Animal &animal : state.animals)
     {
         if (animal.id == state.player.mountedAnimalId) { continue; }
-        if (limitRange && glm::distance(animal.position, state.player.position) > JumpRange(state)) { continue; } // 원숭이 5.5m, 토끼 6.5m.
+        if (animal.yOffset < -6.0f) { continue; } // 그리기에서 생략한 동물은 고르지 않는다.
         glm::vec3 boxMin, boxMax;
         AnimalAabb(animal, boxMin, boxMax); // 동물 상자는 규칙 좌표(곧은 길)에 있다.
         // 꺾이는 길: 화면 레이는 월드 좌표다. 그릴 때 동물에 곱한 모델 행렬(구간 행렬 + 꺾는 연출)의 역행렬을 레이에 곱해
@@ -54,8 +54,10 @@ int PickAnimal(const GameState &state, const Ray &ray, bool limitRange)
         if (RayIntersectsAabb(local, boxMin, boxMax, t) && t < bestT)
         {
             bestT = t;
-            best = animal.id;
+            best = &animal;
         }
     }
-    return best;
+    // 클릭과 같은 가장 앞의 동물을 찾은 뒤 사거리를 확인해야 뒤에 가려진 동물을 강조하지 않는다.
+    if (!best || (limitRange && glm::distance(best->position, state.player.position) > JumpRange(state))) { return -1; }
+    return best->id;
 }

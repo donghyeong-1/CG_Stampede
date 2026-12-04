@@ -401,10 +401,13 @@ float DodgeDirection(const GameState &state, const Animal &animal, float lookAhe
 void ApplyHurt(GameState &state, HurtCause cause)
 {
     PlayerState &player = state.player;
-    if (player.respawnTimer > 0.0f || player.invincibleLeft > 0.0f) { return; }
+    bool invincible = player.invincibleLeft > 0.0f;
+    // 착지에 실패하면 무적 중에도 다시 태워야 한다. 조작할 동물이 없는 상태로 남겨 두지 않는다.
+    bool unmounted = cause == HurtCause::MissedJump && player.mountedAnimalId < 0;
+    if (player.respawnTimer > 0.0f || (invincible && !unmounted)) { return; }
     bool practiceFork = cause == HurtCause::Fork && state.playMode == PlayMode::Story && state.stageIndex == 0 && state.legIndex == 0;
     bool practice = state.tutorial.active || practiceFork;
-    if (!practice) { player.hp = std::max(0, player.hp - 1); } // 연습 구간은 체력을 유지한다.
+    if (!practice && !invincible) { player.hp = std::max(0, player.hp - 1); }
     ClearInputBuffer(state);
     player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
