@@ -81,15 +81,16 @@ static void DrawStatus(const GameState &state, float u)
     bool lit = mount && ready >= 1.0f && !player.abilityActive;
     DrawKey(screen, "Space", gx + gw + pad, fy - keyH * 0.5f, keyH, lit);
 
-    // 묘기: 하는 중이면 선반 오른쪽에 그 묘기의 키(Q 덤블링, E 춤)와 남은 시간 띠. 평소에는 기록 모드에서만 선반 아래에 작은 Q·E 키.
+    // 묘기: 하는 중이면 선반 바로 아래에 그 묘기의 키(Q 덤블링, E 춤)와 남은 시간 띠(위쪽 가운데 판과 겹치지 않게 아래로).
+    // 평소에는 기록 모드에서만 같은 자리에 작은 Q·E 키.
     if (player.trick != Trick::None && player.trickDuration > 0.0f)
     {
         float left = std::clamp(player.trickLeft / player.trickDuration, 0.0f, 1.0f);
-        float kh = u * 0.05f, kx = gx - pad + shelfW + u * 0.02f;
-        float kw = DrawKey(screen, player.trick == Trick::Tumble ? "Q" : "E", kx, fy - kh * 0.5f, kh);
-        float bx = kx + kw + u * 0.012f, bw = u * 0.09f, bh = u * 0.02f;
-        DrawRect(bx, fy - bh * 0.5f, bw, bh, {0.12f, 0.07f, 0.04f, 0.9f});
-        DrawRect(bx + bh * 0.18f, fy - bh * 0.32f, (bw - bh * 0.36f) * left, bh * 0.64f, UI_EMBER_LIGHT);
+        float kh = u * 0.046f, ky = fy + shelfH * 0.5f + u * 0.012f, kcy = ky + kh * 0.5f;
+        float kw = DrawKey(screen, player.trick == Trick::Tumble ? "Q" : "E", gx, ky, kh);
+        float bx = gx + kw + u * 0.012f, bw = u * 0.12f, bh = u * 0.02f;
+        DrawRect(bx, kcy - bh * 0.5f, bw, bh, {0.12f, 0.07f, 0.04f, 0.9f});
+        DrawRect(bx + bh * 0.18f, kcy - bh * 0.32f, (bw - bh * 0.36f) * left, bh * 0.64f, UI_EMBER_LIGHT);
     }
     else if (state.playMode == PlayMode::Record)
     {
@@ -251,7 +252,7 @@ static void DrawNextTag(const GameState &state, float w, float u)
         DrawPlank(tag, tagW, tagH, WoodTone::Light, 8);
         DrawIcon(tag, static_cast<int>(UiImage::Flag), -tagW * 0.3f, 0.0f, tagH * 0.75f);
         std::snprintf(text, sizeof(text), "%dm", static_cast<int>(std::lround(std::max(0.0f, state.stageLength - state.player.position.z))));
-        Ink(tag, text, tagW * 0.38f, -u * 0.032f, u * 0.048f, UI_INK, TextAlign::Right);
+        InkMid(tag, text, tagW * 0.5f - PlankTextInset(tagW, tagH), 0.0f, u * 0.048f, UI_INK, TextAlign::Right);
         return;
     }
     AnimalType counter = CounterAnimal(next->type);
@@ -268,7 +269,7 @@ static void DrawNextTag(const GameState &state, float w, float u)
     DrawAnimalIcon(tag, counter, -tagW * 0.11f, -icon * 0.5f, icon);
     if (matched) { DrawIcon(tag, static_cast<int>(UiImage::Check), -tagW * 0.11f + icon * 0.9f, icon * 0.26f, icon * 0.5f); } // 맞는 동물을 타고 있음.
     std::snprintf(text, sizeof(text), "%dm", static_cast<int>(std::lround(distance)));
-    Ink(tag, text, tagW * 0.42f, -u * 0.032f, u * 0.048f, warn ? UI_SCORCH_INK : UI_INK, TextAlign::Right);
+    InkMid(tag, text, tagW * 0.5f - PlankTextInset(tagW, tagH), 0.0f, u * 0.048f, warn ? UI_SCORCH_INK : UI_INK, TextAlign::Right);
 
     // 능력 쓸 때: 꼬리표 아래에 짧게 "지금" + Space 키 그림. 재사용 대기 중이면 모래시계 그림만.
     if (matched && !next->consumed && AbilityMoment(*mount, *next))
@@ -283,7 +284,7 @@ static void DrawNextTag(const GameState &state, float w, float u)
             // "지금" + Space 키 그림(키 이름을 문장에 쓰지 않고 키 그림으로 붙인다).
             float size = u * 0.05f, keyH = u * 0.05f;
             float textW = TextWidth("지금", size);
-            OutlinedLabel(below, "지금", -u * 0.06f, -size * 0.66f, size, UI_EMBER, TextAlign::Center);
+            OutlinedLabel(below, "지금", -u * 0.06f, TextTopForCenter(0.0f, size), size, UI_EMBER, TextAlign::Center);
             DrawKey(below, "Space", -u * 0.06f + textW * 0.5f + u * 0.012f, -keyH * 0.5f, keyH);
         }
     }
@@ -297,7 +298,7 @@ static void DrawNotice(const GameState &state, float w, float h, float u)
     float size = u * 0.048f, width = TextWidth(state.notice, size) + u * 0.08f, height = u * 0.08f;
     glm::mat4 strip = UiPivot(w * 0.5f, h * 0.2f, -1.5f);
     DrawUiRect(strip, -width * 0.5f, -height * 0.5f, width, height, {1.0f, 1.0f, 1.0f, alpha}, UiTexture(UiImage::Paper));
-    Ink(strip, state.notice, 0.0f, -size * 0.66f, size, {glm::vec3(UI_INK), alpha}, TextAlign::Center);
+    InkMid(strip, state.notice, 0.0f, 0.0f, size, {glm::vec3(UI_INK), alpha}, TextAlign::Center);
 }
 
 // 피해를 받은 순간: 화면 가장자리만 그을린 빨강으로 번졌다가 복귀할 때까지 옅어진다(가운데 길은 가리지 않는다).
@@ -416,7 +417,7 @@ void DrawTutorialPanel(const GameState &state)
     for (int i = 0; i < content.count; ++i)
     {
         float size = FitSize(content.lines[i], u * (i == 0 ? 0.046f : 0.03f), maxW);
-        Ink(paper, content.lines[i], left, y, size, i == 0 ? UI_INK : glm::vec4(glm::vec3(UI_INK), 0.8f));
+        Ink(paper, content.lines[i], left, y, size, UI_INK);
         y += i == 0 ? u * 0.07f : u * 0.045f;
     }
     if (showKeys)

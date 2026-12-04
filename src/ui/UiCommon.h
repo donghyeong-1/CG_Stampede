@@ -74,7 +74,8 @@ float UiHash(int n);
 // 판 번호 seed의 고정 기울기(-maxDegrees ~ +maxDegrees).
 float PlankTilt(int seed, float maxDegrees = 3.5f);
 
-// 글자(그림자 없음). frame 좌표계의 (x, y)가 정렬 기준점의 윗변. 그린 폭을 반환한다.
+// 판에 새긴 글자(그림자·테두리 없음): 같은 색을 짙게 한 글자를 바로 아래 1픽셀(큰 글자는 크기의 3%)에 먼저 깔아
+// 나무에 파인 자국처럼 보이게 한다. frame 좌표계의 (x, y)가 정렬 기준점의 윗변. 그린 폭을 반환한다.
 float Ink(const glm::mat4 &frame, const std::string &text, float x, float y, float size, const glm::vec4 &color,
           TextAlign align = TextAlign::Left);
 // 화면 좌표 글자(그림자 없음).
@@ -91,6 +92,10 @@ float InkMid(const glm::mat4 &frame, const std::string &text, float x, float cy,
              TextAlign align = TextAlign::Left);
 // 기록 모드 점수 글자("870점").
 std::string ScoreText(int score);
+
+// 판 가장자리에서 글자·그림을 시작할 수 있는 거리: 못 자리(못 가운데 + 반지름)에 못 하나만큼의 틈을 더한 값.
+// 모든 판이 이 값 하나로 왼쪽·오른쪽 여백을 둔다(못과 글자의 간격이 판마다 같다). board는 DrawPlank와 같은 뜻.
+float PlankTextInset(float width, float height, bool board = false);
 
 // 나무판 한 장: frame의 원점이 판 가운데. 판 아래·오른쪽에 두께(짙은 모서리)를 먼저 깔고, 나무 그림을 입히고,
 // seed에 따라 결·갈라진 틈을 덧그리고 양 끝에 못을 박는다. board = true면 여러 장을 이은 큰 판 그림.
