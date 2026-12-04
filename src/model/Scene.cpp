@@ -726,6 +726,35 @@ void DrawWorld(const GameState &state, float time, bool decorations)
                 else { DrawRabbitRider(seat, time, false); }
             }
         }
+        // 전시 장면 14·16(옆)·15(위): 네 동물(가젤·들소·코끼리·하마)을 z = 44부터 4.5m 간격으로(첫 갈림길 앞) 앞뒤로 세우고, 각 등에 원숭이 + 구한 아기 셋을
+        // 마름모로 태운다(V5 마름모 대형 확인용). 동물은 다리를 멈춘 자세로 그린다.
+        if (showcaseActive && showcaseViewIndex >= 14 && showcaseViewIndex <= 16)
+        {
+            GameState preview = state;
+            preview.animals.clear();
+            for (int i = 0; i < ANIMAL_TYPE_COUNT; ++i)
+            {
+                Animal animal = MakeAnimal(100 + i, static_cast<AnimalType>(i), -1.2f, 44.0f + 4.5f * static_cast<float>(i), 0.0f, 0);
+                animal.waiting = false;
+                preview.animals.push_back(animal);
+            }
+            const AnimalType babyTypes[3]{AnimalType::Elephant, AnimalType::Hippo, AnimalType::Gazelle};
+            for (const Animal &animal : preview.animals)
+            {
+                SetWorldBase(AnimalDrawBase(preview, animal)); // DrawBabies와 같은 구간 행렬.
+                DrawAnimal(animal, false, false);
+                DrawMonkey(RiderPosition(animal), time, false, MonkeyFace::Joy);
+                preview.player = PlayerState{};
+                preview.player.mountedAnimalId = animal.id;
+                preview.player.position = RiderPosition(animal);
+                preview.babyCount = 3;
+                for (int k = 0; k < 3; ++k)
+                {
+                    preview.babies[k] = {babyTypes[k], 0, 0, animal.position, true, -10.0f + static_cast<float>(k)};
+                }
+                DrawBabies(preview, time);
+            }
+        }
         // 전시 장면(--showcase): 아기 4종의 우는 모습(z=5.0)과 웃는 모습(z=1.5)을 앞줄·뒷줄로 늘어놓는다.
         if (showcaseActive && (showcaseViewIndex == 5 || showcaseViewIndex == 6))
         {
@@ -862,6 +891,15 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 13: // 원숭이 자세·표정 4가지와 탄 토끼를 정면 조금 위에서 가까이.
         eye = glm::vec3(0.6f, 1.7f, 9.8f);
         target = glm::vec3(0.6f, 0.75f, 5.0f);
+        break;
+    case 14: // 가젤·들소 등의 마름모 대형을 옆(+X)에서 낮게: 아기 발이 등 윗면에 닿는지.
+    case 16: // 코끼리·하마 등의 마름모 대형을 옆(+X)에서 낮게.
+        eye = glm::vec3(3.9f, view == 14 ? 2.0f : 2.6f, view == 14 ? 46.25f : 55.25f);
+        target = glm::vec3(-1.2f, view == 14 ? 1.3f : 1.7f, view == 14 ? 46.25f : 55.25f);
+        break;
+    case 15: // 네 동물 등의 마름모 대형을 바로 위에서: 네 자리가 등 안에 들어오는지.
+        eye = glm::vec3(-1.2f, 24.0f, 50.65f);
+        target = glm::vec3(-1.2f, 0.0f, 50.75f);
         break;
     case 11: // 묘기: 덤블링 중간 장면(코끼리 등 위 원숭이 가까이).
     case 12: // 묘기: 춤 중간 장면(코끼리 등 위 원숭이 가까이).

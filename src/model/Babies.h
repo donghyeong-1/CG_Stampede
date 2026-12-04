@@ -21,5 +21,19 @@ void DrawBabyBubbles(const GameState &state, float time);
 // size는 몸통 한 변(m). 지금 구간 행렬이 무엇이든 그 역행렬로 되돌려 넣으므로 호출하는 쪽의 구간 행렬을 바꾸지 않는다.
 void DrawBabyBubble(const glm::vec3 &tipWorld, AnimalType type, bool happy, float size, float alpha);
 
+// 탄 동물 등 위의 마름모 대형(원숭이·토끼 = 앞 꼭짓점, 지금 자리). 거리는 원숭이 자리(RiderPosition) 기준, 단위 m.
+struct BackSeats
+{
+    float sideX;     // 가운데 두 자리의 좌우 거리.
+    float midBack;   // 가운데 두 자리가 원숭이보다 뒤로 물러선 거리.
+    float rearBack;  // 뒤 꼭짓점이 원숭이보다 뒤로 물러선 거리.
+    float scale;     // 등에 앉은 아기의 크기(모델 배율).
+    float halfWidth; // 등 윗면의 반폭(검증용).
+    float backEnd;   // 등 윗면의 뒤 끝 z(동물 중심 기준, 음수. 검증용).
+};
+BackSeats BackSeatsFor(AnimalType type);
+// slot 0 = 가운데 왼쪽(+X), 1 = 가운데 오른쪽(-X), 2 = 뒤 꼭짓점. 원숭이 자리에서의 상대 위치(y = 0, 등 윗면 높이).
+glm::vec3 BackSeatOffset(const BackSeats &seats, int slot);
+
 // 검증(--proptest)용: nullptr이 아니면 DrawBaby가 OpenGL로 그리지 않고 각 상자의 모델 행렬을 boxes에 기록한다.
 void SetBabyBoxRecorder(std::vector<glm::mat4> *boxes);
