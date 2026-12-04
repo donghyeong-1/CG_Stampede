@@ -302,7 +302,16 @@
   | 메뉴 이동·결정·잠김, 카운트다운, 일시정지 | `menu_move`·`menu_select`·`menu_locked`, `countdown`, `pause` |
   | 주변음(불 + 바람) | 플레이·인트로 1, 메뉴 0.4, 일시정지 0(멈춤) |
 
-- 코드 위치: `src/audio/Sound.cpp:LoadWav`, `GetClip`, `Synthesize`, `MixBlock`, `SoftClip`, `MixThreadMain`, `OpenDevice`, `CloseDevice`, `StartVoice`, `PlaySfx`, `PlayHoof`, `SetAmbienceLevel`, `RunSoundTest`, `src/core/Game.cpp:UpdatePlaying`, `UpdateCreatureSounds`, `Watch`, `WatchState`, 복사는 `StampedeSettings.props`의 `CopyRuntimeAssets`
+- 배경 음악(V5): 곡 4개(`assets/sounds/music_menu·stage1·stage2·stage3.wav`, 16비트 모노 22,050Hz, 약 24초, 끝과 처음이 이어지게 손본 반복 곡, 최대 진폭 0.8)를 `enum class Music`으로 부른다. 섞개에 효과음 자리와 따로 **음악 자리(덱) 두 개**를 둔다. 덱 하나는 곡, 재생 위치, 겹쳐 넘어가는 비율 `fade`(0~1)와 그 목표를 가진다. 곡을 바꾸면(`PlayMusic`) 지금 곡의 덱은 목표 0, 다른 덱에 새 곡을 처음부터 목표 1로 올린다. `fade`는 표본마다 `1 / (0.6초 × 22,050)`씩 목표로 다가가므로 0.6초 동안 앞 곡은 줄고 새 곡은 커진다(크로스페이드). 두 곡은 서로 다른 소리라 그대로 더하면 겹치는 가운데에서 크기가 줄어든 것처럼 들리므로, 더할 때 `sin(fade × 90°)`를 곱한다(가운데에서 두 곡 모두 0.71 → 크기의 합이 일정한 "같은 힘" 크로스페이드). 곡이 끝에 닿으면 위치를 0으로 돌려 반복한다. 크기 = 표본 × `sin(fade × 90°)` × 음악 배율 × 0.22(`MUSIC_GAIN`, 효과음 0.5~0.85보다 낮게). 음악 배율은 `SetMusicLevel`의 목표 쪽으로 표본마다 0.015%씩(약 0.3초) 옮겨 가 딸깍 소리 없이 줄고 커진다.
+
+  | 화면 | 곡 | 음악 배율 |
+  |---|---|---|
+  | 타이틀·스테이지 선택 | `menu` | 1 |
+  | 인트로·플레이 | 그 스테이지 곡(훈련장 = `stage1`, 기록 모드 = 그 바퀴의 분위기 = `CurrentStage`의 바닥 번호) | 1, 안내 종이 0.55, 일시정지 0.4 |
+  | 결과 | 처음 1.6초는 스테이지 곡을 0.3으로 줄이고(성공·실패 소리가 들리게), 그 뒤 `menu` | 0.3 → 0.8 |
+
+  파일이 없으면 그 곡은 소리 없이 넘어가고(앞 곡만 줄인다), `--autoplay`·`--screen` 실행은 효과음과 함께 음악도 끈다. 전시 장면(`--showcase`)에서도 음악은 틀지 않는다. 곡을 고르는 일은 `Game.cpp:UpdateMusic`이 매 프레임 하고, 같은 곡이면 섞개가 그대로 이어 간다.
+- 코드 위치: `src/audio/Sound.cpp:LoadWav`, `GetClip`, `GetMusicClip`, `Synthesize`, `MixBlock`, `SoftClip`, `MixThreadMain`, `OpenDevice`, `CloseDevice`, `StartVoice`, `SwitchMusic`, `PlaySfx`, `PlayHoof`, `SetAmbienceLevel`, `PlayMusic`, `SetMusicLevel`, `RunSoundTest`, `src/core/Game.cpp:UpdatePlaying`, `UpdateCreatureSounds`, `UpdateMusic`, `StageMusic`, `Watch`, `WatchState`, 복사는 `StampedeSettings.props`의 `CopyRuntimeAssets`
 - 수업 내용과 닿는 부분: 소리는 없음. 상태 값 비교는 실습24의 상태 전환을 보는 방식과 같다. 표본 보간은 실습의 선형 보간(`a + (b − a) × t`)과 같은 식이다.
 - 받을 만한 질문과 답:
   - Q 소리 두 개가 동시에 나나? / A 난다. 표본마다 지금 나는 소리를 모두 더한 값을 장치에 넘긴다. 최대 12개(발굽은 그중 3개까지)다.
@@ -310,6 +319,7 @@
   - Q 왜 스레드를 쓰나? / A 장치는 23ms마다 다음 버퍼를 원한다. 게임 루프가 화면을 그리느라 늦으면 소리가 끊기므로, 버퍼 채우기는 기다렸다 채우기만 하는 별도 스레드가 맡는다. 장치의 알림 함수(callback) 안에서 `waveOutWrite`를 부르면 안 된다는 제약도 있어 이벤트 + 스레드로 했다.
   - Q 잠금(`mutex`) 없이 하면? / A 주 스레드가 소리를 넣는 순간 섞개가 같은 자리를 읽으면 반쯤 바뀐 값(가리키는 소리는 새것, 위치는 옛것)을 읽을 수 있다. 잠그는 동안은 한쪽만 만진다.
   - Q 파일이 없으면? / A 옛 소리와 예전에 그 소리를 빌려 쓰던 이름(메뉴, 카운트다운, 새 바퀴, 불 꺼짐 등)은 합성 소리로, 나머지는 소리 없이 넘어간다. `--soundtest`가 소리마다 "파일 / 합성 / 없음"을 출력한다.
+  - Q 곡을 바꿀 때 뚝 끊기지 않나? / A 덱 두 개로 0.6초 동안 겹쳐 넘어간다. `--soundtest`가 스테이지 1 곡에서 메뉴 곡으로 바꿔 두 곡이 함께 난 시간(약 0.58초, 버퍼 단위로 셈)과, 효과음 전부 + 주변음 + 음악을 함께 섞어도 내보낸 값이 1을 넘지 않는지 본다. 반복 이음매는 곡마다 마지막 표본과 첫 표본의 차(0.001~0.018)를 출력한다.
   - Q 표본율 변환이 거칠지 않나? / A 파일은 22,050Hz로 맞춰 들어오므로 보통은 변환하지 않는다. 다른 표본율은 가장 가까운 표본을 고르는 간단한 방식이라 높은 소리에 약간의 거친 소리가 생길 수 있다.
   - Q 검증 실행에서는? / A `--autoplay`와 `--screen` 실행은 `SetSoundMuted(true)`로 소리를 내지 않는다. `--soundtest`는 장치를 실제로 열되 출력 크기를 0으로 두어 소리 없이 2초 돌리고 닫는다.
 - 직접 확인하는 방법: `Stampede.exe --soundtest`(소리별 출처·길이·최대 진폭, 섞기 최대값, 발굽 자리 수, 장치 닫기). 귀로 듣는 확인은 사람 손 플레이 점검 항목이다.
