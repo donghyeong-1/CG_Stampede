@@ -6,9 +6,9 @@
  - paper.png                         튜토리얼 안내 종이(512×320). 찢긴 가장자리, 얼룩.
  - rope.png                          꼰 밧줄(512×32). 가로로 늘여 쓰고, 세로는 90° 돌려 쓴다.
  - chain.png                         잠긴 판에 두르는 사슬(512×48).
- - star.png, star_empty.png          결과 별(찍힌 별 / 빈 자리), heart.png, heart_empty.png 체력
+ - heart.png, heart_empty.png        체력
  - paw.png                           선택 표시 발자국, nail.png 못 머리
- - flag.png, hourglass.png           결과 별 기준(탈출, 시간). 체력 기준은 heart.png
+ - flag.png, hourglass.png           출구, 능력 재사용 대기
  - key.png                           키 그림 바탕(글자는 게임이 위에 쓴다)
  - monkey.png                        진행 길 위 원숭이 표시
  - icon_crack.png, icon_rock.png, icon_fire.png, icon_river.png   장애물 그림
@@ -290,32 +290,6 @@ def icon(name, draw_fn, size=128):
 
 def wobbly_polygon(points, rng, amount):
     return [(px + (rng.random() - 0.5) * amount, py + (rng.random() - 0.5) * amount) for px, py in points]
-
-
-def star_points(n, cx, cy, r_out, r_in, rot=-90):
-    pts = []
-    for i in range(n * 2):
-        r = r_out if i % 2 == 0 else r_in
-        a = math.radians(rot + i * 180 / n)
-        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    return pts
-
-
-def draw_star(filled):
-    def fn(d, S, im):
-        rng = random.Random(7 if filled else 8)
-        pts = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.46, S * 0.2), rng, S * 0.03)
-        if filled:
-            d.polygon(pts, fill=INK + (255,))
-            inner = wobbly_polygon(star_points(5, S / 2, S * 0.53, S * 0.38, S * 0.16), rng, S * 0.02)
-            d.polygon(inner, fill=EMBER_LIGHT + (255,))
-            hi = star_points(5, S * 0.47, S * 0.48, S * 0.18, S * 0.08)
-            d.polygon(hi, fill=(255, 224, 140, 255))
-        else:
-            d.polygon(pts, fill=INK + (110,))
-            inner = star_points(5, S / 2, S * 0.53, S * 0.36, S * 0.15)
-            d.polygon(inner, fill=(110, 80, 52, 150))
-    return fn
 
 
 def heart_points(S, scale=1.0):
@@ -873,8 +847,6 @@ def main():
     check_center_contrast("paper/INK", pp, INK, 1.00)
     rope("rope.png", 41)
     chain("chain.png")
-    icon("star.png", draw_star(True))
-    icon("star_empty.png", draw_star(False))
     icon("heart.png", draw_heart(True))
     icon("heart_empty.png", draw_heart(False))
     icon("paw.png", draw_paw)

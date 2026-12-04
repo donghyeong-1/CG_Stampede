@@ -13,7 +13,7 @@ extern GLuint waterTexture;
 enum class UiImage
 {
     PlankLight, PlankDark, BoardLight, BoardDark, Paper, Rope, Chain,
-    Star, StarEmpty, Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
+    Heart, HeartEmpty, Paw, Nail, Flag, Hourglass, Key, Monkey,
     IconCrack, IconRock, IconFire, IconRiver, Arrow,
     AnimalGazelle, AnimalBison, AnimalElephant, AnimalHippo, ShadeV, ShadeH,
     Rabbit, RabbitOops, SpeechTail, Check, Mouse, Dot, Ring, MonkeyGuide, MonkeyOops,

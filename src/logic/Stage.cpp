@@ -76,7 +76,6 @@ const StageDef STAGES[]{
         {0.62f, 0.38f, 0.26f}, // 산불 연기가 낀 하늘색.
         0,                     // 흙 바닥.
         {0.56f, 0.32f, 0.21f}, // 붉은 흙빛 절벽.
-        95.0f,
         // 화면: 연기 낀 낮 → 노을. 해가 출구 쪽 하늘에서 낮아지며 붉어진다.
         {0.45f, 0.48f, 0.58f}, {0.36f, 0.22f, 0.30f}, // 하늘 위쪽: 연기 낀 푸른 회색 → 노을의 보랏빛.
         {0.74f, 0.38f, 0.22f},                        // 노을 지평선.
@@ -108,7 +107,6 @@ const StageDef STAGES[]{
         {0.22f, 0.13f, 0.13f}, // 숲불이 비치는 붉은 밤 지평선.
         1,                     // 재 덮인 땅.
         {0.30f, 0.24f, 0.22f}, // 불탄 나무가 늘어선 어두운 벽.
-        108.0f,
         // 화면: 밤. 달빛은 약하고 불빛이 주인공이다. 주변광을 높여 길·동물·통나무는 항상 보이게 한다.
         {0.04f, 0.05f, 0.13f}, {0.05f, 0.05f, 0.12f}, // 짙은 밤하늘.
         {0.28f, 0.13f, 0.10f},
@@ -139,7 +137,6 @@ const StageDef STAGES[]{
         {0.66f, 0.50f, 0.44f}, // 해 뜨기 전 붉은 새벽 지평선.
         2,                     // 젖은 풀밭.
         {0.45f, 0.38f, 0.30f}, // 젖은 흙빛 절벽.
-        115.0f,
         // 화면: 새벽. 해가 출구 쪽 지평선에서 떠오르며 밝아진다.
         {0.30f, 0.34f, 0.52f}, {0.45f, 0.62f, 0.85f}, // 하늘 위쪽: 어스름 → 맑은 아침.
         {0.88f, 0.80f, 0.66f},                        // 금빛 아침 지평선.
@@ -179,7 +176,6 @@ const StageDef STAGES[]{
         {0.60f, 0.72f, 0.85f}, // 맑은 하늘.
         0,                     // 흙.
         {0.60f, 0.42f, 0.30f},
-        60.0f,
         // 화면: 밝은 낮 고정.
         {0.32f, 0.52f, 0.85f}, {0.32f, 0.52f, 0.85f},
         {0.60f, 0.72f, 0.85f},
@@ -556,7 +552,6 @@ static void BuildStageLayout(GameState &state)
         tutorial.lastMountId = state.player.mountedAnimalId;
         tutorial.lastMountX = state.animals[0].position.x;
     }
-    state.stars = 0;
     state.newRecord = false;
     state.newRabbitUnlock = false;
 }
@@ -689,13 +684,22 @@ int RescuedMask(const GameState &state)
     return mask;
 }
 
+bool StageBabyType(int stageIndex, int fork, AnimalType &type)
+{
+    if (stageIndex < 0 || stageIndex >= PLAY_STAGE_COUNT || stageIndex >= STAGE_COUNT) { return false; }
+    const StageDef &stage = STAGES[stageIndex];
+    size_t leg = static_cast<size_t>(fork) + 1; // 갈림길 fork를 지나 들어가는 구간.
+    if (fork < 0 || leg >= stage.legs.size() || !stage.legs[leg].hasBaby) { return false; }
+    type = stage.legs[leg].baby.type;
+    return true;
+}
+
 void ApplyClearToSave(GameState &state)
 {
     state.newRabbitUnlock = false;
     if (!state.resultSuccess || state.playMode != PlayMode::Story) { return; } // 실패한 판은 구한 아기도 남기지 않는다.
     SaveData &save = state.save;
     int mask = RescuedMask(state);
-    state.stars = CountBits(mask);
     if (state.stageIndex >= PLAY_STAGE_COUNT) // 훈련장.
     {
         save.tutorialDone = true;
@@ -707,7 +711,6 @@ void ApplyClearToSave(GameState &state)
     state.newRecord = save.bestTime[index] <= 0.0f || state.time < save.bestTime[index];
     if (state.newRecord) { save.bestTime[index] = state.time; } // 더 빠를 때만 갱신.
     save.rescued[index] |= mask;                                 // 한 번 구한 아기는 지워지지 않는다.
-    save.bestStars[index] = CountBits(save.rescued[index]);      // (화면 호환) 별 자리에 구한 수.
     if (!save.rabbitUnlocked && SavedRescueTotal(save) == PLAY_STAGE_COUNT * BABIES_PER_STAGE)
     {
         save.rabbitUnlocked = true;

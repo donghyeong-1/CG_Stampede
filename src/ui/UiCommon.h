@@ -45,8 +45,11 @@ std::string DistanceText(float distance);
 std::string LapText(int lap);
 std::string BestDistanceText(float distance);
 std::string RouteText(unsigned int seed);
-std::string RabbitStarsText(const SaveData &save);
+// 토끼 잠금 판의 구한 수 "n / 9"(저장에 남은 구한 아기, 전 스테이지 합).
+std::string RabbitRescueText(const SaveData &save);
 int CharacterImage(Character character, bool oops = false);
+// 아기 동물 얼굴 그림(UiImage 번호): 구했으면 웃는 얼굴, 아니면 우는 얼굴.
+int BabyFaceImage(AnimalType type, bool smile);
 
 // 동물 4종의 이름·능력·그림 색. HUD·메뉴·안내가 모두 이 표를 쓴다.
 struct AnimalInfo
@@ -63,7 +66,7 @@ int ObstacleImage(ObstacleType type);
 // 배치 기준 길이: 창 높이. 가로가 높이의 4/3보다 좁으면 가로 × 0.75.
 float UiUnit(int framebufferWidth, int framebufferHeight);
 
-// UI 시간(초). 판이 튀어나오는 이징·별 찍기 같은 작은 움직임에 쓴다. Game.cpp가 그리기 전에 넣는다.
+// UI 시간(초). 판이 튀어나오는 이징·아기 얼굴 찍기 같은 작은 움직임에 쓴다. Game.cpp가 그리기 전에 넣는다.
 void SetUiTime(float seconds);
 float UiTime();
 // 번호 n에서 0~1의 고정 값(매 프레임 같은 값). 판마다 다른 기울기·결 위치를 정한다.

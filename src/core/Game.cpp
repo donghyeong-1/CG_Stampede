@@ -141,7 +141,6 @@ static void ResetStage(int stageIndex)
     SnapCamera();
     gameState.paused = false;
     gameState.newRecord = false;
-    gameState.stars = 0;
     gameState.bestTime = gameState.stageIndex < PLAY_STAGE_COUNT ? gameState.save.bestTime[gameState.stageIndex] : 0.0f;
     shakeLeft = 0.0f;
     watched.valid = false;
@@ -216,10 +215,9 @@ static void TogglePause()
     PlaySfx(Sfx::Pause);
 }
 
-// 결과가 나온 순간 한 번: 별 계산·저장 기록 반영(logic의 ApplyClearToSave) → 파일 저장.
+// 결과가 나온 순간 한 번: 구한 아기·최고 기록을 저장 상태에 반영(logic의 ApplyClearToSave) → 파일 저장.
 static void FinishResult()
 {
-    gameState.stars = 0;
     gameState.newRecord = false;
     if (gameState.playMode == PlayMode::Record)
     {
@@ -228,7 +226,7 @@ static void FinishResult()
         return;
     }
     if (!gameState.resultSuccess) { return; }
-    ApplyClearToSave(gameState); // 별, 신기록 여부, 다음 스테이지 열기, 훈련장 완료 기록.
+    ApplyClearToSave(gameState); // 구한 아기, 신기록 여부, 다음 스테이지 열기, 훈련장 완료 기록.
     if (saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
 }
 
@@ -305,13 +303,11 @@ static void SetPreviewProgress(bool rabbitUnlocked)
     {
         gameState.save.bestTime[i] = PreviewTime(i);
         gameState.save.rescued[i] = (1 << BABIES_PER_STAGE) - 1;
-        gameState.save.bestStars[i] = BABIES_PER_STAGE;
     }
     if (!rabbitUnlocked) // 마지막 스테이지는 아직 깨지 않았다(아기 6마리).
     {
         gameState.save.bestTime[PLAY_STAGE_COUNT - 1] = 0.0f;
         gameState.save.rescued[PLAY_STAGE_COUNT - 1] = 0;
-        gameState.save.bestStars[PLAY_STAGE_COUNT - 1] = 0;
     }
     gameState.save.rabbitUnlocked = rabbitUnlocked;
 }
@@ -1006,7 +1002,7 @@ void DrawScene()
 
     // 5) UI: 직교 투영, 깊이 검사 끔, 블렌딩.
     BeginUi(gameState.framebufferWidth, gameState.framebufferHeight);
-    SetUiTime(elapsed); // 판이 튀어나오는 이징·흔들림·별 찍기에 쓰는 시간.
+    SetUiTime(elapsed); // 판이 튀어나오는 이징·흔들림·아기 얼굴 찍기에 쓰는 시간.
     switch (gameState.mode)
     {
     case GameMode::Title:

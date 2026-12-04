@@ -400,22 +400,23 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index, f
     float icon = std::min(row * 0.9f, r.w * 0.86f / static_cast<float>(std::max(count, 1)) * 0.92f), gap = icon * 0.08f;
     float x0 = -(icon * static_cast<float>(count) + gap * static_cast<float>(count - 1)) * 0.5f;
     for (int i = 0; i < count; ++i) { DrawAnimalIcon(card, types[i], x0 + (icon + gap) * static_cast<float>(i), row * 0.5f - icon * 0.5f, icon); }
-    // 4줄: 별 그림(왼쪽)과 최고 기록(오른쪽).
-    int stars = stage < PLAY_STAGE_COUNT ? state.save.bestStars[stage] : 0;
-    float star = row * 0.62f;
-    for (int i = 0; i < 3; ++i)
+    // 4줄: 이 스테이지의 아기 세 마리(갈림길 순서. 저장에 구해 둔 아기는 웃는 얼굴, 아직이면 우는 얼굴). 최고 기록은 1줄 오른쪽.
+    int rescued = stage < PLAY_STAGE_COUNT ? state.save.rescued[stage] : 0;
+    float face = row * 0.66f;
+    for (int i = 0; i < BABIES_PER_STAGE; ++i)
     {
-        UiImage image = i < stars ? UiImage::Star : UiImage::StarEmpty;
-        DrawIcon(card, static_cast<int>(image), left + star * 0.5f + static_cast<float>(i) * star * 1.05f, row * 1.5f, star, glm::vec4(1.0f),
-                 PlankTilt(seed * 3 + i, 10.0f));
+        AnimalType baby;
+        if (!StageBabyType(stage, i, baby)) { continue; }
+        DrawIcon(card, BabyFaceImage(baby, (rescued >> i) & 1), left + face * 0.5f + static_cast<float>(i) * face * 1.04f, row * 1.5f, face,
+                 glm::vec4(1.0f), PlankTilt(seed * 3 + i, 8.0f));
     }
     float best = stage < PLAY_STAGE_COUNT ? state.save.bestTime[stage] : 0.0f;
     if (best > 0.0f)
     {
         char text[32];
         std::snprintf(text, sizeof(text), "%.1f초", static_cast<double>(best));
-        float size = row * 0.3f;
-        Ink(card, text, hw - r.w * 0.07f, row * 1.5f - size * 0.66f, size, {glm::vec3(UI_INK), 0.85f}, TextAlign::Right);
+        float size = row * 0.3f; // 1줄 오른쪽(큰 번호 옆): 아래 줄의 아기 얼굴과 겹치지 않게.
+        Ink(card, text, hw - r.w * 0.07f, -hh + row * 0.5f - size * 0.66f, size, {glm::vec3(UI_INK), 0.85f}, TextAlign::Right);
     }
 }
 
@@ -434,7 +435,13 @@ static void DrawCharacterCard(const GameState &state, const Menu &menu, int inde
     float size = r.h * 0.27f, labelX = -r.w * 0.04f;
     glm::vec4 ink = item.locked ? UI_CREAM : UI_INK;
     Ink(card, item.text, labelX, -r.h * (item.locked ? 0.29f : 0.18f), size, ink);
-    if (item.locked) { Ink(card, RabbitStarsText(state.save), labelX, r.h * 0.09f, r.h * 0.18f, UI_CREAM); }
+    if (item.locked)
+    {
+        // 구한 수: 웃는 아기 얼굴 작은 그림 + "n / 9".
+        float baby = r.h * 0.26f;
+        DrawIcon(card, BabyFaceImage(AnimalType::Gazelle, true), labelX + baby * 0.5f, r.h * 0.2f, baby);
+        Ink(card, RabbitRescueText(state.save), labelX + baby * 1.15f, r.h * 0.2f - r.h * 0.18f * 0.66f, r.h * 0.18f, UI_CREAM);
+    }
     if (state.character == item.character)
     {
         DrawIcon(card, static_cast<int>(UiImage::Check), r.w * 0.35f, r.h * 0.26f, r.h * 0.23f);
@@ -586,6 +593,7 @@ static const char *FailLine(HurtCause cause)
     case HurtCause::Fire: return "불길은 코끼리로 껐어야지!";
     case HurtCause::Water: return "강에선 하마를 탔어야지!";
     case HurtCause::Fork: return EXTENSION_COPY.forkFail;
+    case HurtCause::Oncoming: return "마주 오는 애는 옆으로 피했어야지!";
     default: return nullptr;
     }
 }
@@ -686,66 +694,51 @@ void DrawResult(const GameState &state, float screenTime)
     }
     else if (success && !tutorial)
     {
-        // 2줄: 별 세 개(0.3초 뒤부터 0.35초 간격으로 도장처럼 찍힌다)와 오른쪽에 기록 숫자.
-        // 3줄: 별마다 바로 아래에 기준 그림. 깃발(탈출), 하트 STAR_HP_REQUIRED개(남은 체력), 모래시계 + 초(기준 시간).
-        // 별은 왼쪽부터 채우지 않고 바로 아래 기준을 채웠을 때만 채운다(위아래가 1:1로 맞아 어느 기준을 놓쳤는지 보인다).
-        float star = u * 0.1f, step = u * 0.115f;
-        int stamped = 0; // 지금까지 찍은 별 수. 딴 별끼리 차례로 찍히게 한다.
-        for (int i = 0; i < 3; ++i)
+        // 1줄: 제목, 오른쪽에 토끼 등장 도장.
+        // 2줄: 이 스테이지의 아기 세 마리(갈림길 순서). 이번 판에 구한 아기는 우는 얼굴 위에 웃는 얼굴이 도장처럼 찍히고
+        //      (0.3초 뒤부터 0.35초 간격), 지난 판에 구해 둔 아기는 조금 작은 웃는 얼굴, 못 구한 아기는 우는 얼굴 그대로.
+        // 3줄: 클리어 시간(왼쪽)과 새 기록 도장 또는 최고 기록(오른쪽). 4줄: 스테이지 이름과 남은 하트.
+        int saved = state.stageIndex < PLAY_STAGE_COUNT ? state.save.rescued[state.stageIndex] : 0;
+        float face = row * 0.86f, step = face * 1.14f;
+        int stamped = 0; // 지금까지 찍은 아기 수. 구한 아기끼리 차례로 찍히게 한다.
+        for (int i = 0; i < state.babyCount; ++i)
         {
-            float cx = left + star * 0.5f + static_cast<float>(i) * step, cy = rowCenter(1);
-            bool earned = i == 0 || (i == 1 ? state.player.hp >= STAR_HP_REQUIRED : state.time <= CurrentStage(state).starTime);
-            float appear = 0.3f + 0.35f * static_cast<float>(stamped);
-            if (earned) { ++stamped; }
-            float k = earned ? std::clamp((screenTime - appear) / 0.18f, 0.0f, 1.0f) : 1.0f;
-            k = 1.0f - (1.0f - k) * (1.0f - k); // 도장: 빠르게 내려와 부드럽게 멈춘다(ease-out).
-            float tilt = PlankTilt(i * 5 + 1, 12.0f);
-            DrawIcon(board, static_cast<int>(UiImage::StarEmpty), cx, cy, star, glm::vec4(1.0f), tilt);
-            if (earned && k > 0.0f)
+            const Baby &baby = state.babies[i];
+            int fork = std::clamp(baby.leg - 1, 0, BABIES_PER_STAGE - 1);
+            float cx = left + face * 0.5f + static_cast<float>(fork) * step, cy = rowCenter(1);
+            float tilt = PlankTilt(fork * 5 + 1, 8.0f);
+            if (baby.rescued)
             {
-                DrawIcon(board, static_cast<int>(UiImage::Star), cx, cy, star * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k}, tilt - 25.0f * (1.0f - k));
+                float appear = 0.3f + 0.35f * static_cast<float>(stamped++);
+                float k = std::clamp((screenTime - appear) / 0.18f, 0.0f, 1.0f);
+                k = 1.0f - (1.0f - k) * (1.0f - k); // 도장: 빠르게 내려와 부드럽게 멈춘다(ease-out).
+                if (k < 1.0f) { DrawIcon(board, BabyFaceImage(baby.type, false), cx, cy, face, {1.0f, 1.0f, 1.0f, 1.0f - k}, tilt); }
+                if (k > 0.0f)
+                {
+                    DrawIcon(board, BabyFaceImage(baby.type, true), cx, cy, face * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k},
+                             tilt - 25.0f * (1.0f - k));
+                }
             }
-            // 기준: 깃발(탈출), 하트 + "2+"(남은 체력), 모래시계 + "35초 안"(기준 시간). 놓친 기준은 옅게 그린다.
-            bool met = earned;
-            glm::vec4 tint(1.0f, 1.0f, 1.0f, met ? 1.0f : 0.3f);
-            glm::vec4 labelInk(glm::vec3(UI_INK), met ? 0.9f : 0.3f);
-            float iy = rowCenter(2), icon = u * 0.06f, labelSize = u * 0.03f;
-            if (i == 0) { DrawIcon(board, static_cast<int>(UiImage::Flag), cx, iy, icon, tint); }
-            if (i == 1)
-            {
-                DrawIcon(board, static_cast<int>(UiImage::Heart), cx - icon * 0.3f, iy, icon * 0.7f, tint);
-                std::snprintf(text, sizeof(text), "%d+", STAR_HP_REQUIRED);
-                inkCentered(text, cx + icon * 0.1f, iy, labelSize, labelInk, TextAlign::Left);
-            }
-            if (i == 2)
-            {
-                DrawIcon(board, static_cast<int>(UiImage::Hourglass), cx - icon * 0.3f, iy, icon * 0.85f, tint);
-                std::snprintf(text, sizeof(text), "%.0f초 안", static_cast<double>(CurrentStage(state).starTime));
-                inkCentered(text, cx + icon * 0.1f, iy, labelSize, labelInk, TextAlign::Left);
-            }
+            else if ((saved >> fork) & 1) { DrawIcon(board, BabyFaceImage(baby.type, true), cx, cy + face * 0.08f, face * 0.78f, glm::vec4(1.0f), tilt); }
+            else { DrawIcon(board, BabyFaceImage(baby.type, false), cx, cy, face, glm::vec4(1.0f), tilt); }
         }
-        // 오른쪽 열: 2줄 기록 숫자, 3줄 새 기록 도장 또는 최고 기록, 4줄 남은 하트.
-        float recordX = (left + 2.0f * step + star + right) * 0.5f;
         std::snprintf(text, sizeof(text), "%.1f초", static_cast<double>(state.time));
-        float timeSize = u * 0.075f;
-        timeSize = std::min(timeSize, timeSize * (right - recordX) * 1.8f / std::max(TextWidth(text, timeSize), 1.0f));
-        inkCentered(text, recordX, rowCenter(1), timeSize, UI_INK, TextAlign::Center);
-        // 1줄 오른쪽(제목 옆): 새 기록 도장 또는 최고 기록. 별 기준 그림과 겹치지 않는 자리.
+        inkCentered(text, left, rowCenter(2), u * 0.07f, UI_INK, TextAlign::Left);
         if (state.newRabbitUnlock)
         {
-            DrawResultStamp(board, EXTENSION_COPY.rabbitUnlock, right, rowCenter(0), u, screenTime - 0.5f, UI_SCORCH_INK);
+            DrawResultStamp(board, EXTENSION_COPY.rabbitUnlock, right, rowCenter(0), u, screenTime - 0.5f - 0.35f * static_cast<float>(stamped), UI_SCORCH_INK);
         }
-        else if (state.newRecord && screenTime > 1.4f)
+        if (state.newRecord && screenTime > 1.4f)
         {
             // 새 기록: 불씨색 도장이 크게 찍혔다가 제자리로.
             float k = std::clamp((screenTime - 1.4f) / 0.15f, 0.0f, 1.0f);
-            glm::mat4 stamp = board * UiPivot(right - u * 0.08f, rowCenter(0), -10.0f, 1.6f - 0.6f * k);
-            OutlinedLabel(stamp, "새 기록!", 0.0f, -u * 0.04f * 0.66f, u * 0.04f, {glm::vec3(UI_EMBER), k});
+            glm::mat4 stamp = board * UiPivot(right - u * 0.08f, rowCenter(2), -10.0f, 1.6f - 0.6f * k);
+            OutlinedLabel(stamp, EXTENSION_COPY.newRecord, 0.0f, -u * 0.04f * 0.66f, u * 0.04f, {glm::vec3(UI_EMBER), k});
         }
-        else if (state.bestTime > 0.0f)
+        else if (!state.newRecord && state.bestTime > 0.0f)
         {
             std::snprintf(text, sizeof(text), "최고 %.1f초", static_cast<double>(state.bestTime));
-            inkCentered(text, right, rowCenter(0), u * 0.032f, {glm::vec3(UI_INK), 0.75f}, TextAlign::Right);
+            inkCentered(text, right, rowCenter(2), u * 0.032f, {glm::vec3(UI_INK), 0.75f}, TextAlign::Right);
         }
         int hearts = StartHp(state);
         for (int i = 0; i < hearts; ++i)
