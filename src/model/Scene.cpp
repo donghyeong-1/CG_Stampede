@@ -384,6 +384,51 @@ static void DrawOncomers(const GameState &state, float time, bool decorations)
     }
 }
 
+// 묘기 변환 행렬: 진행도 u = 1 - trickLeft / trickDuration으로 탄 캐릭터(원숭이·토끼)를 움직인다.
+// DrawPlayerCharacter를 부르는 자리의 부모 행렬(PlayerDrawBase) 뒤에 곱해 모델 안쪽은 건드리지 않는다.
+static glm::mat4 PlayerTrickMatrix(const PlayerState &player)
+{
+    if (player.trick == Trick::None || player.trickLeft <= 0.0f || player.trickDuration <= 0.0f)
+    {
+        return glm::mat4(1.0f);
+    }
+    const float u = std::clamp(1.0f - player.trickLeft / player.trickDuration, 0.0f, 1.0f);
+    const glm::vec3 axisX(1.0f, 0.0f, 0.0f), axisY(0.0f, 1.0f, 0.0f), axisZ(0.0f, 0.0f, 1.0f);
+
+    if (player.trick == Trick::Tumble)
+    {
+        // 덤블링: 등 위로 0.9m 포물선으로 떠오르며 몸 중심을 피벗으로 X축 한 바퀴(360°) 회전하고 내려앉는다.
+        const glm::vec3 pivot = player.position + glm::vec3(0.0f, 0.35f, 0.0f);
+        const float lift = 4.0f * u * (1.0f - u) * 0.9f;
+        const float angle = 360.0f * u;
+        // 오른쪽부터 적용: 캐릭터 중심을 원점으로 옮기고(T) → X축 360° 회전(Rx) → 0.9m 높이를 더해 되돌린다(T).
+        return glm::translate(glm::mat4(1.0f), pivot + glm::vec3(0.0f, lift, 0.0f)) *
+               glm::rotate(glm::mat4(1.0f), glm::radians(angle), axisX) *
+               glm::translate(glm::mat4(1.0f), -pivot);
+    }
+
+    if (player.trick == Trick::Dance)
+    {
+        // 춤: 앞 72%는 좌우 흔들기(Z축 ±18°, 4박자)와 두 박자마다 통통 뛰기, 끝 28%는 제자리 한 바퀴 돌기(Y축 360°).
+        const float pi = 3.14159265f;
+        const float swayEnvelope = u < 0.72f ? 1.0f : std::clamp((1.0f - u) / 0.28f, 0.0f, 1.0f);
+        const float sway = std::sin(u * 4.0f * pi) * 18.0f * swayEnvelope;
+        const float hop = u < 0.72f ? std::abs(std::sin((u / 0.72f) * 2.0f * pi)) * 0.24f
+                                    : std::sin(((u - 0.72f) / 0.28f) * pi) * 0.22f;
+        const float spinT = std::clamp((u - 0.72f) / 0.28f, 0.0f, 1.0f);
+        const float spinEase = spinT * spinT * (3.0f - 2.0f * spinT);
+        const float spin = 360.0f * spinEase;
+        const glm::vec3 seat = player.position;
+        // 오른쪽부터 적용: 앉은 자리를 원점으로 옮기고(T) → 좌우 흔들기(Rz) → 제자리 한 바퀴 돌기(Ry) → 뜀 높이를 더해 되돌린다(T).
+        return glm::translate(glm::mat4(1.0f), seat + glm::vec3(0.0f, hop, 0.0f)) *
+               glm::rotate(glm::mat4(1.0f), glm::radians(spin), axisY) *
+               glm::rotate(glm::mat4(1.0f), glm::radians(sway), axisZ) *
+               glm::translate(glm::mat4(1.0f), -seat);
+    }
+
+    return glm::mat4(1.0f);
+}
+
 void DrawWorld(const GameState &state, float time, bool decorations)
 {
     const PlayerState &player = state.player;
@@ -466,8 +511,22 @@ void DrawWorld(const GameState &state, float time, bool decorations)
     bool blinkHidden = player.invincibleLeft > 0.0f && std::fmod(player.invincibleLeft * 10.0f, 2.0f) < 1.0f;
     if (!blinkHidden && player.position.y > -6.0f)
     {
-        SetWorldBase(PlayerDrawBase(state)); // 탄 동물과 같은 행렬.
-        DrawPlayerCharacter(state, time);    // 원숭이 또는 토끼(규칙 좌표로 그린다).
+        PlayerState trickPlayer = player;
+        if (showcaseActive && showcaseViewIndex == 11)
+        {
+            trickPlayer.trick = Trick::Tumble;
+            trickPlayer.trickDuration = 0.8f;
+            trickPlayer.trickLeft = 0.8f - std::fmod(time, 0.8f);
+        }
+        else if (showcaseActive && showcaseViewIndex == 12)
+        {
+            trickPlayer.trick = Trick::Dance;
+            trickPlayer.trickDuration = 1.6f;
+            trickPlayer.trickLeft = 1.6f - std::fmod(time, 1.6f);
+        }
+        // 오른쪽부터 적용: 묘기 변환(PlayerTrickMatrix) → 탄 동물·구간 행렬(PlayerDrawBase).
+        SetWorldBase(PlayerDrawBase(state) * PlayerTrickMatrix(trickPlayer));
+        DrawPlayerCharacter(state, time); // 원숭이 또는 토끼(규칙 좌표로 그린다).
     }
     if (showcaseActive && (showcaseViewIndex == 7 || showcaseViewIndex == 8 || showcaseViewIndex == 9))
     {
@@ -629,6 +688,11 @@ void ShowcaseCamera(int view, glm::vec3 &eye, glm::vec3 &target)
     case 10: // 마주 달려오는 동물과 바닥의 붉은 경고 띠.
         eye = glm::vec3(2.4f, 4.4f, 2.0f);
         target = glm::vec3(-1.1f, 1.0f, 13.0f);
+        break;
+    case 11: // 묘기: 덤블링 중간 장면(코끼리 등 위 원숭이 가까이).
+    case 12: // 묘기: 춤 중간 장면(코끼리 등 위 원숭이 가까이).
+        eye = glm::vec3(0.4f, 3.3f, 9.8f);
+        target = glm::vec3(-2.3f, 2.7f, 12.0f);
         break;
     default: // 뒤쪽 위에서 전체.
         eye = glm::vec3(1.5f, 12.5f, -4.0f);
