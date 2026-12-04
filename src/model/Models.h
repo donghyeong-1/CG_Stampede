@@ -29,9 +29,54 @@ void DrawExitMarker(float z, float halfWidth);
 
 // 협곡 양옆의 모양. Canyon: 바위 절벽 + 턱 위의 그을린 나무(스테이지 1). Forest: 낮은 둔덕 위에 불탄 나무가 촘촘히 줄지어 선 숲.
 enum class WallStyle { Canyon, Forest };
+
+// 절벽 덩어리 종류(plan_v3.md 4장). 덩어리 번호(index)와 구역 주제(WallTheme), 구간의 강약(WallReliefZone)으로 정한다.
+enum class WallBlockKind
+{
+    Basic,     // 기본: 두 층 절벽.
+    Stepped,   // 계단: 세 층으로 물러나는 단.
+    Pillar,    // 기둥: 절벽에서 조금 떨어져 선 바위 기둥(건너편에만).
+    Alcove,    // 움푹: 안으로 파인 자리와 그 안의 작은 것(덤불·그루터기·뼈).
+    Collapsed, // 무너짐: 비탈진 돌무더기로 된 낮은 벽.
+    Cave,      // 굴: 어두운 입구와 그 앞의 받침목(숲, 강기슭. 건너편에만).
+    Waterfall, // 폭포·물길: 벽을 타고 내리는 반투명 물(강기슭. 건너편에만).
+    Narrow,    // 좁은 목: 양쪽 벽이 길 가장자리까지 다가오고 높아짐(길 폭은 그대로).
+    Count
+};
+constexpr int WALL_BLOCK_KIND_COUNT = static_cast<int>(WallBlockKind::Count);
+
+// 구간별 절벽 주제: zStart ~ zEnd 구역의 덩어리 종류 가중치, 높이 배율, 색 밝기 치우침을 정한다.
+// weights[k]는 WallBlockKind k의 상대 가중치(합이 0이면 기본만). 구역 경계는 스테이지 4등분이나 실제 구간(legs)으로 넘긴다.
+struct WallTheme
+{
+    float zStart = 0.0f;
+    float zEnd = 0.0f;
+    float heightScale = 1.0f; // 아래층 높이 배율.
+    float upperScale = 1.0f;  // 위층 높이 배율.
+    float shadeBias = 1.0f;   // 벽 색 밝기 배율(wallColor에서 크게 벗어나지 않게 0.88~1.12 범위).
+    float weights[WALL_BLOCK_KIND_COUNT]{};
+};
+
+// 장애물 앞뒤의 절벽 강약 구역: 직전은 좁은 목(Narrow), 직후 복귀 지점은 무너짐(Collapsed).
+// avoidFeature가 true면 장애물 자리 ±2m 안에서 기둥·굴·폭포 같은 눈에 띄는 큰 모양을 피해 단순한 벽만 둔다.
+struct WallReliefZone
+{
+    float zStart = 0.0f;
+    float zEnd = 0.0f;
+    WallBlockKind forcedKind = WallBlockKind::Basic; // Basic이면 강제하지 않고 avoidFeature만 적용.
+    bool avoidFeature = false;
+};
+
 // zStart~zEnd가 스테이지 전체 범위(덩어리 모양의 기준)이고, 그중 visibleStart~visibleEnd에 걸친 덩어리만 그린다.
 void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style, float visibleStart,
                      float visibleEnd);
+
+// 구역별 절벽 주제를 정한다(SetWallFireZones와 같은 방식). count == 0이면 스테이지 길이를 4등분한 기본 주제를 쓴다.
+void SetWallThemes(const WallTheme *themes, int count);
+// 장애물 앞뒤 강약(좁은 목·무너짐)과 장애물 주변 큰 모양 회피 구역을 정한다.
+void SetWallReliefZones(const WallReliefZone *zones, int count);
+// 폭포 물줄기처럼 시간에 따라 움직이는 절벽 요소의 시각(초)을 넘긴다.
+void SetWallTime(float time);
 
 // 절벽 턱 위의 불타는 나무 위치. DrawCanyonWalls가 그리는 그을린 나무와 같은 자리이며, 불꽃 조각을 여기서 낸다.
 struct FireSpot
@@ -53,8 +98,12 @@ struct WallShape
     float treeZ;  // 협곡 턱 위 나무의 z(없으면 -1000).
 };
 constexpr float WALL_BLOCK_LENGTH = 5.0f;
-int CanyonWallBlockCount();                              // 스테이지 전체 덩어리 수(한쪽).
-WallShape CanyonWallBlockShape(int index, int sideIndex); // sideIndex 0 = -X(건너편), 1 = +X(카메라 쪽).
+int CanyonWallBlockCount();                                   // 스테이지 전체 덩어리 수(한쪽).
+WallShape CanyonWallBlockShape(int index, int sideIndex);     // sideIndex 0 = -X(건너편), 1 = +X(카메라 쪽).
+WallBlockKind CanyonWallBlockKind(int index, int sideIndex);  // 덩어리 (index, sideIndex)의 종류.
+// 검증(--proptest)용: 마지막 CanyonFireSpots 호출 기준, 스테이지 전체 덩어리(빈 자리 제외)의 종류별 개수를 센다.
+void CanyonWallKindCounts(int counts[WALL_BLOCK_KIND_COUNT]);
+const char *WallBlockKindName(WallBlockKind kind);
 // 검증(--proptest)용: 스테이지 전체의 절벽 덩어리(rocks)와 나무(trees) 상자를 그리지 않고 모델 행렬(단위 육면체 기준)로
 // 돌려준다. OpenGL을 부르지 않는다. 마지막 CanyonFireSpots 호출의 인자 기준.
 void CanyonWallBoxes(std::vector<glm::mat4> &rocks, std::vector<glm::mat4> &trees);
