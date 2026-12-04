@@ -937,12 +937,12 @@ static void TestInputBuffer()
     Run(spray, 0.08f, false, [](const GameState &) { return false; });
     waited = waited && !spray.obstacles[0].consumed;
     bool activated = Run(spray, 0.03f, false, [](const GameState &s) { return s.player.abilityActive; });
-    bool signaled = spray.obstacles[0].consumed && spray.notice == "불길을 껐다" && spray.player.bufferedAbilityLeft == 0.0f;
+    bool signaled = spray.obstacles[0].consumed && spray.obstacles[0].breakTime >= 0.0f && spray.notice.empty() && spray.player.bufferedAbilityLeft == 0.0f;
     spray.obstacles[0].consumed = false;
     spray.animals[0].speed = 0.0f;
     Run(spray, ABILITY_COOLDOWN + 0.5f, false, [](const GameState &) { return false; });
     Check(waited && activated && signaled && !spray.player.abilityActive && !spray.obstacles[0].consumed,
-          "입력 버퍼: 쿨다운 0.1초 전 Space는 준비 즉시 한 번 발동하고 능력·불 끄기·알림이 함께 바뀜");
+          "입력 버퍼: 쿨다운 0.1초 전 Space는 준비 즉시 한 번 발동하고 능력·불 끄기가 함께 바뀜(성공 알림은 없음)");
 
     GameState early = NewStage(0, true);
     early.player.abilityCooldownLeft = 0.3f;

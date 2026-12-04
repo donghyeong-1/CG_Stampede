@@ -237,8 +237,7 @@ static bool CheckCharge(GameState &state, const Animal &mount, Obstacle &rock)
     if (state.player.abilityActive && mount.type == AnimalType::Bison)
     {
         rock.consumed = true;
-        rock.breakTime = state.time;
-        Notify(state, "바위가 부서졌다");
+        rock.breakTime = state.time; // 성공은 알림 없이 소리와 파편 조각으로 알린다(plan_v4).
         return true;
     }
     ApplyHurt(state, HurtCause::Rock);
@@ -293,7 +292,6 @@ static void CheckHazards(GameState &state, Animal &mount)
         if (state.player.abilityActive && mount.type == AnimalType::Bison)
         {
             hazard.broken = true; // 들소 돌진은 통나무도 부순다.
-            Notify(state, "통나무가 부서졌다", 0.8f);
             continue;
         }
         ApplyHurt(state, HurtCause::Log);
@@ -309,9 +307,7 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
     {
         const Obstacle &next = state.obstacles[static_cast<size_t>(player.checkpoint)];
         if (mount.position.z - mount.halfSize.z <= next.position.z + next.halfSize.z + 1.0f) { break; }
-        ++player.checkpoint;
-        if (next.type == ObstacleType::Crack) { Notify(state, "균열을 넘었다"); }
-        if (next.type == ObstacleType::River) { Notify(state, "강을 건넜다"); }
+        ++player.checkpoint; // 넘은 것은 알림 없이 소리와 효과 조각으로 알린다.
     }
 }
 
@@ -562,8 +558,7 @@ bool UseAbility(GameState &state)
     case AnimalType::Bison:
     case AnimalType::Hippo: break;
     case AnimalType::Elephant:
-        if (SprayWater(state, *mount)) { Notify(state, "불길을 껐다"); }
-        else { Notify(state, "물이 안 닿았다", 0.8f); }
+        if (!SprayWater(state, *mount)) { Notify(state, "물이 안 닿았다", 0.8f); } // 불길이 꺼지면 알림 없이 연기로 보인다.
         break;
     }
     return true;
