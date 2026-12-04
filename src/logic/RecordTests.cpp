@@ -19,7 +19,8 @@ static SaveData ClearedStory()
 {
     SaveData save;
     save.unlockedStages = PLAY_STAGE_COUNT;
-    for (int &stars : save.bestStars) { stars = 3; }
+    for (float &best : save.bestTime) { best = 90.0f; }
+    for (int &mask : save.rescued) { mask = 0b111; }
     save.rabbitUnlocked = true;
     return save;
 }
@@ -228,7 +229,7 @@ static void TestRecordResult(int &failures)
     locked.unlockedStages = 2;
     bool byStage = RecordModeUnlocked(locked);
     locked.unlockedStages = 1;
-    locked.bestStars[0] = 1;
+    locked.bestTime[0] = 70.0f;
     Check(before && byStage && RecordModeUnlocked(locked), "기록 해금: 스테이지 1 클리어 뒤 열림", failures);
 }
 
@@ -263,17 +264,17 @@ static void TestRabbit(int &failures)
     BuildStage(clear, 2);
     clear.mode = GameMode::Result;
     clear.resultSuccess = true;
-    clear.save.bestStars[0] = clear.save.bestStars[1] = 3;
-    clear.player.hp = 1; // 이번에 별 2개를 받아 합계 8개.
+    clear.save.rescued[0] = clear.save.rescued[1] = 0b111;
+    clear.babies[0].rescued = clear.babies[1].rescued = true; // 이번에 2마리를 구해 합계 8마리.
     ApplyClearToSave(clear);
-    bool eight = !clear.save.rabbitUnlocked && !clear.newRabbitUnlock && clear.save.bestStars[2] == 2;
-    clear.player.hp = StartHp(clear);
+    bool eight = !clear.save.rabbitUnlocked && !clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 8;
+    clear.babies[2].rescued = true;
     ApplyClearToSave(clear);
-    bool nine = clear.save.rabbitUnlocked && clear.newRabbitUnlock && clear.save.bestStars[2] == 3;
-    clear.player.hp = 1;
+    bool nine = clear.save.rabbitUnlocked && clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 9;
+    for (Baby &baby : clear.babies) { baby.rescued = false; }
     ApplyClearToSave(clear);
-    Check(eight && nine && clear.save.rabbitUnlocked && !clear.newRabbitUnlock,
-          "토끼 해금: 별 8개는 잠김, 9개에서 처음 열리고 이후 기록이 낮아도 유지", failures);
+    Check(eight && nine && clear.save.rabbitUnlocked && !clear.newRabbitUnlock && SavedRescueTotal(clear.save) == 9,
+          "토끼 해금: 아기 8마리는 잠김, 9마리에서 처음 열리고 이후 구하지 못한 판이어도 유지", failures);
 }
 
 int RunRecordTests()

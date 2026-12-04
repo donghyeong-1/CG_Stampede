@@ -60,7 +60,12 @@ constexpr float RIVER_HALF_LENGTH = 3.0f;
 // 화면 흐름.
 constexpr float INTRO_TIME = 2.0f;      // 스테이지 소개 카드 시간. 뒤이어 3·2·1 카운트다운.
 constexpr float COUNTDOWN_TIME = 3.0f;
-constexpr int STAR_HP_REQUIRED = 2;     // 남은 체력이 이 값 이상이면 별 하나 추가.
+constexpr int STAR_HP_REQUIRED = 2;     // (화면 호환용, 규칙은 쓰지 않는다) 옛 별 기준 체력. 화면이 아기 얼굴로 바뀌면 지운다.
+
+// 아기 동물 구조(plan_v4 2.1).
+constexpr float BABY_RESCUE_RADIUS = 1.6f; // 탄 동물 중심이 아기에게 이 거리(xz) 안으로 지나가면 구한다.
+constexpr float BABY_SIDE_X = 2.4f;        // 아기가 서 있는 길가(벽 쪽)의 |x|.
+constexpr int BABY_SCORE = 30;             // 기록 모드에서 아기 한 마리를 구하면 받는 점수.
 
 // 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
 constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).

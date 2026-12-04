@@ -20,6 +20,17 @@ static TrackLegDef MakeLeg(float length, ObstacleType first, float firstZ, Obsta
     };
 }
 
+TrackLegDef WithHardSide(TrackLegDef leg, int hardTurn, const BabySpawn &baby, const std::vector<LogSpawn> &hardLogs,
+                         const std::vector<OncomerSpawn> &oncomers)
+{
+    leg.hardTurn = hardTurn;
+    leg.hasBaby = true;
+    leg.baby = baby;
+    leg.hardLogs = hardLogs;
+    leg.oncomers = oncomers;
+    return leg;
+}
+
 // 스테이지 선택 카드는 어느 길에서든 만날 수 있는 동물을 보여 준다.
 static StageDef WithStageAnimals(StageDef stage)
 {
@@ -49,9 +60,13 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 36.0f, 6.0f, {{0.3f, 14.0f}, {-2.4f, 48.0f}}),
-            MakeLeg(60.0f, ObstacleType::Crack, 19.0f, ObstacleType::Rock, 36.0f, 7.5f, {{2.4f, 11.0f}, {-2.4f, 45.0f}}),
-            MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {-2.4f, 49.0f}}),
-            MakeLeg(60.0f, ObstacleType::Crack, 22.0f, ObstacleType::Rock, 43.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 34.0f}, {0.0f, 53.0f}}),
+            // 험한 길(WithHardSide): 방향, 아기(종류, x, z), 더 놓는 통나무. 첫 갈림길은 장애물·동물이 같고 통나무 하나만 다르다.
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 19.0f, ObstacleType::Rock, 36.0f, 7.5f, {{2.4f, 11.0f}, {-2.4f, 45.0f}}),
+                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 39.0f}, {{-2.4f, 24.0f}}),
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Rock, 21.0f, ObstacleType::Crack, 36.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 45.0f}, {-2.4f, 49.0f}}),
+                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.5f}, {{2.4f, 27.0f}}),
+            WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 22.0f, ObstacleType::Rock, 43.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 34.0f}, {0.0f, 53.0f}}),
+                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 33.0f}, {{-2.4f, 27.5f}}),
         },
         {1.0f, 0.95f, 0.80f}, // 시작: 따뜻한 낮빛.
         {1.0f, 0.55f, 0.35f}, // 끝: 산불의 붉은빛(수업 조명 식으로 바꾼 뒤 화면 밝기에 맞춘 값).
@@ -78,9 +93,12 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(65.0f, ObstacleType::FireWall, 22.0f, ObstacleType::Crack, 41.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 50.0f}}),
-            MakeLeg(65.0f, ObstacleType::FireWall, 23.0f, ObstacleType::Rock, 40.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 50.0f}}),
-            MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {-2.4f, 54.0f}}),
-            MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 38.0f}, {0.0f, 61.0f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::FireWall, 23.0f, ObstacleType::Rock, 40.0f, 7.5f, {{2.4f, 12.0f}, {-2.4f, 50.0f}}),
+                         1, {AnimalType::Elephant, BABY_SIDE_X, 43.5f}, {{-2.4f, 37.0f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 24.0f, ObstacleType::FireWall, 39.0f, 7.5f, {{-2.4f, 12.5f}, {2.4f, 50.0f}, {-2.4f, 54.0f}}),
+                         -1, {AnimalType::Bison, -BABY_SIDE_X, 43.0f}, {{2.4f, 26.5f}}),
+            WithHardSide(MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 38.0f}, {0.0f, 61.0f}}),
+                         1, {AnimalType::Hippo, BABY_SIDE_X, 41.0f}, {{2.4f, 36.0f}}),
         },
         {0.50f, 0.58f, 0.85f}, // 밤: 약하고 푸른 달빛.
         {0.46f, 0.52f, 0.80f},
@@ -106,9 +124,12 @@ const StageDef STAGES[]{
         2.0f,
         {
             MakeLeg(70.0f, ObstacleType::River, 22.0f, ObstacleType::Rock, 44.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 58.0f}}),
-            MakeLeg(70.0f, ObstacleType::FireWall, 24.0f, ObstacleType::Crack, 43.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 56.0f}}),
-            MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {-2.4f, 61.0f}}),
-            MakeLeg(70.0f, ObstacleType::Rock, 24.0f, ObstacleType::Crack, 49.0f, 7.5f, {{2.4f, 13.0f}, {-2.4f, 39.0f}, {0.0f, 61.0f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::FireWall, 24.0f, ObstacleType::Crack, 43.0f, 7.5f, {{2.4f, 12.5f}, {-2.4f, 56.0f}}),
+                         1, {AnimalType::Hippo, BABY_SIDE_X, 47.5f}, {{-2.4f, 39.5f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 25.0f, ObstacleType::River, 44.0f, 7.5f, {{-2.4f, 13.5f}, {2.4f, 57.0f}, {-2.4f, 61.0f}}),
+                         1, {AnimalType::Elephant, -BABY_SIDE_X, 48.5f}, {{2.4f, 30.0f}}),
+            WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 24.0f, ObstacleType::Crack, 49.0f, 7.5f, {{2.4f, 13.0f}, {-2.4f, 39.0f}, {0.0f, 61.0f}}),
+                         -1, {AnimalType::Gazelle, BABY_SIDE_X, 42.0f}, {{2.4f, 36.0f}}),
         },
         {1.0f, 0.50f, 0.30f},  // 시작: 산불의 붉은빛.
         {0.85f, 0.92f, 1.0f},  // 끝: 산불에서 벗어난 새벽의 푸르고 밝은 빛.
@@ -237,8 +258,26 @@ static bool IsMirrored(const StageDef &stage, int leg, int turn)
 
 TrackLegDef StageLegForTurn(const StageDef &stage, int leg, int turn)
 {
-    const TrackLegDef &definition = stage.legs[static_cast<size_t>(leg)];
-    return IsMirrored(stage, leg, turn) ? MirrorLeg(definition) : definition;
+    return ResolveLeg(stage.legs[static_cast<size_t>(leg)], IsMirrored(stage, leg, turn), turn);
+}
+
+TrackLegDef ResolveLeg(const TrackLegDef &definition, bool mirrored, int turn)
+{
+    TrackLegDef result = mirrored ? MirrorLeg(definition) : definition;
+    // 험한 쪽이면 더 놓는 통나무를 합치고(z 순서 유지), 쉬운 쪽이면 마주 오는 동물과 아기를 뺀다.
+    bool hard = definition.hardTurn != 0 && turn == definition.hardTurn;
+    if (hard)
+    {
+        result.logs.insert(result.logs.end(), definition.hardLogs.begin(), definition.hardLogs.end());
+        std::sort(result.logs.begin(), result.logs.end(), [](const LogSpawn &a, const LogSpawn &b) { return a.z < b.z; });
+    }
+    else
+    {
+        result.oncomers.clear();
+        result.hasBaby = false;
+    }
+    result.hardLogs.clear();
+    return result;
 }
 
 float NextForkDistance(const GameState &state)
@@ -306,6 +345,21 @@ static Obstacle MakeObstacle(const ObstacleSpawn &spawn, float legStart)
     return obstacle;
 }
 
+// 구간 하나의 통나무를 놓는다. 그 구간에 있던 통나무는 지우고, 전체를 z 순서로 다시 맞춘다(DodgeDirection이 앞에서부터 본다).
+static void PlaceLegLogs(GameState &state, const TrackLegDef &leg, const TrackLeg &track)
+{
+    state.hazards.erase(std::remove_if(state.hazards.begin(), state.hazards.end(),
+                                       [&track](const Hazard &h) { return h.position.z >= track.zStart && h.position.z < track.zEnd; }),
+                        state.hazards.end());
+    for (const LogSpawn &log : leg.logs)
+    {
+        Hazard hazard;
+        hazard.position = {log.x, 0.0f, track.zStart + log.z};
+        state.hazards.push_back(hazard);
+    }
+    std::sort(state.hazards.begin(), state.hazards.end(), [](const Hazard &a, const Hazard &b) { return a.position.z < b.position.z; });
+}
+
 static void AddLegAnimals(GameState &state, const TrackLegDef &leg, int checkpoint)
 {
     float legStart = state.legs[state.legIndex].zStart;
@@ -333,11 +387,12 @@ void EnterNextLeg(GameState &state, int turn)
     state.legEntryCheckpoint = FirstObstacleInLeg(stage, state.legIndex);
     state.legEntryAnimal = riderMount.type;
 
-    // 구조물과 미니맵에 쓰던 왼쪽 길 예고를 선택한 길로 확정한다. 통나무 자리는 양쪽이 같다.
+    // 구조물과 미니맵에 쓰던 왼쪽 길 예고를 선택한 길로 확정한다. 통나무는 험한 쪽에 더 있으므로 이 구간 것을 새로 놓는다.
     for (size_t i = 0; i < leg.obstacles.size(); ++i)
     {
         state.obstacles[state.legEntryCheckpoint + i] = MakeObstacle(leg.obstacles[i], track.zStart);
     }
+    PlaceLegLogs(state, leg, track);
 
     // 탑승 동물만 경계를 지난다. x는 새 길의 가운데에서 다시 센다.
     riderMount.segment = state.legEntryCheckpoint;
@@ -411,14 +466,19 @@ static void BuildStageLayout(GameState &state)
     state.noticeLeft = 0.0f;
 
     // 지도에는 왼쪽 길 기준으로 전 구간을 놓고, 동물은 선택해서 들어온 구간에만 둔다.
+    // 아기는 험한 쪽 길가에 미리 놓는다(고르기 전에도 화면이 험한 쪽 예고에 그릴 수 있게).
     state.obstacles.clear();
     state.hazards.clear();
+    state.oncomers.clear();
+    state.babyCount = 0;
     float legStart = 0.0f;
     for (int i = 0; i < MAX_LEGS; ++i)
     {
         state.legs[i] = TrackLeg{};
+        state.hardTurn[i] = 0;
         if (i >= state.legCount) { continue; }
-        const TrackLegDef &leg = stage.legs[i];
+        const TrackLegDef &definition = stage.legs[i];
+        const TrackLegDef leg = i == 0 ? definition : StageLegForTurn(stage, i, -1);
         state.legs[i] = TrackLeg{legStart, legStart + leg.length, 0};
         for (const ObstacleSpawn &spawn : leg.obstacles)
         {
@@ -430,8 +490,22 @@ static void BuildStageLayout(GameState &state)
             hazard.position = {log.x, 0.0f, legStart + log.z};
             state.hazards.push_back(hazard);
         }
+        if (i > 0 && definition.hardTurn != 0)
+        {
+            state.hardTurn[i] = definition.hardTurn;
+            if (definition.hasBaby && state.babyCount < BABIES_PER_STAGE)
+            {
+                Baby &baby = state.babies[state.babyCount++];
+                baby = Baby{};
+                baby.type = definition.baby.type;
+                baby.leg = i;
+                baby.turn = definition.hardTurn;
+                baby.position = {definition.baby.x, 0.0f, legStart + definition.baby.z};
+            }
+        }
         legStart = state.legs[i].zEnd;
     }
+    for (int i = state.babyCount; i < BABIES_PER_STAGE; ++i) { state.babies[i] = Baby{}; }
 
     state.player = PlayerState{};
     state.player.hp = StartHp(state);
@@ -454,6 +528,16 @@ static void BuildStageLayout(GameState &state)
     state.newRabbitUnlock = false;
 }
 
+// 한 판을 새로 시작할 때 지우는 점수·구조 기록(기록 모드의 바퀴 전환에서는 이어 간다).
+static void ResetRunScore(GameState &state)
+{
+    state.rescueCount = 0;
+    state.trickCount = 0;
+    state.trickScore = 0;
+    state.score = 0;
+    state.speedScale = 1.0f;
+}
+
 void BuildStage(GameState &state, int stageIndex)
 {
     state.playMode = PlayMode::Story;
@@ -464,6 +548,7 @@ void BuildStage(GameState &state, int stageIndex)
     state.runSeed = 0;
     state.time = 0.0f;
     state.nextAnimalId = 0;
+    ResetRunScore(state);
     BuildStageLayout(state);
 }
 
@@ -486,6 +571,7 @@ void StartRecordRun(GameState &state, unsigned int seed)
     state.time = 0.0f;
     state.nextAnimalId = 0;
     state.paused = false;
+    ResetRunScore(state);
     BuildRecordLap(state, AnimalType::Bison);
 }
 
@@ -525,7 +611,7 @@ bool IsNewRecord(const GameState &state)
 
 bool RecordModeUnlocked(const SaveData &save)
 {
-    return save.unlockedStages >= 2 || save.bestStars[0] > 0;
+    return save.unlockedStages >= 2 || save.bestTime[0] > 0.0f;
 }
 
 void ApplyRecordToSave(GameState &state)
@@ -538,21 +624,38 @@ void ApplyRecordToSave(GameState &state)
     state.save.recordLap[index] = RecordLap(state);
 }
 
-int ComputeStars(const GameState &state)
+int CountBits(int mask)
 {
-    if (!state.resultSuccess) { return 0; }
-    int stars = 1; // 클리어.
-    if (state.player.hp >= STAR_HP_REQUIRED) { ++stars; }
-    if (state.time <= CurrentStage(state).starTime) { ++stars; }
-    return stars;
+    int count = 0;
+    for (int bit = 0; bit < BABIES_PER_STAGE; ++bit) { count += (mask >> bit) & 1; }
+    return count;
+}
+
+int SavedRescueTotal(const SaveData &save)
+{
+    int total = 0;
+    for (int mask : save.rescued) { total += CountBits(mask); }
+    return total;
+}
+
+int RescuedMask(const GameState &state)
+{
+    int mask = 0;
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.rescued) { mask |= 1 << (baby.leg - 1); } // 갈림길 i(0부터)를 지나 구간 i + 1에 있는 아기 = 비트 i.
+    }
+    return mask;
 }
 
 void ApplyClearToSave(GameState &state)
 {
     state.newRabbitUnlock = false;
-    if (!state.resultSuccess || state.playMode != PlayMode::Story) { return; }
+    if (!state.resultSuccess || state.playMode != PlayMode::Story) { return; } // 실패한 판은 구한 아기도 남기지 않는다.
     SaveData &save = state.save;
-    state.stars = ComputeStars(state);
+    int mask = RescuedMask(state);
+    state.stars = CountBits(mask);
     if (state.stageIndex >= PLAY_STAGE_COUNT) // 훈련장.
     {
         save.tutorialDone = true;
@@ -563,10 +666,9 @@ void ApplyClearToSave(GameState &state)
     save.unlockedStages = std::max(save.unlockedStages, std::min(index + 2, PLAY_STAGE_COUNT)); // 다음 스테이지를 연다.
     state.newRecord = save.bestTime[index] <= 0.0f || state.time < save.bestTime[index];
     if (state.newRecord) { save.bestTime[index] = state.time; } // 더 빠를 때만 갱신.
-    save.bestStars[index] = std::max(save.bestStars[index], state.stars); // 더 많을 때만 갱신.
-    int totalStars = 0;
-    for (int stars : save.bestStars) { totalStars += stars; }
-    if (!save.rabbitUnlocked && totalStars == PLAY_STAGE_COUNT * 3)
+    save.rescued[index] |= mask;                                 // 한 번 구한 아기는 지워지지 않는다.
+    save.bestStars[index] = CountBits(save.rescued[index]);      // (화면 호환) 별 자리에 구한 수.
+    if (!save.rabbitUnlocked && SavedRescueTotal(save) == PLAY_STAGE_COUNT * BABIES_PER_STAGE)
     {
         save.rabbitUnlocked = true;
         state.newRabbitUnlock = true;

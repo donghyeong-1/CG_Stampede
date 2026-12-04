@@ -17,7 +17,11 @@ void SetAutoPlayPath(const char *path)
 static int AutoPlayForkTurn(const GameState &state, AnimalType mountType)
 {
     size_t leg = static_cast<size_t>(CurrentLegIndex(state));
-    if (leg < autoPlayPath.size())
+    // easy / hard: 갈림길마다 쉬운 쪽 / 험한 쪽(state.hardTurn)을 고른다.
+    int hard = leg + 1 < static_cast<size_t>(MAX_LEGS) ? state.hardTurn[leg + 1] : 0;
+    if (hard != 0 && autoPlayPath == "easy") { return -hard; }
+    if (hard != 0 && autoPlayPath == "hard") { return hard; }
+    if (leg < autoPlayPath.size() && autoPlayPath != "easy" && autoPlayPath != "hard")
     {
         if (autoPlayPath[leg] == 'L') { return -1; }
         if (autoPlayPath[leg] == 'R') { return 1; }
@@ -43,6 +47,24 @@ static bool AbilityTime(const Animal &mount, const Obstacle &next)
     return false;
 }
 
+// 험한 길의 아기 쪽으로 붙는 조향 방향(x 이동 방향 +1/-1, 붙어 있거나 구할 아기가 없으면 0).
+// 아기 14m 앞부터 아기보다 1m 안쪽 줄(|x| ≈ 1.4)로 옮겨 가 구조 반경 안을 지난다.
+static float BabyDirection(const GameState &state, const Animal &mount)
+{
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        const Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || baby.leg != state.legIndex || state.legs[baby.leg].turn != baby.turn) { continue; }
+        float ahead = baby.position.z - mount.position.z;
+        if (ahead < -BABY_RESCUE_RADIUS || ahead > 14.0f) { continue; }
+        float goal = baby.position.x - (baby.position.x > 0.0f ? 1.0f : -1.0f);
+        float dx = goal - mount.position.x;
+        if (std::abs(dx) < 0.15f) { return 0.0f; }
+        return dx > 0.0f ? 1.0f : -1.0f;
+    }
+    return 0.0f;
+}
+
 void AutoPlayStep(GameState &state)
 {
     PlayerState &player = state.player;
@@ -58,7 +80,10 @@ void AutoPlayStep(GameState &state)
     if (!mount) { return; }
 
     // 조향: 앞쪽 통나무를 피한다. x 이동 = steerInput × STEER_RIGHT_SIGN 이므로 부호를 맞춘다.
-    player.steerInput = DodgeDirection(state, *mount, 8.0f) * STEER_RIGHT_SIGN;
+    // 피할 것이 없으면 험한 길의 아기 쪽으로 붙는다(피하기가 먼저다).
+    float direction = DodgeDirection(state, *mount, 8.0f);
+    if (direction == 0.0f) { direction = BabyDirection(state, *mount); }
+    player.steerInput = direction * STEER_RIGHT_SIGN;
     // 튜토리얼 조향 단계: 왼쪽(steerInput -1 → +X)으로, 다음에 오른쪽으로 조금씩 움직인다.
     if (state.tutorial.active && state.tutorial.step == TutorialStep::Steer && player.steerInput == 0.0f)
     {
@@ -459,8 +484,10 @@ static bool StageMatchesDefinition(const GameState &state, const StageDef &stage
 {
     size_t obstacleIndex = 0, hazardIndex = 0;
     float z = 0.0f;
-    for (const TrackLegDef &leg : stage.legs)
+    for (int legIndex = 0; legIndex < static_cast<int>(stage.legs.size()); ++legIndex)
     {
+        // 고르기 전의 지도는 왼쪽 길(험한 쪽이면 더 놓는 통나무까지) 기준이다.
+        const TrackLegDef leg = legIndex == 0 ? stage.legs[0] : StageLegForTurn(stage, legIndex, -1);
         for (const ObstacleSpawn &spawn : leg.obstacles)
         {
             if (obstacleIndex >= state.obstacles.size()) { return false; }
@@ -483,7 +510,7 @@ static void TestStageDef()
 {
     GameState state = NewGame();
     Check(state.stageIndex == 0 && &CurrentStage(state) == &STAGES[0] && StageMatchesDefinition(state, STAGES[0]),
-          "스테이지 정의: 길이·장애물·통나무와 첫 구간의 동물이 STAGES[0]과 일치");
+          "스테이지 정의: 길이·장애물·통나무(왼쪽 길)와 첫 구간의 동물이 STAGES[0]과 일치");
 }
 
 // ── 스테이지 2·3·훈련장, 장애물 규칙표, 튜토리얼, 별·저장 ──
@@ -506,6 +533,9 @@ struct BotRun
     float time = 0.0f;
     std::vector<HurtCause> hurts; // 피해 원인 순서(디버그 출력용).
     std::string path;             // 실제로 고른 갈림길 순서.
+    std::string hardPath;         // 갈림길마다 험한 쪽(L/R).
+    int rescued = 0;              // 구한 아기 수.
+    int savedMask = 0;            // 클리어 뒤 저장에 남은 이 스테이지의 구한 아기 비트.
 };
 
 // 스테이지별 봇 클리어: 안내 패널은 봇이 닫아 가며 진행한다(최대 300초).
@@ -531,6 +561,13 @@ static BotRun BotClear(int stageIndex)
     run.hp = state.player.hp;
     run.time = state.time;
     for (int leg = 1; leg <= state.legIndex; ++leg) { run.path += state.legs[leg].turn < 0 ? 'L' : 'R'; }
+    for (int leg = 1; leg < state.legCount; ++leg) { run.hardPath += state.hardTurn[leg] < 0 ? 'L' : 'R'; }
+    run.rescued = state.rescueCount;
+    if (state.mode == GameMode::Result)
+    {
+        ApplyClearToSave(state);
+        if (stageIndex < PLAY_STAGE_COUNT) { run.savedMask = state.save.rescued[stageIndex]; }
+    }
     return run;
 }
 
@@ -540,9 +577,9 @@ static void TestStageClears()
     {
         BotRun run = BotClear(stage);
         std::cout << "  스테이지 " << stage << " " << STAGES[stage].name << ": 봇 클리어 " << run.time << "초, 체력 " << run.hp
-                  << ", 별 기준 " << STAGES[stage].starTime << "초\n";
-        Check(run.success && run.hurts.empty() && run.hp == START_HP && run.time < STAGES[stage].starTime,
-              std::string("자동 플레이: ") + STAGES[stage].name + "을(를) 무피해로 별 기준 시간 안에 클리어");
+                  << ", 경로 " << run.path << ", 구한 아기 " << run.rescued << "\n";
+        Check(run.success && run.hurts.empty() && run.hp == START_HP,
+              std::string("자동 플레이: ") + STAGES[stage].name + "을(를) 무피해로 클리어");
     }
 }
 
@@ -836,14 +873,28 @@ static void TestForcedPaths()
 {
     for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
     {
-        for (const char *path : {"LLL", "RRR", "LRL", "RLR"})
+        for (const char *path : {"LLL", "RRR", "LRL", "RLR", "easy", "hard"})
         {
             SetAutoPlayPath(path);
             BotRun run = BotClear(stage);
+            std::string name = path;
+            // 지나간 갈림길 가운데 험한 쪽을 고른 수만큼 아기를 구한다(봇은 험한 길에서 항상 아기 쪽으로 붙는다).
+            int hardTaken = 0;
+            for (size_t i = 0; i < run.path.size() && i < run.hardPath.size(); ++i) { hardTaken += run.path[i] == run.hardPath[i] ? 1 : 0; }
+            std::string expectedPath = name;
+            if (name == "hard") { expectedPath = run.hardPath; }
+            if (name == "easy")
+            {
+                expectedPath = run.hardPath;
+                for (char &c : expectedPath) { c = c == 'L' ? 'R' : 'L'; }
+            }
             std::cout << "  스테이지 " << stage + 1 << " " << path << ": " << run.time << "초, 체력 " << run.hp
-                      << ", 실제 경로 " << run.path << ", 별 기준 " << STAGES[stage].starTime << "초\n";
-            Check(run.path == path && run.success && run.hurts.empty() && run.hp == START_HP && run.time < STAGES[stage].starTime,
-                  "자동 플레이: 스테이지 " + std::to_string(stage + 1) + " 경로 " + path + " 무피해 클리어");
+                      << ", 실제 경로 " << run.path << "(험한 쪽 " << run.hardPath << "), 구한 아기 " << run.rescued << "\n";
+            bool rescues = run.rescued == hardTaken && CountBits(run.savedMask) == run.rescued;
+            if (name == "hard") { rescues = rescues && run.rescued == BABIES_PER_STAGE; }
+            if (name == "easy") { rescues = rescues && run.rescued == 0 && run.savedMask == 0; }
+            Check(run.path == expectedPath && run.success && run.hurts.empty() && run.hp == START_HP && rescues,
+                  "자동 플레이: 스테이지 " + std::to_string(stage + 1) + " 경로 " + path + " 무피해 클리어, 험한 길에서만 아기 구조");
         }
     }
     SetAutoPlayPath(nullptr);
@@ -1019,43 +1070,104 @@ static void TestInputBuffer()
           "입력 버퍼: 정지 상태에서는 시간이 흐르지 않고, 재개 뒤 쌓아 둔 입력을 실행하지 않음");
 }
 
-static void TestStarsAndSave()
+// stageIndex 스테이지에서 험한 쪽으로 첫 갈림길을 지나 구간 1에 들어온 상태(통나무는 치운다).
+static GameState EnterHardLeg(int stageIndex)
 {
+    GameState state = NewStage(stageIndex, true);
+    int turn = state.hardTurn[1];
+    PlaceAtFork(state, -static_cast<float>(turn), AnimalType::Bison); // x 쪽 = turn × STEER_RIGHT_SIGN.
+    StepSimulation(state, DT);
+    state.hazards.clear();
+    return state;
+}
+
+// 탄 동물을 아기 3m 앞, x 줄에 둔다.
+static void PlaceBeforeBaby(GameState &state, const Baby &baby, float x)
+{
+    Animal *mount = FindAnimal(state, state.player.mountedAnimalId);
+    mount->position = {x, 0.0f, baby.position.z - 3.0f};
+    state.player.position = RiderPosition(*mount);
+    state.player.checkpoint = static_cast<int>(state.obstacles.size()); // 장애물은 다 지난 것으로 둔다.
+    for (Obstacle &obstacle : state.obstacles) { obstacle.consumed = true; }
+}
+
+static void TestBabies()
+{
+    // 배치: 스테이지마다 아기 3마리가 험한 쪽 구간 1·2·3에 하나씩, 험한 쪽은 왼쪽·오른쪽이 섞여 있다.
+    bool placed = true;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        GameState state = NewStage(stage, true);
+        int lefts = 0;
+        placed = placed && state.babyCount == BABIES_PER_STAGE;
+        for (int i = 0; i < state.babyCount; ++i)
+        {
+            const Baby &baby = state.babies[i];
+            placed = placed && baby.leg == i + 1 && baby.turn == state.hardTurn[i + 1] && !baby.rescued && !baby.missed &&
+                     baby.position.z > state.legs[baby.leg].zStart && baby.position.z <= state.legs[baby.leg].zEnd - FORK_LOOKAHEAD;
+            lefts += baby.turn < 0 ? 1 : 0;
+        }
+        placed = placed && lefts > 0 && lefts < BABIES_PER_STAGE;
+    }
+    Check(placed, "아기 배치: 스테이지마다 험한 쪽 구간에 3마리, 험한 방향은 왼쪽·오른쪽이 섞임");
+
+    // 곁을 지나가면 구하고, 피해를 받아도 구한 아기는 그대로다.
+    GameState nearRun = EnterHardLeg(1);
+    const Baby &target = nearRun.babies[0];
+    PlaceBeforeBaby(nearRun, target, target.position.x - (target.position.x > 0.0f ? 1.0f : -1.0f));
+    Run(nearRun, 3.0f, false, [](const GameState &s) { return s.babies[0].rescued; });
+    bool rescued = nearRun.babies[0].rescued && nearRun.babies[0].rescueTime > 0.0f && nearRun.rescueCount == 1;
+    ApplyHurt(nearRun, HurtCause::Log);
+    Run(nearRun, 3.0f, false, [](const GameState &s) { return s.player.respawnTimer <= 0.0f; });
+    Check(rescued && nearRun.babies[0].rescued && nearRun.rescueCount == 1 && RescuedMask(nearRun) == 1,
+          "아기 구조: 탄 동물이 1.6m 안으로 지나가면 구하고, 피해를 받아도 잃지 않음");
+
+    // 반대쪽 줄로 지나치면 못 구하고, 그 뒤에 곁으로 돌아와도 그 판에서는 못 구한다.
+    GameState farRun = EnterHardLeg(1);
+    const Baby &passed = farRun.babies[0];
+    PlaceBeforeBaby(farRun, passed, passed.position.x > 0.0f ? -2.5f : 2.5f);
+    Run(farRun, 3.0f, false, [](const GameState &s) { return s.babies[0].missed; });
+    bool missed = farRun.babies[0].missed && !farRun.babies[0].rescued;
+    Animal *mount = FindAnimal(farRun, farRun.player.mountedAnimalId);
+    mount->position = farRun.babies[0].position;
+    farRun.player.position = RiderPosition(*mount);
+    StepSimulation(farRun, DT);
+    Check(missed && !farRun.babies[0].rescued && farRun.rescueCount == 0, "아기 구조: 지나치면 그 판에서는 다시 와도 못 구함");
+
+    // 쉬운 쪽으로 들어가면 그 구간의 아기는 못 구한 것이 된다.
+    GameState easy = NewStage(0, true);
+    PlaceAtFork(easy, static_cast<float>(easy.hardTurn[1]), AnimalType::Bison);
+    StepSimulation(easy, DT);
+    StepSimulation(easy, DT);
+    Check(easy.legs[1].turn == -easy.hardTurn[1] && easy.babies[0].missed && !easy.babies[0].rescued,
+          "아기 구조: 쉬운 쪽 길로 가면 그 갈림길의 아기는 못 구함");
+}
+
+static void TestRescueSave()
+{
+    // 클리어한 판에서 구한 것만 남고, 한 번 남긴 것은 지워지지 않는다. 실패한 판은 남지 않는다.
     GameState state = NewStage(0);
     state.mode = GameMode::Result;
-    state.resultSuccess = true;
-    float limit = STAGES[0].starTime;
-    state.player.hp = START_HP;
-    state.time = limit - 1.0f;
-    int all = ComputeStars(state);
-    state.player.hp = 1;
-    int lowHp = ComputeStars(state);
-    state.player.hp = START_HP;
-    state.time = limit + 1.0f;
-    int slow = ComputeStars(state);
-    state.player.hp = 1;
-    int clearOnly = ComputeStars(state);
+    state.babies[0].rescued = true;
+    state.babies[2].rescued = true;
     state.resultSuccess = false;
-    int failed = ComputeStars(state);
-    Check(all == 3 && lowHp == 2 && slow == 2 && clearOnly == 1 && failed == 0,
-          "별: 클리어·체력·기준 시간 조합(3·2·2·1개, 실패 0개)");
-
-    // 저장: 클리어하면 다음 스테이지가 열리고, 더 나쁜 기록·별로는 덮어쓰지 않는다.
-    GameState save = NewStage(0);
-    save.mode = GameMode::Result;
-    save.resultSuccess = true;
-    save.player.hp = START_HP;
-    save.time = limit - 5.0f;
-    ApplyClearToSave(save);
-    bool unlocked = save.save.unlockedStages == 2 && save.save.bestTime[0] == limit - 5.0f && save.save.bestStars[0] == 3 && save.newRecord;
-    save.player.hp = 1;
-    save.time = limit + 5.0f;
-    ApplyClearToSave(save);
-    bool kept = save.save.bestTime[0] == limit - 5.0f && save.save.bestStars[0] == 3 && !save.newRecord && save.stars == 1 &&
-                save.save.unlockedStages == 2;
-    save.stageIndex = TUTORIAL_STAGE;
-    ApplyClearToSave(save);
-    Check(unlocked && kept && save.save.tutorialDone, "저장: 클리어 시 다음 스테이지 열림, 더 나쁜 기록·별로는 덮어쓰지 않음, 훈련장 완료 기록");
+    state.time = 70.0f;
+    ApplyClearToSave(state);
+    bool failedKept = state.save.rescued[0] == 0 && state.save.unlockedStages == 1 && state.save.bestTime[0] == 0.0f;
+    state.resultSuccess = true;
+    ApplyClearToSave(state);
+    bool saved = state.save.rescued[0] == 0b101 && state.stars == 2 && state.save.bestStars[0] == 2 &&
+                 state.save.unlockedStages == 2 && state.save.bestTime[0] == 70.0f && state.newRecord;
+    state.babies[0].rescued = state.babies[2].rescued = false;
+    state.babies[1].rescued = true;
+    state.time = 80.0f;
+    ApplyClearToSave(state);
+    bool merged = state.save.rescued[0] == 0b111 && state.stars == 1 && state.save.bestStars[0] == 3 &&
+                  state.save.bestTime[0] == 70.0f && !state.newRecord;
+    state.stageIndex = TUTORIAL_STAGE;
+    ApplyClearToSave(state);
+    Check(failedKept && saved && merged && state.save.tutorialDone,
+          "구조 저장: 실패한 판은 남지 않고, 클리어한 판의 아기만 비트로 더해지며 지워지지 않음, 훈련장 완료 기록");
 }
 
 int RunSelfTest()
@@ -1086,7 +1198,8 @@ int RunSelfTest()
     TestFork();
     TestMirroredLegs();
     TestInputBuffer();
-    TestStarsAndSave();
+    TestBabies();
+    TestRescueSave();
     failures += RunRecordTests();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";
     return failures;

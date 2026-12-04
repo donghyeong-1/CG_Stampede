@@ -311,6 +311,29 @@ static void UpdateCheckpoint(GameState &state, const Animal &mount)
     }
 }
 
+// 아기 동물 구조: 험한 길로 들어와 탄 동물이 아기 곁(BABY_RESCUE_RADIUS 안)을 지나가면 구한다.
+// 아기를 지나쳤거나 다른 쪽 길로 갔으면 그 판에서는 못 구한다(missed). 피해를 받아도 구한 아기는 그대로다.
+static void UpdateBabies(GameState &state, const Animal &mount)
+{
+    for (int i = 0; i < state.babyCount; ++i)
+    {
+        Baby &baby = state.babies[i];
+        if (baby.rescued || baby.missed || state.legIndex < baby.leg) { continue; }
+        if (state.legIndex > baby.leg || state.legs[baby.leg].turn != baby.turn)
+        {
+            baby.missed = true; // 쉬운 쪽으로 갔거나 이미 다음 구간이다.
+            continue;
+        }
+        if (HorizontalDistance(mount.position, baby.position) <= BABY_RESCUE_RADIUS)
+        {
+            baby.rescued = true;
+            baby.rescueTime = state.time;
+            ++state.rescueCount;
+        }
+        else if (mount.position.z > baby.position.z + BABY_RESCUE_RADIUS) { baby.missed = true; }
+    }
+}
+
 static void CheckFork(GameState &state, Animal &mount)
 {
     if (state.legIndex + 1 >= state.legCount) { return; }
@@ -637,6 +660,7 @@ static void UpdateSimulation(GameState &state, float dt)
         if (player.respawnTimer <= 0.0f)
         {
             UpdateCheckpoint(state, *mount);
+            UpdateBabies(state, *mount);
             CheckFork(state, *mount);
         }
     }

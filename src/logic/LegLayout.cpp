@@ -87,6 +87,19 @@ LegLayoutCheck CheckLegLayout(const TrackLegDef &leg, float startZ, AnimalType s
             if (log.z - Hazard{}.halfSize.z < FORK_SAFE_LENGTH) { check.gaps = false; }
         }
     }
+    // 아기: 길가(|x| = BABY_SIDE_X)에서 갈림길(출구) 안내 거리보다 앞, 시작 안전 거리보다 뒤.
+    // 같은 쪽 통나무가 앞뒤 5m 안에 있으면 피하면서 구할 수 없으므로 안 된다.
+    if (leg.hasBaby)
+    {
+        const BabySpawn &baby = leg.baby;
+        bool place = std::abs(std::abs(baby.x) - BABY_SIDE_X) < 0.01f && baby.z >= FORK_SAFE_LENGTH &&
+                     baby.z <= leg.length - FORK_LOOKAHEAD;
+        for (const LogSpawn &log : leg.logs)
+        {
+            if (log.x * baby.x > 0.0f && std::abs(log.x) > 1.0f && std::abs(log.z - baby.z) < 5.0f) { place = false; }
+        }
+        check.positions = check.positions && place;
+    }
     if (outgoingFork && !leg.obstacles.empty())
     {
         float returnZ = leg.length - FORK_LOOKAHEAD;

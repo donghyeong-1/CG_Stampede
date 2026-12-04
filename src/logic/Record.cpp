@@ -31,8 +31,8 @@ static unsigned int RecordLegSeed(unsigned int seed, int lap, int leg, int attem
 
 static int RecordTypeCount(int lap, const SaveData &save)
 {
-    bool clearedForest = save.unlockedStages >= 3 || save.bestStars[1] > 0 || save.bestStars[2] > 0;
-    if (lap >= 2 && save.bestStars[2] > 0) { return 4; }
+    bool clearedForest = save.unlockedStages >= 3 || save.bestTime[1] > 0.0f || save.bestTime[2] > 0.0f;
+    if (lap >= 2 && save.bestTime[2] > 0.0f) { return 4; }
     if (lap >= 1 && clearedForest) { return 3; }
     return 2;
 }
@@ -60,6 +60,32 @@ static TrackLegDef BasicRecordLeg(int lap)
     TrackLegDef leg{65.0f, {{ObstacleType::Crack, 18.0f}, {ObstacleType::Rock, 38.0f}}, {}, {{2.6f, 53.0f}}};
     PlaceRecordAnimals(leg, lap, lap < RECORD_SPARE_UNTIL_LAP);
     return leg;
+}
+
+// 갈림길 뒤 구간의 험한 쪽: 방향, 아기(마지막 고비 뒤, 자리가 없으면 첫 두 고비 사이), 고비 사이의 통나무 하나.
+static void AddRecordHardSide(std::mt19937 &random, TrackLegDef &leg)
+{
+    int hardTurn = RecordRandomInt(random, 0, 1) == 0 ? -1 : 1;
+    const ObstacleSpawn &first = leg.obstacles.front(), &last = leg.obstacles.back();
+    float firstBack = first.z + ObstacleHalfSize(first.type).z;
+    float lastBack = last.z + ObstacleHalfSize(last.type).z;
+    float babyZ = lastBack + 2.5f;
+    if (babyZ > leg.length - FORK_LOOKAHEAD)
+    {
+        const ObstacleSpawn &second = leg.obstacles[1];
+        babyZ = (firstBack + second.z - ObstacleHalfSize(second.type).z) * 0.5f;
+    }
+    float babyX = RecordRandomInt(random, 0, 1) == 0 ? -BABY_SIDE_X : BABY_SIDE_X;
+    const ObstacleSpawn &second = leg.obstacles[1];
+    int logLow = static_cast<int>(firstBack) + 4, logHigh = static_cast<int>(second.z - ObstacleHalfSize(second.type).z) - 3;
+    std::vector<LogSpawn> hardLogs;
+    if (logHigh >= logLow)
+    {
+        float logX = RecordRandomInt(random, 0, 1) == 0 ? -2.6f : 2.6f;
+        hardLogs.push_back({logX, static_cast<float>(RecordRandomInt(random, logLow, logHigh))});
+    }
+    auto babyType = static_cast<AnimalType>(RecordRandomInt(random, 0, ANIMAL_TYPE_COUNT - 1));
+    leg = WithHardSide(leg, hardTurn, {babyType, babyX, babyZ}, hardLogs);
 }
 
 static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int typeCount)
@@ -90,18 +116,23 @@ static TrackLegDef MakeRecordLeg(std::mt19937 &random, int lap, int index, int t
         leg.logs.push_back({x, z});
     }
     std::reverse(leg.logs.begin(), leg.logs.end());
+    if (index > 0) { AddRecordHardSide(random, leg); }
     return leg;
 }
 
 static bool RecordLegValid(const TrackLegDef &leg, int index)
 {
     // 시작 동물이 코끼리여도 갈아탈 동물까지 닿아야 한다.
+    // 쉬운 쪽과 험한 쪽(험한 쪽은 통나무·아기가 더 있다) 모두 검사한다. 첫 구간은 갈림길이 없어 왼쪽 정의 그대로다.
     bool outgoingFork = index + 1 < MAX_LEGS;
-    LegLayoutCheck left = CheckLegLayout(leg, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
-    if (!left.positions || !left.gaps) { return false; }
-    if (index == 0 || leg.sameBothWays) { return true; }
-    LegLayoutCheck right = CheckLegLayout(MirrorLeg(leg), FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
-    return right.positions && right.gaps;
+    for (int turn : {-1, 1})
+    {
+        if (index == 0 && turn > 0) { break; }
+        TrackLegDef side = index == 0 ? leg : ResolveLeg(leg, turn > 0 && !leg.sameBothWays, turn);
+        LegLayoutCheck check = CheckLegLayout(side, FORK_ENTRY_MARGIN, AnimalType::Elephant, true, outgoingFork);
+        if (!check.positions || !check.gaps) { return false; }
+    }
+    return true;
 }
 
 static TrackLegDef GenerateLeg(unsigned int seed, int lap, int index, int typeCount, RecordGenerationStats *stats)

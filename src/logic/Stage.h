@@ -25,7 +25,22 @@ struct LogSpawn
     float x, z;
 };
 
+// 험한 길의 아기 동물 하나(구간 안의 z, 길가의 x).
+struct BabySpawn
+{
+    AnimalType type;
+    float x, z;
+};
+
+// 험한 길의 마주 달려오는 동물 하나. 플레이어가 가까워지면 x 줄을 따라 -Z 쪽으로 달려온다.
+struct OncomerSpawn
+{
+    AnimalType type;
+    float x, z;
+};
+
 // 구간의 왼쪽 길 정의. z와 segment는 이 구간 안에서 0부터 센다.
+// 이 구간으로 들어오는 갈림길의 험한 쪽(hardTurn)에는 hardLogs·oncomers·baby를 더한다(StageLegForTurn이 합친다).
 struct TrackLegDef
 {
     float length;
@@ -33,6 +48,11 @@ struct TrackLegDef
     std::vector<AnimalSpawn> animals;
     std::vector<LogSpawn> logs;
     bool sameBothWays = false; // 맞바꾸면 아직 허용되지 않은 장애물이 나오는 구간.
+    int hardTurn = 0;          // 험한 길의 방향(-1 왼쪽, +1 오른쪽). 0이면 양쪽 차이 없음(첫 구간·훈련장).
+    std::vector<LogSpawn> hardLogs;        // 험한 쪽에만 더 놓는 통나무.
+    std::vector<OncomerSpawn> oncomers;    // 험한 쪽에만 나오는 마주 달려오는 동물.
+    bool hasBaby = false;                  // 험한 쪽 길가에 아기가 있다.
+    BabySpawn baby{AnimalType::Gazelle, 0.0f, 0.0f};
 };
 
 // 스테이지 한 판의 배치와 분위기. 규칙(src/logic)은 길이·장애물·동물·통나무를, 화면은 색·텍스처를 읽는다.
@@ -48,7 +68,7 @@ struct StageDef
     glm::vec3 skyColor;                   // 하늘(배경)·안개 색.
     int floorTexture;                     // 바닥 텍스처 번호(0 = 흙, 1 = 재 덮인 땅, 2 = 젖은 풀밭).
     glm::vec3 wallColor;                  // 절벽 바위 색.
-    float starTime;                       // 이 시간(초) 안에 클리어하면 별 하나.
+    float starTime;                       // (화면 호환용, 규칙은 쓰지 않는다) 옛 별 기준 시간. 화면이 아기 얼굴로 바뀌면 지운다.
 
     // ── 화면 전용(규칙은 읽지 않는다. src/model/Sky.cpp가 하늘·해·안개·불빛을 정할 때 읽는다) ──
     glm::vec3 skyTopStart, skyTopEnd;         // 하늘 위쪽 색(진행도 0 → 1). 아래쪽(지평선)은 skyColor → horizonEnd.
@@ -102,8 +122,15 @@ void ApplyRecordToSave(GameState &state);
 // 오른쪽 길을 만든다. 맞바꾼 장애물의 폭에 맞춰 그 뒤에 기다리는 동물 자리도 옮긴다.
 TrackLegDef MirrorLeg(const TrackLegDef &leg);
 
-// 지정한 구간의 왼쪽(-1) 또는 오른쪽(+1) 길 정의. 스테이지 1의 첫 갈림길은 두 길이 같다.
+// 지정한 구간의 왼쪽(-1) 또는 오른쪽(+1) 길 정의. 스테이지 1의 첫 갈림길은 장애물·동물이 같다.
+// 험한 쪽이면 hardLogs를 logs에 합치고 oncomers·baby를 남긴다. 쉬운 쪽이면 둘 다 비운다(hasBaby = false).
 TrackLegDef StageLegForTurn(const StageDef &stage, int leg, int turn);
+// 구간 정의 하나를 turn 쪽 길로 푼다(mirrored면 장애물을 짝으로 맞바꾼다). StageLegForTurn과 기록 모드 검사가 쓴다.
+TrackLegDef ResolveLeg(const TrackLegDef &definition, bool mirrored, int turn);
+
+// 험한 쪽으로 정해 둔 구간 정의(이야기 스테이지 표를 쓰기 쉽게 하는 도움 함수. 기록 모드 생성도 쓴다).
+TrackLegDef WithHardSide(TrackLegDef leg, int hardTurn, const BabySpawn &baby, const std::vector<LogSpawn> &hardLogs,
+                         const std::vector<OncomerSpawn> &oncomers = {});
 
 // 다음 갈림길까지 남은 거리(m). 마지막 구간이면 -1.
 float NextForkDistance(const GameState &state);
@@ -123,9 +150,14 @@ void SpawnHerd(GameState &state, int checkpoint);
 // 가운데 바위에 부딪힌 구간의 갈림길 20m 앞으로 돌아간다.
 void RespawnBeforeFork(GameState &state);
 
-// 이번 판의 별 수: 클리어 1개 + 남은 체력 ≥ STAR_HP_REQUIRED이면 1개 + 기록 ≤ starTime이면 1개. 실패면 0.
-int ComputeStars(const GameState &state);
+// 비트 마스크에서 켜진 비트 수(구한 아기 수).
+int CountBits(int mask);
+// 저장에 남은 구한 아기 수(전 스테이지 합, 0~9). 9이면 토끼가 열린다.
+int SavedRescueTotal(const SaveData &save);
+// 이번 판(기록 모드는 지금 바퀴)에서 구한 아기의 비트 마스크(비트 i = 갈림길 i의 아기).
+int RescuedMask(const GameState &state);
 
-// 클리어 결과를 state.save에 반영한다: 다음 스테이지 열기, 최고 기록·별은 더 좋은 값으로만 갱신,
-// 훈련장 클리어면 tutorialDone. state.stars·newRecord·bestTime도 함께 정한다. 파일 읽기·쓰기는 하지 않는다.
+// 클리어 결과를 state.save에 반영한다: 다음 스테이지 열기, 최고 기록은 더 빠를 때만 갱신, 구한 아기는 비트를 켜기만 한다
+// (9마리가 모이면 토끼가 열린다). 훈련장 클리어면 tutorialDone. 실패한 판은 아무것도 남기지 않는다.
+// state.stars(= 이번 판에 구한 수)·newRecord·bestTime도 함께 정한다. 파일 읽기·쓰기는 하지 않는다.
 void ApplyClearToSave(GameState &state);
