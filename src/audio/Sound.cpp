@@ -13,6 +13,7 @@ static constexpr float RATE = 22050.0f;
 static constexpr int BUFFER_SAMPLES = 512;       // 버퍼 하나 = 약 23ms.
 static constexpr int BUFFER_COUNT = 4;           // 4개를 돌려 가며 채운다(지연 약 0.1초).
 static constexpr int MAX_VOICES = 12;            // 동시에 나는 소리 수(주변음 제외). 넘치면 가장 오래 난 소리를 끊는다.
+static constexpr int MAX_HOOVES = 3;             // 발굽은 이만큼만 겹친다(넘치면 가장 오래된 발굽을 끊어 다른 소리 자리를 뺏지 않는다).
 static constexpr float MASTER = 0.8f;            // 전체 음량. 소리 몇 개가 겹쳐도 넘치지 않게 여유를 둔다.
 static constexpr float KNEE = 0.7f;              // 합친 값이 이보다 크면 tanh로 부드럽게 눌러 1을 넘지 않게 한다.
 static constexpr float TWO_PI = 6.2831853f;
@@ -53,6 +54,7 @@ struct Voice
     float step = 1.0f;     // 표본 하나마다 나아가는 양 = 재생 속도.
     float gain = 1.0f;
     bool active = false;
+    bool hoof = false;      // 발굽 소리(MAX_HOOVES로 따로 센다).
     unsigned int order = 0; // 시작 순서(가장 오래된 소리를 고를 때).
 };
 
@@ -353,15 +355,29 @@ static bool CloseDevice()
 }
 
 // 빈 자리에 소리를 넣는다. 자리가 없으면 가장 먼저 시작한 소리를 끊고 그 자리에 넣는다(mixLock을 잡은 채로 부른다).
-static void StartVoice(const Clip &clip, float gain, float pitch)
+// 발굽은 이미 MAX_HOOVES개가 나고 있으면 가장 오래된 발굽 자리를 쓴다.
+static void StartVoice(const Clip &clip, float gain, float pitch, bool hoof = false)
 {
-    Voice *slot = nullptr;
+    Voice *slot = nullptr, *oldestHoof = nullptr;
+    int hooves = 0;
     for (Voice &voice : voices)
     {
-        if (!voice.active) { slot = &voice; break; }
-        if (!slot || voice.order < slot->order) { slot = &voice; }
+        if (voice.active && voice.hoof)
+        {
+            ++hooves;
+            if (!oldestHoof || voice.order < oldestHoof->order) { oldestHoof = &voice; }
+        }
     }
-    *slot = Voice{&clip, 0.0, std::clamp(pitch, 0.25f, 4.0f), gain, true, ++voiceOrder};
+    if (hoof && hooves >= MAX_HOOVES) { slot = oldestHoof; }
+    else
+    {
+        for (Voice &voice : voices)
+        {
+            if (!voice.active) { slot = &voice; break; }
+            if (!slot || voice.order < slot->order) { slot = &voice; }
+        }
+    }
+    *slot = Voice{&clip, 0.0, std::clamp(pitch, 0.25f, 4.0f), gain, true, hoof, ++voiceOrder};
 }
 
 void PlaySfx(Sfx sfx, float gain, float pitch)
@@ -370,7 +386,8 @@ void PlaySfx(Sfx sfx, float gain, float pitch)
     const Clip &clip = GetClip(sfx);
     if (clip.samples.size() < 2 || !OpenDevice()) { return; }
     std::lock_guard<std::mutex> guard(mixLock);
-    StartVoice(clip, gain * SOUND_GAINS[static_cast<int>(sfx)], pitch);
+    bool hoof = sfx == Sfx::Hoof1 || sfx == Sfx::Hoof2 || sfx == Sfx::Hoof3;
+    StartVoice(clip, gain * SOUND_GAINS[static_cast<int>(sfx)], pitch, hoof);
 }
 
 // 0 ~ 1의 고른 난수(발굽 변화용).
@@ -472,6 +489,21 @@ int RunSoundTest()
     std::printf("섞기(동시 %d개 + 주변음, 2초): 누르기 전 최대 %.3f, 1을 넘은 표본 %llu개, 내보낸 최대 %.3f\n", MAX_VOICES,
                 static_cast<double>(peakBeforeClip), overflowSamples, static_cast<double>(peakOutput));
     if (peakOutput > 1.0f) { ++failures; }
+
+    // 발굽 10번을 한꺼번에: 발굽 자리는 MAX_HOOVES개를 넘지 않는다.
+    {
+        std::lock_guard<std::mutex> guard(mixLock);
+        for (Voice &voice : voices) { voice.active = false; }
+        const Clip &hoof = clips[static_cast<int>(Sfx::Hoof1)];
+        int hooves = 0;
+        if (hoof.samples.size() >= 2)
+        {
+            for (int i = 0; i < 10; ++i) { StartVoice(hoof, 1.0f, 1.0f, true); }
+            for (const Voice &voice : voices) { hooves += voice.active && voice.hoof ? 1 : 0; }
+            std::printf("발굽 10번 동시: 발굽 자리 %d개(최대 %d)\n", hooves, MAX_HOOVES);
+            if (hooves > MAX_HOOVES) { ++failures; }
+        }
+    }
 
     // 2) 실제 장치로 2초(출력 크기 0이라 소리는 나지 않는다): 열고, 스레드가 버퍼를 돌리고, 깨끗이 닫히는지.
     outputGain = 0.0f;
