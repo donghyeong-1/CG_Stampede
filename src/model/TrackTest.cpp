@@ -1,0 +1,272 @@
+#include "model/TrackTest.h"
+#include "logic/Camera.h"
+#include "logic/Picking.h"
+#include "logic/Stage.h"
+#include "model/Junction.h"
+#include "model/Scene.h"
+#include "model/Track.h"
+#include <cstdio>
+
+static int failures = 0;
+
+static void Check(bool ok, const char *name)
+{
+    std::printf("%s %s\n", ok ? "[ OK ]" : "[FAIL]", name);
+    if (!ok) { ++failures; }
+}
+
+// --testlegs와 같은 나누기: 스테이지를 같은 길이의 구간 4개로. turns는 갈림길 3번의 방향(0이면 아직 정하지 않음).
+static void SplitLegs(GameState &state, const int turns[3])
+{
+    state.legCount = MAX_LEGS;
+    for (int leg = 0; leg < MAX_LEGS; ++leg)
+    {
+        float length = state.stageLength;
+        state.legs[leg] = TrackLeg{length * static_cast<float>(leg) / MAX_LEGS, length * static_cast<float>(leg + 1) / MAX_LEGS,
+                                   leg == 0 ? 0 : turns[leg - 1]};
+    }
+}
+
+static bool Near(const glm::vec3 &a, const glm::vec3 &b)
+{
+    return glm::distance(a, b) < 1.0e-3f;
+}
+
+static void TestLegMatrix()
+{
+    GameState state;
+    BuildStage(state, 0);
+    const int turns[3]{-1, 1, -1};
+    SplitLegs(state, turns);
+    float zJ = state.legs[1].zStart;
+    glm::vec3 pivot(0.0f, 0.0f, zJ);
+    // 갈림길 지점은 앞 구간과 다음 구간의 행렬로 옮겨도 같은 자리(구간이 이어진다).
+    bool joined = Near(glm::vec3(LegMatrix(state, 0) * glm::vec4(pivot, 1.0f)), glm::vec3(LegMatrix(state, 1) * glm::vec4(pivot, 1.0f)));
+    // 왼쪽으로 꺾은 구간 1의 앞쪽은 +X, 다시 오른쪽으로 꺾은 구간 2는 +Z, 다시 왼쪽인 구간 3은 +X.
+    bool forward = Near(LegForward(state, 1), {1, 0, 0}) && Near(LegForward(state, 2), {0, 0, 1}) && Near(LegForward(state, 3), {1, 0, 0});
+    // 구간 1의 규칙 좌표 (x = 2, z = zJ + 5)는 갈림길에서 +X로 5m, 왼쪽(-Z 쪽)으로 2m.
+    bool point = Near(TrackToWorld(state, {2.0f, 0.0f, zJ + 5.0f}), {5.0f, 0.0f, zJ - 2.0f});
+    Check(joined && forward && point, "구간 행렬: 갈림길 지점이 이어지고 왼쪽 → 오른쪽 → 왼쪽으로 꺾인다");
+    // 정해지지 않은 갈림길은 점이 있는 쪽으로 미리 꺾어 본다.
+    state.legs[1].turn = 0;
+    bool assumed = Near(glm::vec3(PointLegMatrix(state, {-1.0f, 0.0f, zJ + 4.0f}) * glm::vec4(-1.0f, 0.0f, zJ + 4.0f, 1.0f)),
+                        {-4.0f, 0.0f, zJ - 1.0f}) &&
+                   !LegDecided(state, 1) && LegDecided(state, 0);
+    Check(assumed, "구간 행렬: 정해지지 않은 갈림길은 동물이 있는 쪽(x < 0 → 오른쪽)으로 그린다");
+}
+
+// 꺾인 구간에 동물 넷(탄 동물 + 셋)을 놓은 상태.
+static GameState PickingState(int turn, float &zMount)
+{
+    GameState state;
+    BuildStage(state, 0);
+    const int turns[3]{turn, -turn, turn};
+    SplitLegs(state, turns);
+    zMount = state.legs[1].zStart + 9.0f;
+    state.animals.clear();
+    state.animals.push_back(MakeAnimal(0, AnimalType::Bison, 1.0f, zMount, 0.0f, 0));
+    state.animals.push_back(MakeAnimal(1, AnimalType::Gazelle, -2.2f, zMount + 3.5f, 0.0f, 0));
+    state.animals.push_back(MakeAnimal(2, AnimalType::Elephant, 2.4f, zMount + 4.5f, 0.0f, 0));
+    state.animals.push_back(MakeAnimal(3, AnimalType::Hippo, -1.5f, zMount - 3.5f, 0.0f, 0));
+    state.player.mountedAnimalId = 0;
+    state.player.isJumping = false;
+    state.player.position = RiderPosition(state.animals[0]);
+    return state;
+}
+
+static void TestPicking()
+{
+    const int sizes[][2]{{1280, 720}, {800, 600}};
+    const char *names[2]{"피킹: 왼쪽으로 꺾인 구간에서 조준한 동물이 골라진다(창 2종)", "피킹: 오른쪽으로 꺾인 구간에서 조준한 동물이 골라진다(창 2종)"};
+    for (int t = 0; t < 2; ++t)
+    {
+        int turn = t == 0 ? -1 : 1;
+        float zMount = 0.0f;
+        GameState state = PickingState(turn, zMount);
+        ResetTurnBlend();
+        UpdateTurnBlend(state, 0.0f);
+        ResetCamera(glm::vec3(PlayerDrawBase(state) * glm::vec4(state.player.position, 1.0f)), PlayerLegYaw(state));
+        bool allMatch = true, straightMisses = true;
+        for (const auto &size : sizes)
+        {
+            glm::mat4 view = ViewMatrix(), projection = ProjectionMatrix(size[0], size[1]);
+            for (const Animal &animal : state.animals)
+            {
+                if (animal.id == state.player.mountedAnimalId) { continue; }
+                // 그릴 때와 같은 행렬로 동물 가운데를 월드로 옮겨 화면에 투영한다.
+                glm::vec3 center = animal.position + glm::vec3(0.0f, animal.halfSize.y, 0.0f);
+                glm::vec3 world = glm::vec3(AnimalDrawBase(state, animal) * glm::vec4(center, 1.0f));
+                glm::vec3 screen = glm::project(world, view, projection, glm::vec4(0, 0, size[0], size[1]));
+                Ray ray = ScreenRay(screen.x, static_cast<float>(size[1]) - screen.y, size[0], size[1]);
+                if (PickAnimal(state, ray, false) != animal.id) { allMatch = false; }
+                // 대조: 역행렬로 옮기지 않고 규칙 좌표의 상자와 바로 비교했다면 맞지 않아야 한다(검사가 의미 있는지).
+                glm::vec3 boxMin, boxMax;
+                AnimalAabb(animal, boxMin, boxMax);
+                float hit = 0.0f;
+                if (RayIntersectsAabb(ray, boxMin, boxMax, hit)) { straightMisses = false; }
+            }
+        }
+        Check(allMatch && straightMisses, names[t]);
+    }
+}
+
+// 상자(단위 육면체의 모델 행렬)들 가운데 점 eye를 품은 것이 있는가 / 선분 eye → target을 가로막는 것이 있는가.
+static bool InsideAny(const std::vector<glm::mat4> &inverses, const glm::vec3 &eye)
+{
+    for (const glm::mat4 &inverse : inverses)
+    {
+        glm::vec3 p = glm::vec3(inverse * glm::vec4(eye, 1.0f));
+        if (std::abs(p.x) < 0.5f && std::abs(p.y) < 0.5f && std::abs(p.z) < 0.5f) { return true; }
+    }
+    return false;
+}
+
+static bool BlockedAny(const std::vector<glm::mat4> &inverses, const glm::vec3 &eye, const glm::vec3 &target)
+{
+    for (const glm::mat4 &inverse : inverses)
+    {
+        // 상자 쪽 좌표로 선분을 옮겨(역행렬) 단위 상자와의 교차를 본다. 방향을 정규화하지 않으므로 t < 1이면 선분 안.
+        Ray ray;
+        ray.origin = glm::vec3(inverse * glm::vec4(eye, 1.0f));
+        ray.direction = glm::vec3(inverse * glm::vec4(target - eye, 0.0f));
+        float t = 0.0f;
+        if (RayIntersectsAabb(ray, glm::vec3(-0.5f), glm::vec3(0.5f), t) && t < 0.98f) { return true; }
+    }
+    return false;
+}
+
+// 지금 그리는 바위 상자(구간마다 거른 절벽 + 갈림길 바위)를 월드의 역행렬 목록으로.
+static void SceneRockInverses(const GameState &state, const std::vector<glm::mat4> &wallBoxes, std::vector<glm::mat4> &inverses)
+{
+    inverses.clear();
+    glm::mat4 bases[MAX_CLIP_BANDS + 1];
+    WorldClip clips[MAX_CLIP_BANDS + 1];
+    int count = WorldLegClips(state, true, bases, clips);
+    for (int i = 0; i < count; ++i)
+    {
+        for (const glm::mat4 &box : wallBoxes)
+        {
+            if (WorldClipAllows(clips[i], bases[i], glm::vec3(box[3]))) { inverses.push_back(glm::inverse(bases[i] * box)); }
+        }
+    }
+    for (int leg = 1; leg < state.legCount; ++leg)
+    {
+        if (std::abs(state.legs[leg].zStart - state.player.position.z) > 40.0f || !LegDecided(state, leg - 1)) { continue; }
+        std::vector<glm::mat4> junction;
+        JunctionBoxes(state, leg, junction);
+        for (const glm::mat4 &box : junction) { inverses.push_back(glm::inverse(LegMatrix(state, leg - 1) * box)); }
+    }
+}
+
+// 탄 동물을 갈림길 앞 22m부터 뒤 22m까지 7m/s로 달리게 하며 매 프레임 카메라를 검사한다. 위반 프레임 수를 돌려준다.
+static int SweepJunction(int stageIndex, int turn, float x, int &frames)
+{
+    GameState state;
+    BuildStage(state, stageIndex);
+    const int undecided[3]{0, 0, 0};
+    SplitLegs(state, undecided);
+    // 절벽 모양(덩어리·빈 자리)을 이 스테이지 기준으로 정한다(BuildStageWorld와 같은 순서, 바닥 정점은 만들지 않는다).
+    WallGap gaps[MAX_LEGS * 2];
+    SetWallGaps(gaps, JunctionWallGaps(state, gaps, MAX_LEGS * 2));
+    WallStyle style = CurrentStage(state).floorTexture == 1 ? WallStyle::Forest : WallStyle::Canyon;
+    CanyonFireSpots(CANYON_HALF_WIDTH, -30.0f, state.stageLength + 40.0f, style);
+    std::vector<glm::mat4> rocks, trees;
+    CanyonWallBoxes(rocks, trees);
+    rocks.insert(rocks.end(), trees.begin(), trees.end());
+
+    const float zJ = state.legs[1].zStart, speed = 7.0f, dt = 1.0f / 60.0f;
+    state.animals.clear();
+    state.animals.push_back(MakeAnimal(0, AnimalType::Bison, x, zJ - 22.0f, speed, 0));
+    state.player.mountedAnimalId = 0;
+    state.player.isJumping = false;
+    Animal &mount = state.animals[0];
+    auto followPoint = [&state]()
+    {
+        glm::vec3 target = state.player.position;
+        target.y = 1.3f + (std::max(target.y, 0.0f) - 1.3f) * 0.25f; // Game.cpp CameraTarget과 같은 식.
+        return glm::vec3(PlayerDrawBase(state) * glm::vec4(target, 1.0f));
+    };
+    state.player.position = RiderPosition(mount);
+    ResetTurnBlend();
+    UpdateTurnBlend(state, 0.0f);
+    ResetCamera(followPoint(), PlayerLegYaw(state));
+    std::vector<glm::mat4> inverses;
+    int bad = 0;
+    for (float z = mount.position.z; z < zJ + 22.0f; z += speed * dt)
+    {
+        mount.position.z = z;
+        state.player.position = RiderPosition(mount);
+        if (state.legs[1].turn == 0 && z >= zJ) { state.legs[1].turn = turn; } // 갈림길에 닿는 순간 정한다.
+        UpdateTurnBlend(state, dt);
+        FollowCamera(followPoint(), dt, PlayerLegYaw(state));
+        SceneRockInverses(state, rocks, inverses);
+        glm::vec3 eye = CameraEye();
+        glm::mat4 base = PlayerDrawBase(state);
+        glm::vec3 rider = glm::vec3(base * glm::vec4(state.player.position + glm::vec3(0.0f, 0.35f, 0.0f), 1.0f));
+        glm::vec3 body = glm::vec3(base * glm::vec4(mount.position + glm::vec3(0.0f, mount.halfSize.y, 0.0f), 1.0f));
+        // 가림은 원숭이(플레이어)로 본다. 길 가장자리의 동물 몸통 아래쪽은 원래 설계(카메라 쪽 절벽 높이 식)에서도 절벽 턱에 걸린다.
+        bool inside = InsideAny(inverses, eye), blocked = BlockedAny(inverses, eye, rider);
+        (void)body;
+        if (inside || blocked)
+        {
+            if (bad < 3)
+            {
+                std::printf("    stage %d turn %+d x %.1f z %.2f: %s eye(%.2f, %.2f, %.2f)\n", stageIndex + 1, turn, x, z,
+                            inside ? "camera inside rock" : "rider hidden", eye.x, eye.y, eye.z);
+            }
+            ++bad;
+        }
+        ++frames;
+    }
+    return bad;
+}
+
+static void TestCameraSweep()
+{
+    int totalBad = 0, totalFrames = 0;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        for (int turn : {-1, 1})
+        {
+            // 규칙은 닿는 순간 왼쪽 절반(x > 0)이면 왼쪽으로 꺾는다. 그 쪽 절반의 세 자리에서 지나간다.
+            float side = turn < 0 ? 1.0f : -1.0f;
+            for (float x : {0.8f, 2.0f, 3.2f})
+            {
+                int frames = 0;
+                totalBad += SweepJunction(stage, turn, side * x, frames);
+                totalFrames += frames;
+            }
+        }
+    }
+    std::printf("    camera sweep: %d frames, %d bad\n", totalFrames, totalBad);
+    Check(totalBad == 0, "카메라: 갈림길을 꺾는 동안 카메라가 바위 속에 들어가거나 원숭이·탄 동물이 가려지는 프레임이 없다");
+}
+
+static void TestTurnRate()
+{
+    // 같은 0.4초를 dt 1/30과 1/120으로 돌렸을 때 카메라 방향각이 거의 같아야 한다(1 - exp(-rate·dt) 보간).
+    float yaw[2]{};
+    const float steps[2]{1.0f / 30.0f, 1.0f / 120.0f}; // 둘 다 0.4초를 정확히 나눈다.
+    for (int i = 0; i < 2; ++i)
+    {
+        ResetCamera(glm::vec3(0.0f), 0.0f);
+        int count = static_cast<int>(std::lround(0.4f / steps[i]));
+        for (int k = 0; k < count; ++k) { FollowCamera(glm::vec3(0.0f), steps[i], -glm::half_pi<float>()); }
+        yaw[i] = CameraYaw();
+    }
+    float turned = yaw[1] / -glm::half_pi<float>();
+    std::printf("    yaw after 0.4s: dt 1/30 %.4f, dt 1/120 %.4f rad (turned %.0f%%)\n", yaw[0], yaw[1], turned * 100.0f);
+    Check(std::abs(yaw[0] - yaw[1]) < 1.0e-3f && turned > 0.93f, "카메라: 방향 보간이 프레임 속도와 무관하고 0.4초에 93% 넘게 돈다");
+}
+
+int RunTrackTest()
+{
+    failures = 0;
+    TestLegMatrix();
+    TestPicking();
+    TestTurnRate();
+    TestCameraSweep();
+    ResetCamera(glm::vec3(0.0f), 0.0f);
+    std::printf("%s (%d failed)\n", failures == 0 ? "TRACKTEST OK" : "TRACKTEST FAILED", failures);
+    return failures;
+}

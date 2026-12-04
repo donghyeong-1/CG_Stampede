@@ -10,6 +10,7 @@
 #include "model/Models.h"
 #include "model/Scene.h"
 #include "model/Sky.h"
+#include "model/Track.h"
 #include "render/Renderer.h"
 #include "ui/Hud.h"
 #include "ui/Menu.h"
@@ -35,6 +36,7 @@ static float panelTime = 0.0f;   // 튜토리얼 안내 패널이 떠 있은 시
 static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
+static std::string testLegPath;  // --testlegs: 갈림길 3번의 방향("LRL"). 비어 있으면 규칙이 정한 구간 그대로.
 
 // ── 저장 파일 ──
 // 형식(글자 파일, 줄마다 이름과 값. '#'으로 시작하는 줄은 주석):
@@ -207,13 +209,56 @@ static glm::vec3 CameraTarget()
     return target;
 }
 
+// --testlegs: 지금 스테이지를 같은 길이의 구간 4개로 나눠 state.legs를 덮어쓴다. 갈림길 방향은 아직 정하지 않고(turn = 0),
+// 플레이어가 갈림길에 닿는 순간 RevealTestTurns가 정한다(규칙 쪽이 "닿는 순간의 좌우 위치"로 정하는 것과 같은 때).
+// 규칙은 곧은 길 그대로 돈다. 구간 경계가 장애물·동물 위에 걸려도 그리기 검증용이라 상관없다.
+static void ApplyTestLegs()
+{
+    if (testLegPath.empty()) { return; }
+    const float length = gameState.stageLength;
+    gameState.legCount = MAX_LEGS;
+    for (int leg = 0; leg < MAX_LEGS; ++leg)
+    {
+        gameState.legs[leg] = TrackLeg{length * static_cast<float>(leg) / MAX_LEGS, length * static_cast<float>(leg + 1) / MAX_LEGS, 0};
+    }
+    gameState.legIndex = 0;
+}
+
+static void RevealTestTurns()
+{
+    if (testLegPath.empty()) { return; }
+    float z = gameState.player.position.z;
+    for (int leg = 1; leg < gameState.legCount; ++leg)
+    {
+        if (gameState.legs[leg].turn != 0 || z < gameState.legs[leg].zStart) { continue; }
+        char turn = leg - 1 < static_cast<int>(testLegPath.size()) ? testLegPath[static_cast<size_t>(leg - 1)] : 'L';
+        gameState.legs[leg].turn = (turn == 'R' || turn == 'r') ? 1 : -1;
+    }
+    gameState.legIndex = LegOf(gameState, z);
+}
+
+// 카메라가 따라갈 월드 점(규칙 좌표의 추적점을 탄 동물의 구간 행렬로 옮긴 것)과 방향각.
+static glm::vec3 CameraTargetWorld()
+{
+    return glm::vec3(PlayerDrawBase(gameState) * glm::vec4(CameraTarget(), 1.0f));
+}
+
+// 카메라를 보간 없이 바로 옮긴다(시작·재시작·복귀처럼 순간 이동한 때. 지수 보간으로 쓸려 가지 않게).
+static void SnapCamera()
+{
+    UpdateTurnBlend(gameState, 0.0f);
+    ResetCamera(CameraTargetWorld(), PlayerLegYaw(gameState));
+}
+
 // stageIndex 스테이지를 처음 상태로 만들고, 그 스테이지의 바닥·불 위치를 다시 준비한다.
 static void ResetStage(int stageIndex)
 {
     BuildStage(gameState, stageIndex); // 훈련장이면 튜토리얼 상태를 켜고 첫 안내 패널을 연다.
+    ApplyTestLegs();
     BuildStageWorld(gameState);
     ClearParticles();
-    ResetCamera(CameraTarget());
+    ResetTurnBlend();
+    SnapCamera();
     gameState.paused = false;
     gameState.newRecord = false;
     gameState.stars = 0;
@@ -387,6 +432,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     autoPlay = options.autoPlay;
     saveEnabled = !autoPlay && options.screen.empty();
     autoStage = options.stage >= 0 ? options.stage : 0;
+    testLegPath = options.testLegs;
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     if (!autoPlay) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
@@ -567,6 +613,7 @@ static void UpdatePlaying(float dt)
     const WatchState before = watched;
 
     StepSimulation(gameState, dt);
+    RevealTestTurns();
 
     const WatchState now = Watch();
     watched = now;
@@ -576,6 +623,7 @@ static void UpdatePlaying(float dt)
     Sfx sound = Sfx::Count; // 한 프레임에 여러 일이 겹치면 뒤에 검사한 것(더 중요한 것)이 이긴다.
 
     if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
+    if (mount) { SetParticleLeg(LegOf(gameState, mount->position.z)); } // 아래 흙먼지 조각은 탄 동물의 구간에서 생긴다.
     if (mount && before.player.mountedAnimalId < 0 && before.player.isJumping)
     {
         BurstDust(mount->position, 10, 0.8f); // 점프 착지.
@@ -617,7 +665,11 @@ static void UpdatePlaying(float dt)
     }
     PlaySfx(sound);
 
-    FollowCamera(CameraTarget(), dt);
+    // 꺾는 연출을 갱신하고 카메라를 따라가게 한다. 복귀처럼 한 프레임에 크게 옮겨 갔으면(z가 3m 넘게) 보간 없이 바로 옮긴다
+    // (plan_v3.md E2: 복귀 때 카메라가 쓸려 가지 않게).
+    UpdateTurnBlend(gameState, dt);
+    if (std::abs(player.position.z - before.player.position.z) > 3.0f) { SnapCamera(); }
+    else { FollowCamera(CameraTargetWorld(), dt, PlayerLegYaw(gameState)); }
 
     // 마우스 조준: 점프할 수 있을 때만 대상을 고른다.
     gameState.hoveredAnimalId = -1;
@@ -674,7 +726,8 @@ static void UpdateAutoPlay()
 static void UpdateMenuCamera(float dt)
 {
     glm::vec3 drift(1.6f * std::sin(elapsed * 0.35f), 0.0f, 3.0f - 3.0f * std::cos(elapsed * 0.12f));
-    FollowCamera(CameraTarget() + drift, dt);
+    UpdateTurnBlend(gameState, dt);
+    FollowCamera(CameraTargetWorld() + drift, dt, PlayerLegYaw(gameState));
 }
 
 static void UpdateShake(float dt)
@@ -759,13 +812,13 @@ void DrawScene()
     }
     // 조명: 해(달)의 위치·색, 주변광, 안개, 가까운 불의 불빛(Sky.cpp). 지평선 색으로 화면을 지운 뒤 하늘 배경을 먼저 깐다.
     glm::mat4 projection = ProjectionMatrix(gameState.framebufferWidth, gameState.framebufferHeight);
-    Light light = StageLight(gameState, CameraTarget(), elapsed);
+    Light light = StageLight(gameState, CameraTargetWorld(), elapsed); // 광원·불빛은 월드 좌표의 추적점 기준.
     BeginScene(view, projection, eye, light, WorldSkyColor(gameState));
     DrawSky(gameState, view, projection, eye, elapsed);
 
     // 1) 불투명 물체: 바닥 → 협곡 → 장애물 → 동물 → 원숭이 → 효과 조각. 반투명 물체는 목록에 모아 둔다.
     DrawWorld(gameState, elapsed);
-    DrawParticles();
+    DrawParticles(gameState);
     // 2) 월드 안내 표시: 맞는 동물 화살표(불투명, 발광)와 사거리 원(반투명 목록에 추가).
     DrawWorldGuides(gameState, elapsed);
 

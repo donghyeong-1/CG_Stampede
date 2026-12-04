@@ -2,6 +2,7 @@
 #include "logic/Stage.h"
 #include "model/Models.h"
 #include "model/Scene.h"
+#include "model/Track.h"
 #include "render/Renderer.h"
 
 // ── 불빛(보조 점광원) ──
@@ -71,10 +72,15 @@ static void ChooseFireLights(const GameState &state, const glm::vec3 &focus, flo
     // 1) 후보: 꺼지지 않은 불길 장벽, 부서지지 않은 통나무, 불 위치 목록(불타는 나무·타는 구조물).
     static std::vector<FireCandidate> candidates; // 매 프레임 새로 할당하지 않도록 재사용한다.
     candidates.clear();
-    auto consider = [&](const glm::vec3 &position, float strength)
+    // 불의 자리는 규칙 좌표라 그 구간의 구간 행렬로 월드로 옮긴다(focus와 셰이더의 firePos는 월드 좌표). 정해지지 않은 구간은 뺀다.
+    auto consider = [&](const glm::vec3 &trackPosition, float strength)
     {
+        if (strength <= 0.0f || std::abs(trackPosition.z - state.player.position.z) > FIRE_LIGHT_RANGE + 25.0f) { return; }
+        int leg = LegOf(state, trackPosition.z);
+        if (!LegDecided(state, leg)) { return; }
+        glm::vec3 position = glm::vec3(LegMatrix(state, leg) * glm::vec4(trackPosition, 1.0f));
         float distance = glm::length(position - focus);
-        if (strength > 0.0f && distance < FIRE_LIGHT_RANGE) { candidates.push_back({position, strength, distance}); }
+        if (distance < FIRE_LIGHT_RANGE) { candidates.push_back({position, strength, distance}); }
     };
     for (const Obstacle &obstacle : state.obstacles)
     {

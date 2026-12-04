@@ -4,6 +4,7 @@
 // 화면 연출 전용이다. 게임 규칙(logic/Simulation)에는 영향을 주지 않는다.
 #pragma once
 #include "core/Platform.h"
+#include "core/GameState.h"
 #include "render/Renderer.h"
 
 struct Particle
@@ -18,12 +19,16 @@ struct Particle
     glm::vec3 spinAxis{0, 1, 0};
     float spinSpeed = 0.0f;                 // 초당 회전 각도(도).
     bool glow = false;                      // true: 조명과 무관하게 스스로 빛난다(불꽃·불티).
+    int leg = 0;                            // 조각이 생긴 구간. 그 구간의 구간 행렬로 그린다(위치·속도는 그 구간의 규칙 좌표).
 };
 
 constexpr int MAX_PARTICLES = 1500;
 
 void UpdateParticles(float dt);
-void DrawParticles(); // 월드 그리기(BeginScene 이후) 중에 호출한다.
+// 월드 그리기(BeginScene 이후) 중에 호출한다. 조각마다 생긴 구간의 구간 행렬로 그린다(갈림길이 아직 정해지지 않은 구간은 그리지 않는다).
+void DrawParticles(const GameState &state);
+// 이후 Emit*·BurstDust가 만드는 조각의 구간 번호. 내는 물체의 구간(LegOf)을 먼저 정해 두고 부른다.
+void SetParticleLeg(int leg);
 void ClearParticles();
 
 // dt 동안 나올 만큼의 조각을 만든다(초당 개수 × dt, 소수 부분은 확률로 처리).

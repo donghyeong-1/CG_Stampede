@@ -4,7 +4,7 @@
 #include "core/GameState.h"
 #include "render/Light.h"
 
-// 지금 진행도의 조명 묶음. 해(달)는 sunAzimuth/Elevation Start → End를 따라 하늘에서 호를 그리며 옮겨 가고,
+// 지금 진행도의 조명 묶음. focus는 월드 좌표(꺾이는 길에서는 구간 행렬로 옮긴 추적점). 해(달)는 sunAzimuth/Elevation Start → End를 따라 하늘에서 호를 그리며 옮겨 가고,
 // lightPos는 focus(카메라가 따라가는 지점)에서 그 방향으로 LIGHT_DISTANCE만큼 떨어진 곳에 둔다.
 // 불빛은 focus에서 가까운 불 MAX_FIRE_LIGHTS개를 고르고, 목록이 바뀌는 불은 0.25초 동안 부드럽게 켜고 끈다.
 // time은 실행 후 지난 시간(초)으로 불빛 일렁임과 켜고 끄는 빠르기에 쓴다.
@@ -20,7 +20,7 @@ glm::vec3 StageHorizonColor(const GameState &state);
 // BeginScene 직후, 월드 물체보다 먼저 부른다. view·projection·eye는 이번 장면의 카메라.
 void DrawSky(const GameState &state, const glm::mat4 &view, const glm::mat4 &projection, const glm::vec3 &eye, float time);
 
-// 출구(z = stageLength) 뒤 2~12m의 세로 빛기둥 네 겹. 반투명 목록에 넣고, 조명·안개 없이 그린다.
+// 출구(z = stageLength) 뒤 2~12m의 세로 빛기둥 네 겹(규칙 좌표. 부르는 쪽이 마지막 구간의 구간 행렬을 SetWorldBase로 둔다). 반투명 목록에 넣고, 조명·안개 없이 그린다.
 void DrawExitLight(const GameState &state, float time);
 
 // 타이틀 화면 카메라: 출발점에서 해(달)가 있는 쪽 하늘을 올려다본다.

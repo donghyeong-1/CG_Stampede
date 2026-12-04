@@ -1,4 +1,5 @@
 #include "logic/Picking.h"
+#include "model/Track.h"
 
 bool RayIntersectsAabb(const Ray &ray, const glm::vec3 &boxMin, const glm::vec3 &boxMax, float &t)
 {
@@ -40,9 +41,16 @@ int PickAnimal(const GameState &state, const Ray &ray, bool limitRange)
         if (animal.id == state.player.mountedAnimalId) { continue; }
         if (limitRange && glm::distance(animal.position, state.player.position) > JUMP_RANGE) { continue; }
         glm::vec3 boxMin, boxMax;
-        AnimalAabb(animal, boxMin, boxMax);
+        AnimalAabb(animal, boxMin, boxMax); // 동물 상자는 규칙 좌표(곧은 길)에 있다.
+        // 꺾이는 길: 화면 레이는 월드 좌표다. 그릴 때 동물에 곱한 모델 행렬(구간 행렬 + 꺾는 연출)의 역행렬을 레이에 곱해
+        // 레이를 동물 쪽 좌표(규칙 좌표)로 옮긴 뒤, 지금의 레이-상자 교차 검사를 그대로 쓴다.
+        // 이 행렬은 회전·이동뿐이라(크기 변화 없음) 옮긴 방향 벡터의 길이가 1 그대로이고 t도 월드 거리 그대로다.
+        glm::mat4 toTrack = glm::inverse(AnimalDrawBase(state, animal));
+        Ray local;
+        local.origin = glm::vec3(toTrack * glm::vec4(ray.origin, 1.0f));     // 점: w = 1(이동까지 적용).
+        local.direction = glm::vec3(toTrack * glm::vec4(ray.direction, 0.0f)); // 방향: w = 0(회전만 적용).
         float t = 0.0f;
-        if (RayIntersectsAabb(ray, boxMin, boxMax, t) && t < bestT)
+        if (RayIntersectsAabb(local, boxMin, boxMax, t) && t < bestT)
         {
             bestT = t;
             best = animal.id;

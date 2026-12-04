@@ -1,7 +1,9 @@
 #include "fx/Particles.h"
+#include "model/Track.h"
 
 static Particle particles[MAX_PARTICLES]; // 수명이 0 이하인 칸은 비어 있다.
 static int nextSlot = 0;                  // 빈 칸을 찾기 시작할 위치.
+static int emitLeg = 0;                   // 새로 만드는 조각의 구간(SetParticleLeg).
 static unsigned int randomSeed = 20261116u;
 static const glm::vec3 WIND(0.5f, 0.0f, 0.3f); // 연기와 불티가 흘러가는 방향.
 
@@ -42,6 +44,7 @@ static void Add(Particle particle)
         particle.spinAxis = glm::normalize(glm::vec3(RandomRange(-1.0f, 1.0f), RandomRange(-1.0f, 1.0f), RandomRange(-1.0f, 1.0f)) +
                                            glm::vec3(0.01f));
         particle.spinSpeed = RandomRange(120.0f, 420.0f);
+        particle.leg = emitLeg;
         slot = particle;
         return;
     }
@@ -70,13 +73,32 @@ void ClearParticles()
     }
 }
 
-void DrawParticles()
+void SetParticleLeg(int leg)
 {
+    emitLeg = std::clamp(leg, 0, MAX_LEGS - 1);
+}
+
+void DrawParticles(const GameState &state)
+{
+    // 구간 행렬은 구간마다 한 번만 만든다. 정해지지 않은 구간의 조각은 그리지 않는다.
+    glm::mat4 legBase[MAX_LEGS];
+    bool legShown[MAX_LEGS]{};
+    for (int leg = 0; leg < MAX_LEGS; ++leg)
+    {
+        legShown[leg] = leg < std::max(state.legCount, 1) && LegDecided(state, leg);
+        legBase[leg] = LegMatrix(state, leg);
+    }
+    int lastLeg = -1;
     for (const Particle &p : particles)
     {
-        if (p.life <= 0.0f)
+        if (p.life <= 0.0f || !legShown[p.leg])
         {
             continue;
+        }
+        if (p.leg != lastLeg) // 조각이 생긴 구간의 행렬을 부모로(같은 구간이 이어지면 다시 넘기지 않는다).
+        {
+            SetWorldBase(legBase[p.leg]);
+            lastLeg = p.leg;
         }
         float t = 1.0f - p.life / p.maxLife; // 0(막 생김) → 1(사라짐).
         // 반투명 대신 크기로 나타나고 사라진다: 처음에 빠르게 커지고 마지막 30% 동안 0으로 줄어든다.
@@ -99,6 +121,7 @@ void DrawParticles()
             DrawCube(model, glm::vec3(0.0f), glm::vec3(size), color);
         }
     }
+    SetWorldBase(glm::mat4(1.0f));
 }
 
 void EmitFire(const glm::vec3 &position, float scale, float dt)

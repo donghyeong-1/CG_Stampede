@@ -10,25 +10,49 @@ glm::vec3 cameraUp{0.0f, 1.0f, 0.0f};
 
 static glm::vec3 cameraFocus{0.0f}; // 지수 보간으로 따라가는 추적점(탑승 동물 근처).
 static glm::vec3 cameraShake{0.0f}; // 화면 흔들림 오프셋.
+static float cameraYaw = 0.0f;      // 지수 보간으로 따라가는 방향각(라디안). 꺾이는 길에서 구간의 방향을 따라 돈다.
 
-// 추적점·흔들림에서 cameraPos / cameraTarget을 다시 계산한다.
+// 추적점·방향각·흔들림에서 cameraPos / cameraTarget을 다시 계산한다.
 static void UpdateCameraVectors()
 {
-    cameraPos = cameraFocus + CAMERA_OFFSET + cameraShake;
-    cameraTarget = cameraFocus + CAMERA_LOOK_AHEAD + cameraShake;
+    // 구간 안의 오프셋을 방향각만큼 y축으로 돌린다: 어느 방향으로 꺾여도 카메라는 진행 방향의 뒤·왼쪽 위에 있다.
+    glm::mat4 turn = glm::rotate(glm::mat4(1.0f), cameraYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::vec3 offset = glm::vec3(turn * glm::vec4(CAMERA_OFFSET, 0.0f));
+    glm::vec3 lookAhead = glm::vec3(turn * glm::vec4(CAMERA_LOOK_AHEAD, 0.0f));
+    // 흔들림은 추적·회전을 마친 뒤 마지막에 더한다(흔들림이 보간에 섞여 끌려다니지 않게).
+    cameraPos = cameraFocus + offset + cameraShake;
+    cameraTarget = cameraFocus + lookAhead + cameraShake;
 }
 
-void ResetCamera(const glm::vec3 &target)
+// 각도 차이를 -π ~ π로(359°에서 1°로 갈 때 2°만 돌도록).
+static float WrapAngle(float angle)
+{
+    const float pi = glm::pi<float>();
+    while (angle > pi) { angle -= 2.0f * pi; }
+    while (angle < -pi) { angle += 2.0f * pi; }
+    return angle;
+}
+
+void ResetCamera(const glm::vec3 &target, float yaw)
 {
     cameraFocus = target;
+    cameraYaw = yaw;
     UpdateCameraVectors();
 }
 
-void FollowCamera(const glm::vec3 &target, float dt)
+void FollowCamera(const glm::vec3 &target, float dt, float yaw)
 {
     float blend = 1.0f - std::exp(-CAMERA_FOLLOW_SPEED * dt); // 프레임 속도와 무관한 보간 비율.
     cameraFocus += (target - cameraFocus) * blend;
+    // 방향각도 같은 꼴의 보간: 남은 각도의 (1 - e^(-rate·dt))만큼 돈다. 0.4초면 95%를 돈다.
+    float turnBlend = 1.0f - std::exp(-CAMERA_TURN_RATE * dt);
+    cameraYaw = WrapAngle(cameraYaw + WrapAngle(yaw - cameraYaw) * turnBlend);
     UpdateCameraVectors();
+}
+
+float CameraYaw()
+{
+    return cameraYaw;
 }
 
 void SetCameraShake(const glm::vec3 &offset)

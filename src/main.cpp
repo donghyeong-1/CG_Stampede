@@ -3,6 +3,7 @@
 #include "core/Game.h"
 #include "logic/AutoPlay.h"
 #include "model/Props.h"
+#include "model/TrackTest.h"
 #include "render/Renderer.h"
 #include <cctype>
 #include <cstdio>
@@ -58,6 +59,10 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //   --monitor <번호>        창을 그 모니터에 띄운다(1 = 주 모니터, 2 = 두 번째 …). 검증용 옵션(--autoplay, --screen, --shot,
 //                          --exit-after, --fps, --showcase)으로 실행하면 따로 지정하지 않아도 두 번째 모니터에 띄우고
 //                          키보드 초점을 가져가지 않는다(작업 중인 주 모니터를 가리지 않게). 모니터가 하나뿐이면 그대로 띄운다.
+//   --testlegs <경로>       화면 검증용 꺾이는 길: 스테이지를 같은 길이의 구간 4개로 나누고 갈림길 3번을 경로대로 꺾는다
+//                          (예: LRL. L = 왼쪽, R = 오른쪽). 규칙은 곧은 길 그대로 돈다. --autoplay와 함께 쓴다.
+//   --tracktest            창 없이 꺾이는 길을 검사한다: 구간 행렬, 꺾인 구간의 피킹(왼쪽·오른쪽), 꺾는 동안 카메라가 바위 속에
+//                          들어가거나 탄 동물이 가려지는지(실패 수가 종료 코드).
 //   --fps                  수직 동기를 끄고 프레임 시간을 잰다. 처음 1초는 버리고, 끝날 때 평균·95번째 백분위·최댓값(ms)과
 //                          프레임당 그리기 호출 수를 출력한다(성능 전후 비교용. --autoplay --exit-after와 함께 쓴다).
 int main(int argc, char **argv)
@@ -82,6 +87,8 @@ int main(int argc, char **argv)
             if (options.stage < 0) { std::cerr << "--stage: 1, 2, 3, t 중 하나\n"; }
         }
         if (arg == "--screen" && i + 1 < argc) { options.screen = argv[++i]; }
+        if (arg == "--testlegs" && i + 1 < argc) { options.testLegs = argv[++i]; }
+        if (arg == "--tracktest") { return RunTrackTest(); }
         if (arg == "--window" && i + 2 < argc)
         {
             windowWidth = std::max(320, std::atoi(argv[i + 1]));
