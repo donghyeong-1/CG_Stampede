@@ -622,6 +622,17 @@ static float KindRadius(PropKind kind)
     }
 }
 
+// z가 갈림길 경계(구간 끝, 마지막 출구 제외) 앞뒤 margin 안에 있는가.
+static bool NearFork(const GameState &state, float z, float margin)
+{
+    for (int i = 0; i + 1 < state.legCount; ++i)
+    {
+        float forkZ = state.legs[i].zEnd;
+        if (z >= forkZ - margin && z <= forkZ + margin) { return true; }
+    }
+    return false;
+}
+
 // z가 장애물 자리 ± PROP_OBSTACLE_CLEARANCE 안에 걸치는가(길가 구조물을 두지 않는 구간).
 static bool NearObstacle(const GameState &state, float zMin, float zMax)
 {
@@ -894,7 +905,7 @@ static void FindLandmarkSpots(const GameState &state)
         }
         float inner = ShapeAt(z, 0).inner, ledgeY = ShapeAt(z, 0).height;
         glm::vec3 boxMin(-(inner + 2.6f), ledgeY, z - 3.8f), boxMax(-(inner - 0.8f), ledgeY + 6.0f, z + 3.8f); // 랜드마크 둘레.
-        if (neighbor || HidesSunFromTitle(state, boxMin, boxMax)) { continue; }
+        if (neighbor || NearFork(state, z, FORK_SAFE_LENGTH + 4.0f) || HidesSunFromTitle(state, boxMin, boxMax)) { continue; }
         chosen[landmarkCount] = segment;
         landmarkZ[landmarkCount++] = z;
     }
@@ -958,7 +969,7 @@ static void PlaceWallProps(const GameState &state)
                     else if (roll < 0.6f) { foot = PropKind::RockPile; }
                     break;
                 case PropTheme::Forest:
-                    if (danger && roll < 0.5f) { foot = PropKind::BurningBush; }
+                    if (danger && !NearFork(state, footZ, FORK_SAFE_LENGTH) && roll < 0.30f) { foot = PropKind::BurningBush; }
                     else if (roll < 0.3f) { foot = PropKind::Stump; }
                     else if (roll < 0.5f) { foot = PropKind::CharcoalPile; }
                     else if (roll < 0.65f) { foot = PropKind::BrokenFence; }
@@ -1080,35 +1091,44 @@ static void PlaceLandmarks(const GameState &state)
     }
 }
 
-// 구간의 강약(3.5): 장애물 직전 12m는 벽 나무가 거의 다 타고, 장애물 직후 8m(복귀 지점과 푯말)는 드물게 탄다.
-// 출구 앞 12m는 풀리고, 강기슭은 마지막 장애물을 지나면 불이 없다(새벽빛).
+// 구간의 강약(3.5): 장애물 직전 12m는 벽 나무가 촘촘히 타고, 장애물 직후 8m(복귀 지점과 푯말)와 갈림길 전후 10m는 차분하게.
+// 숲은 그 밖 구간을 성기게(0.22) 낮춰 화면이 시끄럽지 않게 하고, 강기슭은 마지막 장애물을 지나면 불이 없다(새벽빛).
 static void SetupWallFire(const GameState &state)
 {
-    WallFireZone zones[32];
+    WallFireZone zones[64];
     int count = 0;
     auto add = [&zones, &count](float zStart, float zEnd, float keep) {
-        if (count < 32) { zones[count++] = {zStart, zEnd, keep}; }
+        if (count < 64) { zones[count++] = {zStart, zEnd, keep}; }
     };
+    // 갈림길 직전·직후 10m: 불을 꺼 시야와 쉬는 구간을 확보한다.
+    for (int i = 0; i + 1 < state.legCount; ++i)
+    {
+        float forkZ = state.legs[i].zEnd;
+        add(forkZ - FORK_SAFE_LENGTH, forkZ + FORK_SAFE_LENGTH, 0.0f);
+    }
     if (theme == PropTheme::River && !state.obstacles.empty())
     {
         const Obstacle &last = state.obstacles.back();
         add(last.position.z + last.halfSize.z, 1e6f, 0.0f);
     }
+    float calmKeep = theme == PropTheme::Forest ? 0.05f : 0.12f;
+    float dangerKeep = theme == PropTheme::Forest ? 0.85f : 1.0f;
     for (const Obstacle &obstacle : state.obstacles)
     {
-        add(obstacle.position.z + obstacle.halfSize.z, obstacle.position.z + obstacle.halfSize.z + 8.0f, 0.12f);
+        add(obstacle.position.z + obstacle.halfSize.z, obstacle.position.z + obstacle.halfSize.z + 8.0f, calmKeep);
     }
     for (const Obstacle &obstacle : state.obstacles)
     {
-        add(obstacle.position.z - obstacle.halfSize.z - 12.0f, obstacle.position.z + obstacle.halfSize.z, 1.0f);
+        add(obstacle.position.z - obstacle.halfSize.z - 12.0f, obstacle.position.z + obstacle.halfSize.z, dangerKeep);
     }
-    add(state.stageLength - 12.0f, 1e6f, 0.25f);
-    SetWallFireZones(zones, count, theme == PropTheme::Training ? 0.35f : 0.62f);
+    add(state.stageLength - 12.0f, 1e6f, theme == PropTheme::Forest ? 0.10f : 0.25f);
+    float defaultKeep = theme == PropTheme::Training ? 0.35f : (theme == PropTheme::Forest ? 0.22f : 0.62f);
+    SetWallFireZones(zones, count, defaultKeep);
 }
 
-// 구역별 절벽 주제와 장애물 강약(plan_v3.md 4장):
-// 스테이지 길이를 4등분한 구역마다 종류 가중치·높이·밝기 띠를 다르게 정한다(나중에 실제 구간 경계가 생기면 그대로 넘긴다).
-// 장애물 직전은 좁은 목(Narrow), 직후 복귀 지점은 무너짐(Collapsed), 장애물 ±2m는 큰 모양 금지.
+// 구역별 절벽 주제와 장애물·갈림길 강약(plan_v3.md 4장):
+// 구간이 여러 개면 state.legs[]의 실제 경계로 구역을 잡고(훈련장은 단일 구역), 갈림길 직전·직후 10m는 양쪽 모두
+// 6m 이하의 낮고 트인 무너짐 벽으로 두어 카메라가 90° 돌 때 절벽에 가려지지 않게 한다.
 static void SetupWallThemes(const GameState &state)
 {
     auto makeTheme = [](float z0, float z1, float hScale, float uScale, float shade, float basic, float stepped, float pillar,
@@ -1131,30 +1151,38 @@ static void SetupWallThemes(const GameState &state)
     };
 
     float len = state.stageLength;
-    float q1 = len * 0.25f, q2 = len * 0.50f, q3 = len * 0.75f;
+    float bounds[5]{-1e5f, len * 0.25f, len * 0.50f, len * 0.75f, 1e5f};
+    if (state.legCount >= 2)
+    {
+        bounds[0] = -1e5f;
+        for (int i = 0; i < state.legCount && i < MAX_LEGS; ++i)
+        {
+            bounds[i + 1] = i + 1 == state.legCount ? 1e5f : state.legs[i].zEnd;
+        }
+    }
     WallTheme themes[4];
     int themeCount = 0;
     switch (theme)
     {
     case PropTheme::Canyon: // 스테이지 1: 넓은 계단 협곡 → 기둥이 많은 좁은 협곡 → 무너진 협곡 → 높은 절벽.
-        themes[0] = makeTheme(-1e5f, q1, 0.95f, 1.00f, 1.04f, 0.20f, 0.50f, 0.00f, 0.30f, 0.00f, 0.00f, 0.00f, 0.00f);
-        themes[1] = makeTheme(q1, q2, 1.08f, 1.15f, 0.96f, 0.05f, 0.15f, 0.65f, 0.05f, 0.00f, 0.00f, 0.00f, 0.10f);
-        themes[2] = makeTheme(q2, q3, 0.88f, 0.85f, 1.00f, 0.10f, 0.10f, 0.00f, 0.40f, 0.40f, 0.00f, 0.00f, 0.00f);
-        themes[3] = makeTheme(q3, 1e5f, 1.15f, 1.30f, 0.92f, 0.10f, 0.30f, 0.45f, 0.00f, 0.00f, 0.00f, 0.00f, 0.15f);
+        themes[0] = makeTheme(bounds[0], bounds[1], 0.95f, 1.00f, 1.04f, 0.20f, 0.50f, 0.00f, 0.30f, 0.00f, 0.00f, 0.00f, 0.00f);
+        themes[1] = makeTheme(bounds[1], bounds[2], 1.08f, 1.15f, 0.96f, 0.05f, 0.15f, 0.65f, 0.05f, 0.00f, 0.00f, 0.00f, 0.10f);
+        themes[2] = makeTheme(bounds[2], bounds[3], 0.88f, 0.85f, 1.00f, 0.10f, 0.10f, 0.00f, 0.40f, 0.40f, 0.00f, 0.00f, 0.00f);
+        themes[3] = makeTheme(bounds[3], bounds[4], 1.15f, 1.30f, 0.92f, 0.10f, 0.30f, 0.45f, 0.00f, 0.00f, 0.00f, 0.00f, 0.15f);
         themeCount = 4;
         break;
     case PropTheme::Forest: // 스테이지 2: 낮은 둔덕 숲 → 굴과 언덕 숲 → 무너진 숯 언덕 → 좁아드는 숲 골짜기.
-        themes[0] = makeTheme(-1e5f, q1, 0.92f, 0.90f, 1.05f, 0.35f, 0.10f, 0.00f, 0.30f, 0.25f, 0.00f, 0.00f, 0.00f);
-        themes[1] = makeTheme(q1, q2, 1.05f, 1.05f, 0.96f, 0.10f, 0.10f, 0.00f, 0.20f, 0.00f, 0.60f, 0.00f, 0.00f);
-        themes[2] = makeTheme(q2, q3, 0.92f, 0.85f, 1.00f, 0.10f, 0.00f, 0.00f, 0.20f, 0.30f, 0.40f, 0.00f, 0.00f);
-        themes[3] = makeTheme(q3, 1e5f, 1.12f, 1.20f, 0.94f, 0.10f, 0.20f, 0.00f, 0.00f, 0.00f, 0.45f, 0.00f, 0.25f);
+        themes[0] = makeTheme(bounds[0], bounds[1], 0.92f, 0.90f, 1.05f, 0.35f, 0.10f, 0.00f, 0.30f, 0.25f, 0.00f, 0.00f, 0.00f);
+        themes[1] = makeTheme(bounds[1], bounds[2], 1.05f, 1.05f, 0.96f, 0.10f, 0.10f, 0.00f, 0.20f, 0.00f, 0.60f, 0.00f, 0.00f);
+        themes[2] = makeTheme(bounds[2], bounds[3], 0.92f, 0.85f, 1.00f, 0.10f, 0.00f, 0.00f, 0.20f, 0.30f, 0.40f, 0.00f, 0.00f);
+        themes[3] = makeTheme(bounds[3], bounds[4], 1.12f, 1.20f, 0.94f, 0.10f, 0.20f, 0.00f, 0.00f, 0.00f, 0.45f, 0.00f, 0.25f);
         themeCount = 4;
         break;
     case PropTheme::River: // 스테이지 3: 폭포 계곡 → 굴과 바위 기둥 협곡 → 폭포와 무너진 강둑 → 트인 새벽 계단 언덕.
-        themes[0] = makeTheme(-1e5f, q1, 1.00f, 1.05f, 1.02f, 0.05f, 0.20f, 0.00f, 0.15f, 0.00f, 0.00f, 0.60f, 0.00f);
-        themes[1] = makeTheme(q1, q2, 1.08f, 1.15f, 0.96f, 0.05f, 0.05f, 0.35f, 0.05f, 0.00f, 0.50f, 0.00f, 0.00f);
-        themes[2] = makeTheme(q2, q3, 0.95f, 0.95f, 1.02f, 0.05f, 0.00f, 0.00f, 0.05f, 0.05f, 0.45f, 0.40f, 0.00f);
-        themes[3] = makeTheme(q3, 1e5f, 0.85f, 0.80f, 1.10f, 0.10f, 0.35f, 0.00f, 0.00f, 0.20f, 0.00f, 0.35f, 0.00f);
+        themes[0] = makeTheme(bounds[0], bounds[1], 1.00f, 1.05f, 1.02f, 0.05f, 0.20f, 0.00f, 0.15f, 0.00f, 0.00f, 0.60f, 0.00f);
+        themes[1] = makeTheme(bounds[1], bounds[2], 1.08f, 1.15f, 0.96f, 0.05f, 0.05f, 0.35f, 0.05f, 0.00f, 0.50f, 0.00f, 0.00f);
+        themes[2] = makeTheme(bounds[2], bounds[3], 0.95f, 0.95f, 1.02f, 0.05f, 0.00f, 0.00f, 0.05f, 0.05f, 0.45f, 0.40f, 0.00f);
+        themes[3] = makeTheme(bounds[3], bounds[4], 0.85f, 0.80f, 1.10f, 0.10f, 0.35f, 0.00f, 0.00f, 0.20f, 0.00f, 0.35f, 0.00f);
         themeCount = 4;
         break;
     case PropTheme::Training: // 훈련장: 낮고 단순하게.
@@ -1164,11 +1192,17 @@ static void SetupWallThemes(const GameState &state)
     }
     SetWallThemes(themes, themeCount);
 
-    WallReliefZone relief[48];
+    WallReliefZone relief[96];
     int reliefCount = 0;
-    auto addRelief = [&relief, &reliefCount](float z0, float z1, WallBlockKind kind, bool avoid) {
-        if (reliefCount < 48) { relief[reliefCount++] = {z0, z1, kind, avoid}; }
+    auto addRelief = [&relief, &reliefCount](float z0, float z1, WallBlockKind kind, bool avoid, float maxH = 0.0f) {
+        if (reliefCount < 96) { relief[reliefCount++] = {z0, z1, kind, avoid, maxH}; }
     };
+    // 0) 갈림길 직전·직후 10m: 양쪽 모두 6m 이하의 낮고 트인 무너짐 벽(카메라가 90° 돌 때 가려지지 않게).
+    for (int i = 0; i + 1 < state.legCount; ++i)
+    {
+        float forkZ = state.legs[i].zEnd;
+        addRelief(forkZ - FORK_SAFE_LENGTH, forkZ + FORK_SAFE_LENGTH, WallBlockKind::Collapsed, true, 6.0f);
+    }
     // 1) 장애물 자리 ±2m와 체크포인트 표지판 자리에는 눈에 띄는 큰 모양(기둥·굴·폭포) 금지(표지판이 파묻히지 않게).
     for (const Obstacle &obstacle : state.obstacles)
     {
@@ -1478,10 +1512,11 @@ int RunPropTest()
         }
         int cameraClips = 0, rockBlocks = 0;
         int sightBlocks = CountCameraProblems(state, cameraClips, rockBlocks);
-        // 절벽 덩어리(기둥·굴 받침목·폭포 판·움푹 소품 등)도 길 안(|x| < PROP_LANE_HALF_WIDTH)에 들어오지 않았는지 검사한다.
+        // 절벽 덩어리(기둥·굴 받침목·폭포 판·움푹 소품 등)도 길 안(|x| < PROP_LANE_HALF_WIDTH)과 갈림길 전후 10m 높이(6m)를 검사한다.
         std::vector<glm::mat4> wallRocks, wallTrees;
         SetWallTime(0.45f);
         CanyonWallBoxes(wallRocks, wallTrees);
+        int forkHeightViolations = 0;
         recordedBoxes.clear();
         for (const glm::mat4 &model : wallRocks) { RecordModel(model); }
         for (const PropBox &box : recordedBoxes)
@@ -1494,13 +1529,37 @@ int RunPropTest()
                                 box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z);
                 }
             }
+            float midZ = 0.5f * (box.min.z + box.max.z);
+            if (NearFork(state, midZ, FORK_SAFE_LENGTH - 0.1f) && box.max.y > 6.0f)
+            {
+                if (forkHeightViolations++ < 3)
+                {
+                    std::printf("    갈림길 높이: 절벽 덩어리 (x %.2f~%.2f, 높이 %.2f, z %.2f~%.2f)\n",
+                                box.min.x, box.max.x, box.max.y, box.min.z, box.max.z);
+                }
+            }
+        }
+        recordedBoxes.clear();
+        for (const glm::mat4 &model : wallTrees) { RecordModel(model); }
+        for (const PropBox &box : recordedBoxes)
+        {
+            float midZ = 0.5f * (box.min.z + box.max.z);
+            if (NearFork(state, midZ, FORK_SAFE_LENGTH - 0.1f) && box.max.y > 6.0f)
+            {
+                if (forkHeightViolations++ < 3)
+                {
+                    std::printf("    갈림길 높이: 절벽 나무 (x %.2f~%.2f, 높이 %.2f, z %.2f~%.2f)\n",
+                                box.min.x, box.max.x, box.max.y, box.min.z, box.max.z);
+                }
+            }
         }
         int wallKinds[WALL_BLOCK_KIND_COUNT]{};
         CanyonWallKindCounts(wallKinds);
         recordBoxes = false;
         recordedBoxes.clear();
 
-        int violations = laneViolations + cameraViolations + obstacleViolations + propOverflow + sightBlocks + cameraClips + rockBlocks;
+        int violations = laneViolations + cameraViolations + obstacleViolations + propOverflow + sightBlocks + cameraClips +
+                         rockBlocks + forkHeightViolations;
         totalViolations += violations;
         std::printf("스테이지 %d %s: 구조물 %d개, 상자 %zu개, 한 화면 최대 %zu개(z %.0f), 벽 상자 %zu개(나무 %zu개), 벽 불 %zu → %zu곳(구조물 불 포함)\n",
                     stageIndex, STAGES[stageIndex].name, propCount, boxCount, worstBoxes, worstZ, wallRocks.size(), wallTrees.size(),
@@ -1520,9 +1579,10 @@ int RunPropTest()
         {
             if (kindCount[k] > 0) { std::printf("%s %d  ", PROP_KIND_NAMES[k], kindCount[k]); }
         }
-        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d(절벽 나무 포함)"
+        std::printf("\n  위반: 길 안 %d, 카메라 쪽 높이 %d, 장애물 주변 %d, 갈림길 높이 %d, 배열 넘침 %d, 카메라가 상자 속 %d, 시선 가림 %d(절벽 나무 포함)"
                     " (출구 예외 상자 %d, 참고: 절벽 덩어리가 시선을 가린 횟수 %d)\n",
-                    laneViolations, cameraViolations, obstacleViolations, propOverflow, cameraClips, sightBlocks, exempt, rockBlocks);
+                    laneViolations, cameraViolations, obstacleViolations, forkHeightViolations, propOverflow, cameraClips, sightBlocks,
+                    exempt, rockBlocks);
     }
     std::printf(totalViolations == 0 ? "PROPTEST OK (0 violations)\n" : "PROPTEST FAILED (%d violations)\n", totalViolations);
     return totalViolations;
