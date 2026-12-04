@@ -426,6 +426,26 @@
   - Q 타이틀 눈의 자리는? / A `Sky.cpp:TitleCamera`와 같은 식(출발점 뒤 5.5m, x = 2.5, 높이 = clamp(3 − 0.1 × 해 고도, 0.4, 3))을 그대로 쓴다. 한쪽을 바꾸면 다른 쪽도 바꿔야 한다.
 - 직접 확인하는 방법: `--screen title --stage 3`. `docs/visual/polish/after_title_s3.png`에서 길 끝 위의 해가 보인다.
 
+### 절벽 덩어리 종류를 번호와 고정 무늬로 정하는 방식
+- 무엇을 하는가: 5m 길이의 절벽 덩어리마다 기본·계단·기둥·움푹·무너짐·굴·폭포·좁은 목 8가지 중 하나의 종류를 정한다. 스테이지를 구역으로 나눠 구역마다 종류 비율·벽 높이·색 밝기가 달라지게 하고, 장애물 직전은 좁은 목, 직후 복귀 지점은 무너짐으로 강약을 둔다.
+- 왜 수업 방식으로 안 되는가: 수업 실습은 난수(`Random`)를 실행할 때마다 새로 뽑거나 모든 물체를 고정 배열에 미리 넣어 둔다. 절벽은 매 프레임 보이는 구간(`visibleStart ~ visibleEnd`)만 골라 그리면서도, 어느 구간을 건너뛰어 그려도, 그리고 그리기·불 위치 계산(`CanyonFireSpots`)·구조물 배치(`CanyonWallBlockShape`)·검증(`CanyonWallBoxes`) 중 누가 불러도 늘 똑같은 모양이 나와야 한다.
+- 동작 순서:
+  1) 구역 주제(`SetWallThemes`)와 장애물 강약(`SetWallReliefZones`) 표를 스테이지 시작 시 `Props.cpp:SetupWallThemes`가 채운다(표가 비어 있으면 스테이지 길이를 4등분한 기본 주제를 쓴다).
+  2) `MakeWallBlock(index, sideIndex, ...)`은 덩어리 번호 `index`와 좌우 `sideIndex`(0 = 건너편 −X, 1 = 카메라 쪽 +X)만으로 `centerZ = zStart + (index + 0.5) × 5`를 구한다.
+  3) `RawBlockKind`가 먼저 `WallReliefZone` 표를 확인해 장애물 ±2m·표지판 자리면 큰 모양 회피(`avoidFeature = true`)를 켜고, 장애물 직전이면 `Narrow`, 직후 복귀 지점이면 `Collapsed`를 고른다.
+  4) 강제 종류가 없으면 `WallThemeAt(centerZ)`의 가중치 배열 `weights[0..7]`에서 제약에 걸리는 종류(카메라 쪽이나 회피 구역의 기둥·굴·폭포, 숲의 기둥·폭포)의 가중치를 0으로 만든 뒤, `pick = Hash(index × 2 + sideIndex + 1050) × total`로 누적 가중치에서 하나를 뽑는다(`Hash(n) = fract(sin(n × 12.9898) × 43758.5453)`).
+  5) `PickBlockKind`는 건너편에서 기둥·굴·폭포가 바로 앞 번호(`index - 1`)의 `RawBlockKind`와 같으면 계단·기본으로 엇갈리게 바꿔 같은 큰 모양의 연속 반복을 막는다.
+  6) 높이·안쪽 면·나무 배치·세부 상자(`DrawBasicBlock` ~ `DrawNarrowBlock`)도 모두 `seed = index × 2 + sideIndex`의 `Hash`만으로 결정한다. 카메라 쪽(+X)은 모든 상자의 윗면을 시선 높이 `1.3 + 2 × (minX - 3.2) - 0.25`(최대 6.8m) 아래로 자른다.
+  7) `WallGapAt(side, block.z)`에 걸리는 빈 자리(갈림길에서 옆으로 열리는 곳)는 종류와 무관하게 덩어리와 나무를 모두 건너뛴다.
+- 코드 위치: `src/model/Models.h`(`WallBlockKind`, `WallTheme`, `WallReliefZone`, `SetWallThemes`, `SetWallReliefZones`, `SetWallTime`, `CanyonWallBlockKind`, `CanyonWallKindCounts`), `src/model/Models.cpp:WallThemeAt`, `RawBlockKind`, `PickBlockKind`, `MakeWallBlock`, `DrawCanyonWalls`, `src/model/Props.cpp:SetupWallThemes`, `RunPropTest`
+- 수업 내용과 닿는 부분: 선택된 종류를 그리는 과정은 실습19의 부모 행렬 `T · R · S`와 `DrawCube(parent, position, size, color)` 그대로다. 폭포는 실습31의 반투명 블렌딩(`DrawTransparentCube`)과 실습15의 `sin` 진동을 쓰고, `Hash()`는 실습의 `Random()`을 번호 기반 고정 값으로 바꾼 것이다.
+- 받을 만한 질문과 답:
+  - Q 왜 덩어리를 배열에 미리 저장하지 않고 매번 `index`로 계산하나? / A `DrawCanyonWalls`가 보이는 구간(`visibleStart ~ visibleEnd`)만 골라 그리는데, `index`만으로 모양이 결정되면 앞쪽 덩어리를 건너뛰어도 뒤쪽 모양이 절대 흔들리지 않는다. 메모리도 쓰지 않고 스테이지 길이가 240~280m나 기록 모드로 늘어나도 배열 크기 상한에 걸리지 않는다.
+  - Q 앞 덩어리(`index - 1`)를 비교하면 재귀로 느려지지 않나? / A `PickBlockKind`는 자기 자신(`PickBlockKind`)이 아니라 1차 추첨 함수 `RawBlockKind(index - 1)`만 한 번 본다. 항상 최대 2번 호출로 끝나므로 계산량이 일정하다.
+  - Q 밤 스테이지(잿빛 숲)에서 굴 입구와 갈라진 틈이 검은 얼룩처럼 보이지 않나? / A 굴 안쪽 벽과 갈라진 틈의 색에 최소 밝기 하한(`glm::max(color * 0.34, (0.065, 0.062, 0.082))` 등)을 두고, 굴 입구 앞에 따뜻한 갈색 나무 기둥·가로대 받침목을 세워 밤 조명 아래서도 구조가 읽히게 했다.
+  - Q 폭포의 반투명 판이나 기둥이 길을 침범하거나 카메라를 가리지 않나? / A 기둥·굴·폭포는 건너편(−X)에만 놓고 모든 상자를 `|x| ≥ halfWidth(4.0m)` 바깥에 둔다. 반투명 판도 `RockTransparentCube`를 거쳐 `CanyonWallBoxes`에 기록되므로 `--proptest`가 모든 상자의 길 안 침범·카메라 겹침·시선 가림을 자동으로 검사한다.
+- 직접 확인하는 방법: `bin\Release\Stampede.exe --proptest`에서 스테이지별 "절벽 종류:" 개수와 위반 0건을 확인한다. 화면 비교는 `docs/visual/cliffs/before_*`와 `after_*`(스테이지 1~3 구역 4곳, 타이틀, `--showcase`).
+
 ## 3. 규칙 (`src/logic/`)
 
 ### 마우스 피킹(역변환으로 레이 만들기)
