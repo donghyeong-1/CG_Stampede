@@ -1,6 +1,7 @@
 #include "model/Props.h"
 #include "logic/Simulation.h"
 #include "logic/Stage.h"
+#include "model/Babies.h"
 #include "model/Junction.h"
 #include "render/Renderer.h"
 #include <cstdio>
@@ -19,13 +20,13 @@ enum class PropKind
 {
     CheckpointSign, ExitFlags, Plateau, Backdrop, EdgeStone, RockShelf, RockTower, DryBush, Cactus, Bones, RockPile,
     BurningGiant, Stump, BurningBush, BrokenFence, CartWreck, CharcoalPile, Reeds, Cattails, RiverRock, BridgeWreck,
-    GrassTuft, Flowers, Fence, HayBale, LeaningTree, Count
+    GrassTuft, Flowers, Fence, HayBale, LeaningTree, CliffBaby, Count
 };
 static constexpr int PROP_KIND_COUNT = static_cast<int>(PropKind::Count);
 static const char *const PROP_KIND_NAMES[PROP_KIND_COUNT]{
     "체크포인트 푯말", "출구 깃발", "절벽 뒤 땅", "원경", "가장자리 돌", "바위 선반", "바위 탑", "마른 덤불", "선인장",
     "동물 뼈", "낙석 더미", "타는 고목", "그루터기", "타는 덤불", "부서진 울타리", "수레 잔해", "숯 더미", "갈대", "부들",
-    "강가 바위", "나무다리 잔해", "풀", "꽃", "울타리", "건초 더미", "큰 바위와 기운 나무"};
+    "강가 바위", "나무다리 잔해", "풀", "꽃", "울타리", "건초 더미", "큰 바위와 기운 나무", "절벽 아기"};
 
 // 구조물 하나. position은 밑면 가운데(월드), size는 원경·땅처럼 크기를 직접 정하는 상자에만 쓴다.
 struct Prop
@@ -551,6 +552,31 @@ static void DrawBridgeWreck(const Prop &prop)
     }
 }
 
+// 절벽 턱 위의 우는 아기 장식(건너편 -X, 높이 2.5m 이상). 숲처럼 둔덕이 낮은 자리면 prop.ledge만큼 바위 받침을 세운다.
+static void DrawCliffBaby(const Prop &prop, float time)
+{
+    if (prop.ledge > 0.05f)
+    {
+        // 낮은 숲 둔덕 위에 2.5m 턱을 만들어 아기가 떠 보이지 않게 받친다.
+        glm::mat4 base = glm::translate(glm::mat4(1.0f), prop.position);
+        PropCube(base, {0.0f, -prop.ledge * 0.5f, 0.0f}, {1.05f, prop.ledge, 1.05f}, prop.color);
+        PropCube(base, {0.0f, -0.08f, 0.0f}, {1.15f, 0.16f, 1.15f}, prop.color * 1.12f);
+    }
+    const glm::mat4 model = PropModel(prop);
+    AnimalType type = static_cast<AnimalType>(std::clamp(prop.index, 0, ANIMAL_TYPE_COUNT - 1));
+    float phase = time + static_cast<float>(prop.seed % 11) * 0.43f;
+    if (recordBoxes)
+    {
+        std::vector<glm::mat4> boxes;
+        SetBabyBoxRecorder(&boxes);
+        DrawBaby(model, type, false, phase);
+        SetBabyBoxRecorder(nullptr);
+        for (const glm::mat4 &boxModel : boxes) { RecordModel(boxModel); }
+        return;
+    }
+    DrawBaby(model, type, false, phase);
+}
+
 // 구조물 하나 그리기. raise는 체크포인트 깃발이 올라간 정도.
 static void DrawProp(const Prop &prop, float time, float raise)
 {
@@ -582,6 +608,7 @@ static void DrawProp(const Prop &prop, float time, float raise)
     case PropKind::Flowers: DrawGrassTuft(prop, time, true); break;
     case PropKind::Fence: DrawFence(prop); break;
     case PropKind::HayBale: DrawHayBale(prop); break;
+    case PropKind::CliffBaby: DrawCliffBaby(prop, time); break;
     default: break;
     }
 }
@@ -619,6 +646,7 @@ static float KindRadius(PropKind kind)
     case PropKind::GrassTuft: case PropKind::Flowers: return 0.45f;
     case PropKind::HayBale: return 0.65f;
     case PropKind::CartWreck: return 1.5f;
+    case PropKind::CliffBaby: return 0.55f;
     default: return 1.0f;
     }
 }
@@ -1334,6 +1362,97 @@ static void SetupWallThemes(const GameState &state)
     SetWallReliefZones(relief, reliefCount);
 }
 
+// 건너편(-X) 절벽 턱(높이 2.5m 이상) 위에 우는 아기 장식 5~8마리 배치.
+// 길가에서 구하는 아기와 헷갈리지 않게 높이 2.5m 이상에만 두고, 장애물·갈림길(13.5m)·표지판·랜드마크·절벽 빈 자리를 피한다.
+static void PlaceCliffBabies(const GameState &state)
+{
+    if (theme == PropTheme::Training) { return; }
+    static constexpr float MIN_CLIFF_BABY_Y = 2.5f;
+    static constexpr float MIN_CLIFF_BABY_SPACING = 12.0f;
+    static constexpr int TARGET_CLIFF_BABIES = 7;
+
+    int placed = 0;
+    float placedZ[8]{};
+    const int blockCount = CanyonWallBlockCount();
+    auto tryPlace = [&](bool allowPedestal)
+    {
+        for (int index = 0; index < blockCount && placed < TARGET_CLIFF_BABIES; ++index)
+        {
+            WallShape shape = CanyonWallBlockShape(index, 0); // 0 = 건너편(-X) 절벽.
+            if (shape.z < 5.0f || shape.z > state.stageLength - 10.0f) { continue; }
+            if (WallGapAt(-1.0f, shape.z)) { continue; }
+            WallBlockKind kind = CanyonWallBlockKind(index, 0);
+            if (kind == WallBlockKind::Pillar || kind == WallBlockKind::Waterfall) { continue; }
+            if (!allowPedestal && (kind == WallBlockKind::Cave || kind == WallBlockKind::Collapsed)) { continue; }
+
+            float z = shape.z + 1.5f + 2.0f * PropHash(index * 19 + 411);
+            if (std::abs(shape.treeZ - z) < 1.1f) { z = shape.treeZ + (z < shape.treeZ ? -1.2f : 1.2f); }
+            z = std::clamp(z, shape.z + 0.8f, shape.z + WALL_BLOCK_LENGTH - 0.8f);
+
+            // 장애물(±2.6m)·갈림길(13.5m)·갈림길 표지판·랜드마크·체크포인트 표지판·이미 놓은 아기와의 간격 검사.
+            if (NearObstacle(state, z - 0.6f, z + 0.6f)) { continue; }
+            if (NearForkRange(state, z - 0.9f, z + 0.9f, JUNCTION_CORNER)) { continue; }
+            if (NearForkSignRange(state, z - 0.8f, z + 0.8f, 1.8f)) { continue; }
+            if (NearLandmark(z)) { continue; }
+
+            bool nearSign = false;
+            int signCount = std::min(static_cast<int>(state.obstacles.size()) + 1, MAX_SIGNS);
+            for (int k = 0; k < signCount; ++k)
+            {
+                float sZ = 0.0f, pZ = 0.0f;
+                if (ResolveCheckpointSignZ(state, k, sZ, pZ) && std::abs(sZ - z) < 2.2f) { nearSign = true; }
+            }
+            if (nearSign) { continue; }
+
+            bool tooClose = false;
+            for (int p = 0; p < placed; ++p)
+            {
+                if (std::abs(placedZ[p] - z) < MIN_CLIFF_BABY_SPACING) { tooClose = true; }
+            }
+            if (tooClose) { continue; }
+
+            float x = -(shape.inner + 0.62f);
+            float y = shape.height;
+            float pedestal = 0.0f;
+            if (y < MIN_CLIFF_BABY_Y)
+            {
+                if (shape.height + shape.upper >= MIN_CLIFF_BABY_Y && shape.upper >= 0.4f)
+                {
+                    x = -(shape.inner + 1.75f);
+                    y = shape.height + shape.upper;
+                }
+                else if (allowPedestal)
+                {
+                    // 숲 스테이지처럼 둔덕이 낮은 곳은 바위 받침으로 2.6m 턱을 만들어 올린다.
+                    x = -(shape.inner + 0.85f);
+                    y = 2.6f;
+                    pedestal = std::max(0.0f, y - shape.height);
+                }
+                else
+                {
+                    continue;
+                }
+            }
+
+            // 타이틀 카메라(첫 구간만 보임)에서 해(달)를 가리지 않도록 확인한다.
+            if (z < 45.0f && HidesSunFromTitle(state, {x - 0.6f, y, z - 0.6f}, {x + 0.6f, y + 0.9f, z + 0.6f})) { continue; }
+
+            Prop &baby = AddProp(PropKind::CliffBaby, {x, y, z}, 500 + index * 13 + placed);
+            baby.yaw = 115.0f + 30.0f * PropHash(index * 23 + 77); // 길(+X)과 다가오는 플레이어(-Z)를 향한다.
+            baby.scale = 0.85f;
+            baby.side = -1.0f;
+            baby.ledge = pedestal;
+            baby.color = rockColor * 0.92f;
+            baby.index = (static_cast<int>(theme) + placed) % ANIMAL_TYPE_COUNT;
+            baby.size = glm::vec3(1.2f, 1.0f, 1.2f);
+            placedZ[placed++] = z;
+        }
+    };
+
+    tryPlace(false);
+    if (placed < 6) { tryPlace(true); }
+}
+
 void BuildProps(const GameState &state)
 {
     propCount = 0;
@@ -1354,6 +1473,7 @@ void BuildProps(const GameState &state)
     FindLandmarkSpots(state);
     PlaceWallProps(state);
     PlaceLandmarks(state);
+    PlaceCliffBabies(state);
 }
 
 void DrawProps(const GameState &state, float time)
