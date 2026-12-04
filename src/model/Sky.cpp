@@ -13,6 +13,7 @@ static const glm::vec3 FIRE_LIGHT_COLOR(1.0f, 0.55f, 0.22f);
 static constexpr float FIRE_WALL_STRENGTH = 2.6f; // 불길 장벽(폭 8m, 가장 큰 불).
 static constexpr float LOG_STRENGTH = 1.0f;       // 불붙은 통나무.
 static constexpr float SPOT_STRENGTH = 0.8f;      // 불타는 나무·타는 구조물(× 불꽃 크기).
+static constexpr float TITLE_FILL_STRENGTH = 2.2f; // 타이틀 인물 앞 불빛(약 2m 떨어진 인물에서 0.6 상한 가까이).
 
 // 하늘 그라데이션: 고도 SKY_V0_DEG에서 텍스처 v = 0(지평선, 투명), SKY_V1_DEG에서 v = 1(위쪽 색).
 static constexpr float SKY_V0_DEG = -4.0f, SKY_V1_DEG = 60.0f;
@@ -96,6 +97,9 @@ static void ChooseFireLights(const GameState &state, const glm::vec3 &focus, flo
     {
         consider(spot.position, SPOT_STRENGTH * spot.scale);
     }
+    // 타이틀에서만: 인물들 앞의 약한 불빛 하나(TitleFillLight, 월드 좌표). 거리 0으로 넣어 늘 목록에 든다.
+    // 달·해가 인물 뒤에 있어 얼굴이 그늘지므로, 우는 아기와 웃는 아기들의 얼굴이 읽히게 앞에서 비춘다.
+    if (state.mode == GameMode::Title) { candidates.push_back({TitleFillLight(), TITLE_FILL_STRENGTH, 0.0f}); }
     // 가까운 순으로 MAX_FIRE_LIGHTS개.
     size_t keep = std::min(candidates.size(), static_cast<size_t>(MAX_FIRE_LIGHTS));
     std::partial_sort(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(keep), candidates.end(),

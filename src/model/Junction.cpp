@@ -281,7 +281,7 @@ void DrawForkSigns(const GameState &state, int leg)
         // 험한 쪽(state.hardTurn: -1 왼쪽 = +X 판, +1 오른쪽 = -X 판) 표지판 위에만 그 길 아기의 말풍선(plan_v4 2.2).
         // 꼬리 끝을 윗테(2.17m)보다 위에 두어 판의 그림을 가리지 않는다. 이미 구해 둔 아기면 웃는 얼굴.
         const Baby *baby = ForkBaby(state, leg);
-        if (baby && side == -static_cast<float>(state.hardTurn[leg]))
+        if (baby && state.mode == GameMode::Playing && side == -static_cast<float>(state.hardTurn[leg]))
         {
             float bob = 0.08f * std::sin(state.time * 3.0f + static_cast<float>(leg));
             glm::vec3 tip = glm::vec3(WorldBase() * sign * glm::vec4(0.0f, 2.42f + bob, 0.0f, 1.0f));

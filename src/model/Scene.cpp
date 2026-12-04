@@ -431,75 +431,83 @@ static glm::mat4 PlayerTrickMatrix(const PlayerState &player)
     return glm::mat4(1.0f);
 }
 
-// 타이틀 3D 장면: 타이틀 카메라(eye = (2.5, 0.4, -3.5))에서 메뉴 판에 가려지지 않는 오른쪽 아래~가운데 자리에
-// 따뜻한 바위 턱을 놓고 원숭이·토끼·아기 동물 네 마리를 세운다.
-//  - 앞쪽(오른쪽): 우는 아기 가젤을 원숭이가 다가가 달랜다.
-//  - 옆·뒤쪽(가운데): 토끼 옆에서 아기 코끼리·아기 하마·아기 들소가 웃으며 통통 뛴다.
+// 타이틀 3D 장면: 타이틀 카메라(눈 = (2.5, 0.4~3, 출발점 - 5.5))에서 왼쪽 메뉴 판과 오른쪽 위 표지판 사이(화면 가운데 아래)에
+// 따뜻한 바위 턱을 놓고, 인물을 두 무리로 떼어 세운다(무리 사이 약 0.8m).
+//  - 오른쪽 무리(-X): 우는 아기 가젤과 그 옆에서 달래는 원숭이.
+//  - 왼쪽 무리(+X): 토끼와 웃으며 통통 뛰는 아기 들소·하마, 그 뒤 한 단 높은 자리의 아기 코끼리.
+// 인물은 모델의 1.4~1.6배로 키워 화면 높이의 1/6 이상이 되게 하고, 인물 앞에 타이틀에서만 켜는 불빛(TitleFillLight)을 둔다.
+static constexpr float TITLE_DECK_Y = 1.15f; // 바위 턱 윗면 높이.
+
+glm::vec3 TitleFillLight()
+{
+    return glm::vec3(0.1f, TITLE_DECK_Y + 1.3f, 1.2f); // 인물들 앞 약 1.8m, 머리 높이(Sky.cpp가 불빛 후보로 넣는다).
+}
+
 static void DrawTitleDiorama(float time)
 {
     const glm::vec3 axisX(1.0f, 0.0f, 0.0f), axisY(0.0f, 1.0f, 0.0f);
-    const glm::vec3 rock(0.58f, 0.36f, 0.24f), rockTop(0.68f, 0.46f, 0.31f), rockShade(0.46f, 0.27f, 0.18f);
+    const glm::vec3 rock(0.62f, 0.40f, 0.27f), rockTop(0.74f, 0.52f, 0.36f), rockShade(0.50f, 0.30f, 0.20f);
+    const float deckY = TITLE_DECK_Y;
 
-    // 1) 캐릭터들이 올라설 협곡 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다).
+    // 1) 인물들이 올라설 협곡 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다)과 뒤쪽의 한 단 높은 턱.
     SetWorldBase(glm::mat4(1.0f));
-    DrawCube(glm::mat4(1.0f), {-0.15f, 0.52f, 3.00f}, {4.3f, 1.04f, 3.0f}, rock);
-    DrawCube(glm::mat4(1.0f), {-0.15f, 1.09f, 3.00f}, {4.4f, 0.12f, 3.1f}, rockTop); // 윗면 y = 1.15
-    DrawCube(glm::mat4(1.0f), {-1.55f, 0.46f, 2.20f}, {1.6f, 0.92f, 1.5f}, rockShade);
-    DrawCube(glm::mat4(1.0f), {1.35f, 0.45f, 3.60f}, {1.5f, 0.90f, 1.8f}, rockShade);
+    DrawCube(glm::mat4(1.0f), {-0.05f, 0.52f, 3.00f}, {4.9f, 1.04f, 3.0f}, rock);
+    DrawCube(glm::mat4(1.0f), {-0.05f, 1.09f, 3.00f}, {5.0f, 0.12f, 3.1f}, rockTop); // 윗면 y = 1.15
+    DrawCube(glm::mat4(1.0f), {1.35f, 1.40f, 3.95f}, {1.5f, 0.50f, 1.0f}, rockTop * 0.92f); // 코끼리가 서는 뒤쪽 단(윗면 1.65)
+    DrawCube(glm::mat4(1.0f), {-1.75f, 0.46f, 2.20f}, {1.6f, 0.92f, 1.5f}, rockShade);
+    DrawCube(glm::mat4(1.0f), {1.55f, 0.45f, 3.60f}, {1.5f, 0.90f, 1.8f}, rockShade);
 
-    const float deckY = 1.15f;
-
-    // 2) 앞쪽 오른쪽: 우는 아기 가젤을 원숭이가 다가가 바라보며 달랜다.
+    // 2) 오른쪽 무리: 우는 아기 가젤을 원숭이가 옆에서 달랜다.
     {
-        // 아기 가젤: 원숭이와 카메라 사이를 보며 울고 있다.
-        // 오른쪽부터 적용: 크기(S) → 카메라·원숭이 쪽 Y축 회전(R) → 바위 턱 위 자리로 이동(T).
-        glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.45f, deckY, 2.25f)) *
-                             glm::rotate(glm::mat4(1.0f), glm::radians(132.0f), axisY) *
-                             glm::scale(glm::mat4(1.0f), glm::vec3(1.04f));
+        // 아기 가젤: 카메라 쪽을 보고 운다(우는 얼굴과 눈물이 보이게).
+        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 Y축 회전(R) → 바위 턱 위 자리로 이동(T).
+        glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.85f, deckY, 2.45f)) *
+                             glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
+                             glm::scale(glm::mat4(1.0f), glm::vec3(1.6f));
         DrawBaby(gazelleM, AnimalType::Gazelle, false, time);
 
-        // 원숭이: 아기 가젤 쪽으로 몸을 돌리고 얼굴이 보이게 살짝 비튼 채 달래듯 끄덕인다.
+        // 원숭이: 얼굴이 카메라 쪽을 보게 하고 아기 쪽으로 살짝 돌려 달래듯 끄덕인다.
         float pat = std::sin(time * 4.5f) * 6.0f;
         // 오른쪽부터 적용: 크기(S) → 달래는 끄덕임(Rx) → 아기 가젤·카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 monkeyBase = glm::translate(glm::mat4(1.0f), glm::vec3(-0.78f, deckY + 0.08f, 2.45f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(-136.0f), axisY) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(8.0f + pat), axisX) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(1.16f));
+        glm::mat4 monkeyBase = glm::translate(glm::mat4(1.0f), glm::vec3(-1.05f, deckY + 0.02f, 2.55f)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(6.0f + pat), axisX) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         SetWorldBase(monkeyBase);
         DrawMonkey(glm::vec3(0.0f), time * 0.7f, false);
     }
 
-    // 3) 가운데: 토끼와 웃으며 뛰노는 아기 들소·아기 코끼리·아기 하마(겹치지 않게 부채꼴 배치).
+    // 3) 왼쪽 무리: 토끼와 웃으며 뛰노는 아기 들소·하마(앞줄), 아기 코끼리(뒤 단).
     {
         // 토끼: 카메라 쪽을 향해 신나게 뛴다.
         // 오른쪽부터 적용: 크기 보정(S) → 카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 rabbitBase = glm::translate(glm::mat4(1.0f), glm::vec3(1.12f, deckY, 3.55f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(160.0f), axisY) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(0.84f));
+        glm::mat4 rabbitBase = glm::translate(glm::mat4(1.0f), glm::vec3(1.85f, deckY, 2.85f)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(200.0f), axisY) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.1f));
         SetWorldBase(rabbitBase);
         DrawRabbitBuddy(glm::vec3(0.0f), time * 0.85f);
 
         SetWorldBase(glm::mat4(1.0f));
-        // 아기 들소: 토끼 바로 옆에서 웃으며 뛴다.
+        // 아기 들소: 토끼 옆에서 웃으며 뛴다.
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.62f, deckY, 3.15f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(0.98f));
+        glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.8f, deckY, 2.5f)) *
+                           glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         DrawBaby(bisonM, AnimalType::Bison, true, time + 1.8f);
 
-        // 아기 코끼리: 가운데에서 웃으며 통통 뛴다.
+        // 아기 하마: 들소 오른쪽 앞줄(원숭이 무리와 0.5m 넘게 떨어진다).
         // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 3.35f)) *
-                              glm::rotate(glm::mat4(1.0f), glm::radians(164.0f), axisY) *
-                              glm::scale(glm::mat4(1.0f), glm::vec3(1.00f));
-        DrawBaby(elephantM, AnimalType::Elephant, true, time + 0.4f);
-
-        // 아기 하마: 코끼리 오른쪽에서 웃으며 뛴다.
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(-0.52f, deckY, 3.50f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(156.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(1.02f));
+        glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 2.65f)) *
+                           glm::rotate(glm::mat4(1.0f), glm::radians(175.0f), axisY) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
         DrawBaby(hippoM, AnimalType::Hippo, true, time + 1.1f);
+
+        // 아기 코끼리: 토끼와 들소 사이 뒤쪽의 한 단 높은 자리에서 웃으며 통통 뛴다.
+        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 뒤 단 위 자리(T).
+        glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(1.3f, deckY + 0.5f, 3.9f)) *
+                              glm::rotate(glm::mat4(1.0f), glm::radians(185.0f), axisY) *
+                              glm::scale(glm::mat4(1.0f), glm::vec3(1.4f));
+        DrawBaby(elephantM, AnimalType::Elephant, true, time + 0.4f);
     }
 }
 
@@ -638,8 +646,8 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         {
             DrawBabies(state, time);
         }
-        // 길가 아기의 말풍선: 플레이 카메라를 향하는 판이라 본 화면에서만(미니맵·전시 장면 제외) 그린다.
-        if (decorations && !showcaseActive)
+        // 길가 아기의 말풍선: 플레이 카메라를 향하는 판이라 플레이 중의 본 화면에서만(미니맵·전시·타이틀 제외) 그린다.
+        if (decorations && !showcaseActive && state.mode == GameMode::Playing)
         {
             SetWorldBase(glm::mat4(1.0f));
             DrawBabyBubbles(state, time);
