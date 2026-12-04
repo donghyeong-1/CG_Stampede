@@ -14,6 +14,7 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v3.md` 통합(W0~W2와 꺾이는 길 병합 완료, 다듬기와 최종 점검 진행) | `docs/PROGRESS.md`, `plan_v3.md`, `AGENTS.md`, 병합 시 공용 파일 | 2026-12-04 |
+| Codex 작업자 W4-마무리 (작업 트리 `v3-rules`) | 리뷰에서 남긴 발견 수정(꺾는 동안의 효과 조각 위치, 전시 화면의 벽 양식, 꺾기 연출 배열), "오른쪽부터 적용" 주석, `docs/IMPLEMENTATION_NOTES.md` 보강 | `src/model/Scene.cpp`·`Track.cpp`·`Rabbit.cpp`·`Models.cpp`·`Props.cpp`, `src/fx/`, `docs/IMPLEMENTATION_NOTES.md` | 2026-12-04 |
 
 ## 다음 할 일
 
