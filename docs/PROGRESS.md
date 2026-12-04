@@ -15,7 +15,7 @@
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v4.md` 통합(W0 공용 상태 완료), 병합·검증 | `docs/PROGRESS.md`, `plan_v4.md`, `AGENTS.md`, `src/core/GameState.h`, 병합 시 공용 파일 | 2026-12-04 |
 | Claude 작업자 V4-화면·효과음 (작업 트리 `v4-ui`) | 별 → 아기 얼굴(결과·선택·캐릭터 판), 조준 원, 기록 점수 HUD, 갈림길 예고, 글자와 판자 맞춤, 겹쳐 나는 효과음과 새 소리, 별 필드 정리 | `src/ui/`, `src/audio/`, `src/core/`, `src/logic/`(별 정리·문구), `src/main.cpp`, `tools/make_ui_textures.py`, `assets/textures/ui/` | 2026-12-04 |
-| Gemini 작업자 V4-모델 2 (Antigravity, 작업 트리 `v4-babies`) | 길가의 아기를 키우고 말풍선 띄우기, 갈림길 표지판 위 말풍선, 등에 탄 아기 간격과 하트, 타이틀 장면 밝기 | `src/model/Babies.*`·`Scene.*`·`Junction.*`·`Props.*`·`Sky.*` | 2026-12-04 |
+| Claude 작업자 V4-모델 2 (작업 트리 `v4-babies`. Gemini가 사용 한도로 멈춰 이어받음) | 길가의 아기를 키우고 말풍선 띄우기, 갈림길 표지판 위 말풍선, 등에 탄 아기 간격과 하트, 타이틀 장면 밝기, 원숭이 모델 다듬기 | `src/model/Babies.*`·`Scene.*`·`Junction.*`·`Props.*`·`Sky.*`·`Rabbit.*`, `Models.cpp`(원숭이) | 2026-12-04 |
 
 ## 다음 할 일
 
