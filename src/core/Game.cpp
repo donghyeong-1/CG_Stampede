@@ -823,7 +823,7 @@ void InputProcess(GLFWwindow *window, float)
 }
 
 // ── 갱신 ──
-// 탑승 동물의 능력 시작 소리: 가젤 도약, 들소 돌진, 코끼리 물 뿌리기, 하마 가속(돌진 소리 재사용).
+// 탑승 동물의 능력 시작 소리: 가젤 도약, 들소 돌진, 코끼리 물 뿌리기, 하마 가속(hippo_rush. 파일이 없으면 돌진 소리).
 static Sfx AbilitySound(AnimalType type)
 {
     switch (type)
@@ -831,7 +831,7 @@ static Sfx AbilitySound(AnimalType type)
     case AnimalType::Gazelle: return Sfx::Leap;
     case AnimalType::Bison: return Sfx::Charge;
     case AnimalType::Elephant: return Sfx::Spray;
-    case AnimalType::Hippo: return Sfx::Charge;
+    case AnimalType::Hippo: return Sfx::HippoRush;
     }
     return Sfx::Count;
 }
@@ -859,7 +859,7 @@ static void UpdateCreatureSounds(const WatchState &before, const WatchState &now
         float dx = baby.position.x - player.x, dz = baby.position.z - player.z;
         if (dx * dx + dz * dz > 12.0f * 12.0f) { continue; }
         float r = 0.5f + 0.5f * std::sin(elapsed * 12.9898f + static_cast<float>(i) * 4.1f); // 0~1, 울음마다 조금 다르게.
-        PlaySfx(Sfx::BabyCry, 1.0f, 0.95f + 0.15f * r);
+        PlayBabyVoice(static_cast<int>(baby.kind), false, 1.0f, 0.95f + 0.15f * r); // 그 종류의 울음(없으면 공통 울음).
         cryCooldown = 1.4f + 1.0f * r;
         return;
     }
@@ -934,6 +934,14 @@ static void UpdatePlaying(float dt)
     if (now.rescues > before.rescues)
     {
         PlaySfx(Sfx::Rescue);
+        // 방금 구한 아기(구한 시각이 가장 늦은 아기)의 기쁜 소리를 함께(파일이 없으면 rescue만).
+        const Baby *saved = nullptr;
+        for (int i = 0; i < gameState.babyCount; ++i)
+        {
+            const Baby &baby = gameState.babies[i];
+            if (baby.rescued && (!saved || baby.rescueTime > saved->rescueTime)) { saved = &baby; }
+        }
+        if (saved) { PlayBabyVoice(static_cast<int>(saved->kind), true); }
         if (record) { PlaySfx(Sfx::Score, 0.8f, 1.1f); }
     }
     if (now.oncomersAwake > before.oncomersAwake) { PlaySfx(Sfx::Oncoming); }
@@ -1109,6 +1117,26 @@ static Music StageMusic()
     return static_cast<Music>(static_cast<int>(Music::Stage1) + mood);
 }
 
+// 타이틀의 아기 소리(V7): 4~7초에 한 번, 아홉 마리 가운데 한 마리가 낸다. 구한 아기는 기쁜 소리, 못 구한 아기는 울음.
+// 메뉴 음악을 방해하지 않게 작게(울음 0.5 × 0.5 = 0.25, 기쁜 소리 0.6 × 0.45 ≈ 0.27).
+static float titleVoiceLeft = 2.5f;
+static unsigned int titleVoiceTurn = 0;
+
+static void UpdateTitleVoices(float dt)
+{
+    titleVoiceLeft -= dt;
+    if (titleVoiceLeft > 0.0f) { return; }
+    ++titleVoiceTurn;
+    float r = 0.5f + 0.5f * std::sin(static_cast<float>(titleVoiceTurn) * 12.9898f); // 0~1, 차례마다 다르게.
+    titleVoiceLeft = 4.0f + 3.0f * r;
+    int i = static_cast<int>(titleVoiceTurn * 4u % static_cast<unsigned int>(BABY_KIND_COUNT)); // 4칸씩 건너 아홉 마리를 고루 돈다.
+    int stage = i / BABIES_PER_STAGE, fork = i % BABIES_PER_STAGE;
+    BabyKind kind = BabyKind::Gazelle;
+    if (!StageBabyKind(stage, fork, kind)) { return; }
+    bool rescued = ((gameState.save.rescued[stage] >> fork) & 1) != 0; // 타이틀 장면(Scene.cpp)과 같은 비트.
+    PlayBabyVoice(static_cast<int>(kind), rescued, rescued ? 0.45f : 0.5f, 0.95f + 0.1f * r);
+}
+
 // 배경 음악 고르기(매 프레임): 타이틀·스테이지 선택 = 메뉴 곡, 인트로·플레이 = 스테이지 곡, 결과 = 잠깐 스테이지 곡을 줄였다가
 // 메뉴 곡으로. 일시정지 중과 안내 종이가 떠 있을 때는 더 작게. 같은 곡이면 섞개가 그대로 이어 간다.
 static void UpdateMusic()
@@ -1181,6 +1209,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Intro) { ambience = 1.0f; }
     SetAmbienceLevel(ambience);
     if (showcaseView < 0) { UpdateMusic(); } // 전시 장면(검증용 고정 화면)에는 음악을 틀지 않는다.
+    if (gameState.mode == GameMode::Title && showcaseView < 0) { UpdateTitleVoices(dt); }
     UpdateWindowTitle();
 }
 
