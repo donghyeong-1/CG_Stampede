@@ -128,3 +128,7 @@ constexpr float RECORD_SPEED_STEP = 0.04f;
 constexpr float RECORD_SPEED_MAX = 1.16f;
 constexpr float RABBIT_RANGE_BONUS = 1.0f;
 constexpr int RABBIT_START_HP = 2;
+
+// 절벽·동물·장애물 텍스처 스위치(false로 두면 기존처럼 단색 상자로 그린다).
+constexpr bool USE_WALL_TEXTURES = true;
+constexpr bool USE_MODEL_TEXTURES = true;

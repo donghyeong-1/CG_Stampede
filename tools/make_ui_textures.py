@@ -17,6 +17,8 @@
  - rabbit.png, rabbit_oops.png       안내하는 토끼 얼굴(보통 / 실패 화면의 "아이고")
  - monkey_guide.png, monkey_oops.png 안내하는 원숭이 얼굴(보통 / 실패 화면의 "아이고")
  - speech_tail.png                   말풍선 꼬리(종이 색, 토끼 쪽을 가리킨다)
+ - bubble.png                        둥근 말풍선 몸통(9등분 확장 대응, 일정한 테두리 두께)
+ - baby_<동물>_cry/smile.png         아기 동물 4종 × 우는 얼굴·웃는 얼굴(8장, 128×128)
  - check.png, mouse.png              맞는 동물 확인 표시, 마우스(왼쪽 버튼을 칠함)
  - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
  - shade_v.png, shade_h.png          화면 가장자리를 옅게 어둡게 하는 부드러운 띠(세로·가로, 256단계)
@@ -51,15 +53,57 @@ def noise_1d(n, scale, rng):
     return points[i] * (1 - f) + points[i + 1] * f
 
 
-def wood(width, height, base, rng, ring_scale=1.0):
-    """나무결: 가로로 흐르는 결 줄무늬 + 결이 휘는 정도를 잡음으로 흔든다."""
+def noise_2d(h, w, sy, sx, rng):
+    """부드러운 2차원 값 잡음(가로·세로 축척을 따로 지정해 나무 섬유 결을 만든다)."""
+    gy = int(h / sy) + 3
+    gx = int(w / sx) + 3
+    grid = rng.random((gy, gx))
+    y = np.arange(h) / sy
+    x = np.arange(w) / sx
+    yi = y.astype(int)
+    xi = x.astype(int)
+    fy = y - yi
+    fx = x - xi
+    fy = (fy * fy * (3 - 2 * fy))[:, None]
+    fx = (fx * fx * (3 - 2 * fx))[None, :]
+    top = grid[yi[:, None], xi[None, :]] * (1 - fx) + grid[yi[:, None], xi[None, :] + 1] * fx
+    bot = grid[yi[:, None] + 1, xi[None, :]] * (1 - fx) + grid[yi[:, None] + 1, xi[None, :] + 1] * fx
+    return top * (1 - fy) + bot * fy
+
+
+def smoothstep(edge0, edge1, x):
+    t = np.clip((x - edge0) / max(edge1 - edge0, 1e-6), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def edge_weight_mask(h, w, x_margin=0.16, y_margin=0.20):
+    """가운데 글자 영역은 0(잔잔함), 가장자리·못 주변은 1(결과 닳은 자국 강조)인 부드러운 마스크."""
+    u = np.linspace(0.0, 1.0, w)[None, :]
+    v = np.linspace(0.0, 1.0, h)[:, None]
+    wx = 1.0 - smoothstep(0.0, x_margin, np.minimum(u, 1.0 - u))
+    wy = 1.0 - smoothstep(0.0, y_margin, np.minimum(v, 1.0 - v))
+    return np.clip(np.maximum(wx, wy * 0.85), 0.0, 1.0)
+
+
+def wood(width, height, base, rng, ring_scale=1.0, edge_mask=None):
+    """나무결: 가운데 글자 띠는 잔잔하고 고르게, 가장자리와 못 주변에 결과 닳은 자국을 모은다."""
     y = np.arange(height)[:, None].astype(float)
     x = np.arange(width)[None, :].astype(float)
-    wobble = noise_1d(width, 70, rng)[None, :] * 9 + noise_1d(width, 23, rng)[None, :] * 3
-    rings = np.sin((y + wobble) * 0.55 * ring_scale + np.sin(x / 90 + y / 30) * 1.2)
-    fine = rng.random((height, width)) * 0.08
-    streak = noise_1d(height, 6, rng)[:, None] * 0.18
-    shade = 0.86 + 0.08 * rings + streak - fine
+    if edge_mask is None:
+        edge_mask = edge_weight_mask(height, width)
+    # 길쭉한 나무 섬유(가로 70~140px, 세로 4~10px) + 완만한 결 흐름.
+    fiber_coarse = noise_2d(height, width, 10.0, 110.0, rng) - 0.5
+    fiber_fine = noise_2d(height, width, 3.5, 42.0, rng) - 0.5
+    wobble = noise_1d(width, 95, rng)[None, :] * 5.0 + noise_1d(width, 32, rng)[None, :] * 1.5
+    rings = np.sin((y + wobble) * 0.28 * ring_scale + np.sin(x / 140.0 + y / 55.0) * 0.8)
+    # 가운데(edge_mask=0)는 명암 차를 크게 줄여 글자가 판에 칠해진 듯 또렷하게, 가장자리는 결이 살아나게.
+    grain_amp = 0.24 + 0.76 * edge_mask
+    grain = (0.045 * rings + 0.095 * fiber_coarse + 0.055 * fiber_fine) * grain_amp
+    # 가장자리 닳은 자국(마모와 얕은 긁힘): 테두리 바깥쪽에만 은은하게 어둡고 거칠게.
+    wear_noise = noise_2d(height, width, 6.0, 26.0, rng)
+    wear = edge_mask * (0.045 + 0.055 * (wear_noise - 0.35))
+    micro = (rng.random((height, width)) - 0.5) * (0.018 + 0.024 * edge_mask)
+    shade = 0.99 + grain - wear + micro
     img = np.zeros((height, width, 4), dtype=float)
     for c in range(3):
         img[:, :, c] = base[c] * shade
@@ -67,27 +111,38 @@ def wood(width, height, base, rng, ring_scale=1.0):
     return img
 
 
-def add_knot(img, cx, cy, rx, ry, rng):
-    """옹이: 짙은 타원 둘레에 동심 결."""
+def add_knot(img, cx, cy, rx, ry, rng, strength=1.0):
+    """옹이: 짙은 타원 둘레에 동심 결(가장자리·못 주변에 배치해 글자와 겹치지 않게)."""
     h, w = img.shape[:2]
     y, x = np.mgrid[0:h, 0:w]
     d = np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2)
-    ring = (np.sin(d * 9.0) * 0.5 + 0.5) * np.clip(1.6 - d, 0, 1) * 0.18
-    core = np.clip(1.0 - d * 1.6, 0, 1) * 0.45
+    ring = (np.sin(d * 8.5) * 0.5 + 0.5) * np.clip(1.6 - d, 0, 1) * 0.14 * strength
+    core = np.clip(1.0 - d * 1.55, 0, 1) * 0.36 * strength
     for c in range(3):
         img[:, :, c] *= 1.0 - ring - core
+
+
+def add_nail_wear(img, points, radius=24.0):
+    """못이 박히는 자리 주변의 눌림·미세한 어두움(가운데 글자 띠에는 영향 없음)."""
+    h, w = img.shape[:2]
+    y, x = np.mgrid[0:h, 0:w]
+    for cx, cy in points:
+        d = np.sqrt((x - cx) ** 2 + (y - cy) ** 2) / radius
+        mark = np.clip(1.0 - d, 0.0, 1.0) ** 2 * 0.13
+        for c in range(3):
+            img[:, :, c] *= 1.0 - mark
 
 
 def bevel(img, top=3, bottom=6, side=4):
     """판의 위쪽 모서리는 밝게, 아래·옆 모서리는 어둡게(두께가 보이게)."""
     h, w = img.shape[:2]
     for i in range(top):
-        img[i, :, :3] *= 1.18 - i * 0.04
+        img[i, :, :3] *= 1.14 - i * 0.035
     for i in range(bottom):
-        img[h - 1 - i, :, :3] *= 0.55 + i * 0.07
+        img[h - 1 - i, :, :3] *= 0.62 + i * 0.06
     for i in range(side):
-        img[:, i, :3] *= 0.7 + i * 0.07
-        img[:, w - 1 - i, :3] *= 0.7 + i * 0.07
+        img[:, i, :3] *= 0.72 + i * 0.065
+        img[:, w - 1 - i, :3] *= 0.72 + i * 0.065
 
 
 def rough_alpha(img, rng, corner=10, jag=3):
@@ -107,16 +162,20 @@ def rough_alpha(img, rng, corner=10, jag=3):
 def save(img, name):
     arr = np.clip(img, 0, 255).astype(np.uint8)
     Image.fromarray(arr, "RGBA").save(os.path.join(OUT_DIR, name))
+    return arr
 
 
 def plank(name, base, seed):
     rng = np.random.default_rng(seed)
-    img = wood(512, 128, base, rng)
-    add_knot(img, 120 + rng.random() * 60, 70 + rng.random() * 20, 18, 9, rng)
-    add_knot(img, 380 + rng.random() * 60, 40 + rng.random() * 30, 12, 6, rng)
+    mask = edge_weight_mask(128, 512, x_margin=0.17, y_margin=0.22)
+    img = wood(512, 128, base, rng, ring_scale=0.95, edge_mask=mask)
+    # 옹이와 닳은 자국은 좌우 끝(못 주변)·모서리로 모아 가운데 글자 띠를 깨끗이 유지한다.
+    add_knot(img, 54 + rng.random() * 18, 92 + rng.random() * 16, 15, 7, rng, strength=0.85)
+    add_knot(img, 442 + rng.random() * 20, 24 + rng.random() * 16, 13, 6, rng, strength=0.80)
+    add_nail_wear(img, [(34, 64), (478, 64)], radius=26.0)
     bevel(img, top=4, bottom=8, side=5)
     rough_alpha(img, rng, corner=9, jag=4)
-    save(img, name)
+    return save(img, name)
 
 
 def board(name, base, seed):
@@ -124,38 +183,60 @@ def board(name, base, seed):
     h, w, rows = 320, 512, 4
     img = np.zeros((h, w, 4))
     row_h = h // rows
+    full_mask = edge_weight_mask(h, w, x_margin=0.14, y_margin=0.14)
     for r in range(rows):
-        tint = 0.9 + rng.random() * 0.2
-        part = wood(w, row_h, [c * tint for c in base], rng, ring_scale=0.9 + rng.random() * 0.3)
-        if rng.random() < 0.8:
-            add_knot(part, 60 + rng.random() * 390, row_h * (0.3 + rng.random() * 0.4), 14, 7, rng)
-        bevel(part, top=3, bottom=5, side=0)
+        # 판자 4장 사이의 명암 차를 줄여 큰 판 전체가 한 덩어리로 차분하게 읽히도록 한다.
+        tint = 0.97 + rng.random() * 0.06
+        row_mask = full_mask[r * row_h:(r + 1) * row_h]
+        part = wood(w, row_h, [c * tint for c in base], rng, ring_scale=0.85 + rng.random() * 0.25, edge_mask=row_mask)
+        # 옹이는 좌우 가장자리(x < 72 또는 x > 440)에만 배치한다.
+        if r % 2 == 0:
+            add_knot(part, 44 + rng.random() * 26, row_h * (0.28 + rng.random() * 0.44), 13, 6, rng, strength=0.8)
+        else:
+            add_knot(part, 442 + rng.random() * 26, row_h * (0.28 + rng.random() * 0.44), 13, 6, rng, strength=0.8)
+        # 안쪽 이음매 틈은 가늘고 부드럽게(글자를 방해하지 않으면서 널빤지 이음매 느낌만 살린다).
+        if r > 0:
+            part[0, :, :3] *= 0.80
+            part[1, :, :3] *= 0.94
+            part[2, :, :3] *= 1.04
+        if r < rows - 1:
+            part[row_h - 1, :, :3] *= 0.72
+            part[row_h - 2, :, :3] *= 0.88
         img[r * row_h:(r + 1) * row_h] = part
-    bevel(img, top=0, bottom=4, side=6)
+    # 네 귀퉁이 못 주변 눌림 + 바깥 테두리 베벨.
+    add_nail_wear(img, [(34, 34), (w - 34, 34), (34, h - 34), (w - 34, h - 34)], radius=30.0)
+    bevel(img, top=4, bottom=6, side=6)
     rough_alpha(img, rng, corner=12, jag=5)
-    save(img, name)
+    return save(img, name)
 
 
 def paper(name, seed):
     rng = np.random.default_rng(seed)
     h, w = 320, 512
     y, x = np.mgrid[0:h, 0:w]
-    fibers = rng.random((h, w)) * 0.06 + noise_1d(w, 40, rng)[None, :] * 0.05 + noise_1d(h, 30, rng)[:, None] * 0.05
+    edge_mask = edge_weight_mask(h, w, x_margin=0.14, y_margin=0.16)
+    # 가운데는 고운 양피지 크림색으로 균일하게, 가장자리로 갈수록 섬유와 바랜 자국이 모인다.
+    fiber_fine = (noise_2d(h, w, 5.0, 22.0, rng) - 0.5) * (0.022 + 0.055 * edge_mask)
+    grain = (rng.random((h, w)) - 0.5) * (0.016 + 0.028 * edge_mask)
     edge = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y)).astype(float)
-    darken = np.clip(1 - edge / 40, 0, 1) * 0.16
+    darken = np.clip(1.0 - edge / 38.0, 0.0, 1.0) ** 1.4 * 0.14
     img = np.zeros((h, w, 4))
     for c in range(3):
-        img[:, :, c] = CREAM[c] * (0.97 - fibers - darken)
-    # 그을린 얼룩 두어 개.
-    for _ in range(3):
-        cx, cy, r = rng.random() * w, rng.random() * h, 20 + rng.random() * 40
+        img[:, :, c] = CREAM[c] * (0.985 + fiber_fine + grain - darken)
+    # 그을린 얼룩은 글자가 없는 네 모서리·가장자리 근처에만 둔다.
+    edge_stains = [(52, 42, 34), (w - 58, 38, 30), (66, h - 36, 32), (w - 48, h - 42, 36)]
+    for cx, cy, r in edge_stains:
+        cx += (rng.random() - 0.5) * 20
+        cy += (rng.random() - 0.5) * 16
         d = np.sqrt((x - cx) ** 2 + (y - cy) ** 2) / r
-        stain = np.clip(1 - d, 0, 1) ** 2 * 0.12
-        img[:, :, 0] *= 1 - stain
-        img[:, :, 1] *= 1 - stain * 1.4
-        img[:, :, 2] *= 1 - stain * 2.0
+        stain = np.clip(1.0 - d, 0.0, 1.0) ** 2 * 0.11
+        img[:, :, 0] *= 1.0 - stain
+        img[:, :, 1] *= 1.0 - stain * 1.35
+        img[:, :, 2] *= 1.0 - stain * 1.85
+    # 위쪽 못 두 개 주변 미세 눌림.
+    add_nail_wear(img, [(w * 0.09, 24), (w * 0.91, 24)], radius=20.0)
     img[:, :, 3] = 255
-    # 찢긴 가장자리: 둘레를 따라 들쭉날쭉하게 알파를 깎는다.
+    # 찢긴 가장자리: 기존과 같은 여백·치수로 둘레를 들쭉날쭉하게 깎는다.
     top = noise_1d(w, 7, rng) * 7 + rng.random(w) * 2
     bottom = noise_1d(w, 7, rng) * 7 + rng.random(w) * 2
     left = noise_1d(h, 7, rng) * 7 + rng.random(h) * 2
@@ -163,7 +244,7 @@ def paper(name, seed):
     mask = (y >= top[None, :].repeat(h, 0)) & (y <= h - 1 - bottom[None, :].repeat(h, 0)) & \
            (x >= left[:, None].repeat(w, 1)) & (x <= w - 1 - right[:, None].repeat(w, 1))
     img[:, :, 3] = np.where(mask, 255, 0)
-    save(img, name)
+    return save(img, name)
 
 
 def rope(name, seed):
@@ -516,6 +597,206 @@ def speech_tail(name):
     im.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
 
 
+def bubble(name, size=256):
+    """둥근 말풍선 몸통(꼬리는 기존 speech_tail.png를 쓴다). 9등분으로 늘려 쓸 수 있게 가장자리 두께가 일정하다."""
+    s = 4
+    S = size * s
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pad = int(S * 0.02)
+    border = int(S * 0.045)
+    rim = int(S * 0.028)
+    radius = int(S * 0.22)
+    # 바깥 짙은 갈색 먹선 테두리(사방 두께 일정).
+    d.rounded_rectangle([pad, pad, S - 1 - pad, S - 1 - pad], radius=radius, fill=INK + (255,))
+    # 안쪽 종이 테두리 톤(speech_tail.png와 자연스럽게 이어지는 따뜻한 크림 음영).
+    in1 = pad + border
+    d.rounded_rectangle([in1, in1, S - 1 - in1, S - 1 - in1], radius=max(1, radius - border), fill=(218, 204, 175, 255))
+    # 가운데 밝은 크림 바탕(안의 아기 얼굴이 선명하게 보이도록 고르게).
+    in2 = in1 + rim
+    d.rounded_rectangle([in2, in2, S - 1 - in2, S - 1 - in2], radius=max(1, radius - border - rim), fill=(242, 232, 206, 255))
+    im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+
+
+def draw_baby_expression(d, S, cry, eye_y, eye_dx, mouth_y, mouth_w=0.22, cheek_y=None, tear_end_y=0.90):
+    """아기 동물 공통 표정. 16픽셀로 줄여도 울음(큰 파란 눈물·벌린 입)과 웃음(반달 눈·볼 터치)이 즉시 구분된다."""
+    ink = INK + (255,)
+    tear_main = (78, 192, 248, 255)
+    tear_hi = (218, 246, 255, 255)
+    tear_edge = (46, 134, 196, 255)
+    cheek = (248, 146, 142, 255)
+    mouth_dark = (146, 36, 34, 255)
+    tongue = (236, 114, 120, 255)
+    if cheek_y is None:
+        cheek_y = eye_y + 0.13
+    w_eye = int(S * 0.048)
+
+    if cry:
+        # 큰 눈물 줄기와 굵은 눈물방울: 눈 아래에서 양 볼을 타고 내려와 16px에서도 파란 눈물이 또렷하다.
+        for sign in (-1, 1):
+            tx = 0.5 + sign * (eye_dx + 0.025)
+            # 눈물 줄기(외곽 음영 + 밝은 하늘색 + 하이라이트)
+            d.rounded_rectangle(
+                [S * (tx - 0.068), S * (eye_y + 0.015), S * (tx + 0.068), S * tear_end_y],
+                radius=S * 0.065, fill=tear_edge)
+            d.rounded_rectangle(
+                [S * (tx - 0.052), S * (eye_y + 0.025), S * (tx + 0.052), S * (tear_end_y - 0.012)],
+                radius=S * 0.05, fill=tear_main)
+            d.ellipse(
+                [S * (tx - 0.032), S * (eye_y + 0.055), S * (tx + 0.004), S * (eye_y + 0.125)],
+                fill=tear_hi)
+            # 바깥으로 튀는 작은 눈물방울 하나.
+            bx = tx + sign * 0.095
+            by = eye_y + 0.105
+            d.ellipse([S * (bx - 0.042), S * (by - 0.042), S * (bx + 0.042), S * (by + 0.042)], fill=tear_edge)
+            d.ellipse([S * (bx - 0.030), S * (by - 0.030), S * (bx + 0.030), S * (by + 0.030)], fill=tear_main)
+        # 찡그린 눈 (> <): 굵은 먹선으로 눈물 위에 또렷이.
+        for cx, sign in ((0.5 - eye_dx, 1), (0.5 + eye_dx, -1)):
+            d.line(
+                [(S * (cx - 0.065 * sign), S * (eye_y - 0.058)),
+                 (S * (cx + 0.055 * sign), S * eye_y),
+                 (S * (cx - 0.065 * sign), S * (eye_y + 0.058))],
+                fill=ink, width=w_eye, joint="curve")
+        # 크게 벌린 울음 입(짙은 붉은 입 + 분홍 혀 + 먹선 테두리).
+        mw = mouth_w * 0.56
+        mh = 0.105
+        d.ellipse([S * (0.5 - mw - 0.02), S * (mouth_y - mh - 0.02), S * (0.5 + mw + 0.02), S * (mouth_y + mh + 0.02)], fill=ink)
+        d.ellipse([S * (0.5 - mw), S * (mouth_y - mh), S * (0.5 + mw), S * (mouth_y + mh)], fill=mouth_dark)
+        d.ellipse([S * (0.5 - mw * 0.68), S * (mouth_y + mh * 0.02), S * (0.5 + mw * 0.68), S * (mouth_y + mh * 0.92)], fill=tongue)
+    else:
+        # 큼직하고 따뜻한 분홍 볼 터치.
+        for sign in (-1, 1):
+            cx = 0.5 + sign * (eye_dx + 0.065)
+            d.ellipse([S * (cx - 0.095), S * (cheek_y - 0.062), S * (cx + 0.095), S * (cheek_y + 0.062)], fill=cheek)
+        # 선명한 반달 웃음 눈 (^ ^).
+        for cx in (0.5 - eye_dx, 0.5 + eye_dx):
+            d.arc(
+                [S * (cx - 0.088), S * (eye_y - 0.062), S * (cx + 0.088), S * (eye_y + 0.095)],
+                195, 345, fill=ink, width=w_eye)
+        # 환하게 웃는 입.
+        mw = mouth_w * 0.52
+        d.chord(
+            [S * (0.5 - mw), S * (mouth_y - 0.07), S * (0.5 + mw), S * (mouth_y + 0.085)],
+            10, 170, fill=(224, 96, 102, 255), outline=ink, width=int(S * 0.036))
+
+
+def paint_baby_gazelle(cry):
+    """아기 가젤 얼굴(앞모습): 쫑긋한 큰 귀, 짧은 갈색 아기 뿔, 크림색 주둥이."""
+    def paint(d, S):
+        fur = (224, 170, 102, 255)
+        fur_dark = (176, 122, 64, 255)
+        cream = (248, 236, 210, 255)
+        ear_in = (238, 178, 166, 255)
+        horn = (88, 56, 36, 255)
+        # 양옆 큰 귀
+        d.polygon([(S * 0.28, S * 0.34), (S * 0.05, S * 0.14), (S * 0.14, S * 0.44)], fill=fur)
+        d.polygon([(S * 0.25, S * 0.34), (S * 0.11, S * 0.21), (S * 0.16, S * 0.40)], fill=ear_in)
+        d.polygon([(S * 0.72, S * 0.34), (S * 0.95, S * 0.14), (S * 0.86, S * 0.44)], fill=fur)
+        d.polygon([(S * 0.75, S * 0.34), (S * 0.89, S * 0.21), (S * 0.84, S * 0.40)], fill=ear_in)
+        # 작고 앙증맞은 아기 뿔 2개
+        d.polygon([(S * 0.36, S * 0.26), (S * 0.30, S * 0.05), (S * 0.41, S * 0.07), (S * 0.44, S * 0.26)], fill=horn)
+        d.polygon([(S * 0.64, S * 0.26), (S * 0.70, S * 0.05), (S * 0.59, S * 0.07), (S * 0.56, S * 0.26)], fill=horn)
+        # 둥근 얼굴과 밝은 주둥이
+        d.ellipse([S * 0.16, S * 0.22, S * 0.84, S * 0.92], fill=fur)
+        d.ellipse([S * 0.24, S * 0.54, S * 0.76, S * 0.91], fill=cream)
+        # 이마 가젤 무늬
+        d.polygon([(S * 0.43, S * 0.23), (S * 0.57, S * 0.23), (S * 0.50, S * 0.40)], fill=fur_dark)
+        draw_baby_expression(d, S, cry, eye_y=0.50, eye_dx=0.165, mouth_y=0.77, mouth_w=0.22, cheek_y=0.63, tear_end_y=0.89)
+        # 작은 코
+        d.polygon([(S * 0.45, S * 0.61), (S * 0.55, S * 0.61), (S * 0.50, S * 0.67)], fill=INK + (255,))
+    return paint
+
+
+def paint_baby_bison(cry):
+    """아기 들소 얼굴(앞모습): 복슬복슬한 진갈색 이마 갈기, 짧은 크림 뿔, 밝은 주둥이."""
+    def paint(d, S):
+        shag = (88, 56, 36, 255)
+        face = (158, 110, 68, 255)
+        muzzle = (196, 152, 108, 255)
+        horn = (244, 234, 206, 255)
+        # 옆으로 뻗은 작은 귀
+        d.ellipse([S * 0.04, S * 0.34, S * 0.24, S * 0.52], fill=shag)
+        d.ellipse([S * 0.76, S * 0.34, S * 0.96, S * 0.52], fill=shag)
+        # 동글게 솟은 크림 아기 뿔
+        d.polygon([(S * 0.22, S * 0.32), (S * 0.10, S * 0.12), (S * 0.24, S * 0.15), (S * 0.30, S * 0.30)], fill=horn)
+        d.polygon([(S * 0.78, S * 0.32), (S * 0.90, S * 0.12), (S * 0.76, S * 0.15), (S * 0.70, S * 0.30)], fill=horn)
+        # 둥글고 통통한 얼굴
+        d.ellipse([S * 0.14, S * 0.24, S * 0.86, S * 0.92], fill=face)
+        # 이마 위 복슬복슬한 아기 갈기
+        d.ellipse([S * 0.18, S * 0.12, S * 0.52, S * 0.42], fill=shag)
+        d.ellipse([S * 0.48, S * 0.12, S * 0.82, S * 0.42], fill=shag)
+        d.ellipse([S * 0.32, S * 0.08, S * 0.68, S * 0.38], fill=shag)
+        # 넓은 주둥이
+        d.ellipse([S * 0.24, S * 0.58, S * 0.76, S * 0.91], fill=muzzle)
+        draw_baby_expression(d, S, cry, eye_y=0.50, eye_dx=0.175, mouth_y=0.79, mouth_w=0.22, cheek_y=0.63, tear_end_y=0.89)
+        # 콧구멍
+        d.ellipse([S * 0.41, S * 0.62, S * 0.47, S * 0.67], fill=INK + (255,))
+        d.ellipse([S * 0.53, S * 0.62, S * 0.59, S * 0.67], fill=INK + (255,))
+    return paint
+
+
+def paint_baby_elephant(cry):
+    """아기 코끼리 얼굴(앞모습): 양옆의 큰 둥근 귀(분홍 속귀), 짧은 아기 코."""
+    def paint(d, S):
+        body = (176, 178, 186, 255)
+        ear = (146, 148, 158, 255)
+        ear_in = (224, 170, 176, 255)
+        # 코끼리 특징인 아주 큰 둥근 귀(16px에서도 실루엣으로 즉시 구분)
+        d.ellipse([S * 0.03, S * 0.20, S * 0.38, S * 0.78], fill=ear)
+        d.ellipse([S * 0.09, S * 0.29, S * 0.32, S * 0.70], fill=ear_in)
+        d.ellipse([S * 0.62, S * 0.20, S * 0.97, S * 0.78], fill=ear)
+        d.ellipse([S * 0.68, S * 0.29, S * 0.91, S * 0.70], fill=ear_in)
+        # 둥근 얼굴과 정수리 잔털
+        d.ellipse([S * 0.19, S * 0.16, S * 0.81, S * 0.90], fill=body)
+        d.polygon([(S * 0.45, S * 0.18), (S * 0.49, S * 0.07), (S * 0.55, S * 0.18)], fill=ear)
+        draw_baby_expression(d, S, cry, eye_y=0.45, eye_dx=0.165, mouth_y=0.77, mouth_w=0.22, cheek_y=0.58, tear_end_y=0.87)
+        # 짧은 아기 코: 웃을 땐 가운데서 귀엽게 살짝 말고, 울 땐 옆으로 살짝 비켜 입이 가리지 않게 한다.
+        # 끝부분을 둥글게 마감해 선이 끊겨 보이지 않게 한다.
+        if cry:
+            pts = [(S * 0.50, S * 0.54), (S * 0.58, S * 0.61), (S * 0.66, S * 0.59)]
+        else:
+            pts = [(S * 0.50, S * 0.53), (S * 0.50, S * 0.64), (S * 0.57, S * 0.65)]
+        r_out = S * 0.056
+        r_in = S * 0.038
+        d.line(pts, fill=INK + (255,), width=int(r_out * 2), joint="curve")
+        for px, py in (pts[0], pts[-1]):
+            d.ellipse([px - r_out, py - r_out, px + r_out, py + r_out], fill=INK + (255,))
+        d.line(pts, fill=(158, 160, 170, 255), width=int(r_in * 2), joint="curve")
+        for px, py in (pts[0], pts[-1]):
+            d.ellipse([px - r_in, py - r_in, px + r_in, py + r_in], fill=(158, 160, 170, 255))
+    return paint
+
+
+def paint_baby_hippo(cry):
+    """아기 하마 얼굴(앞모습): 머리 위 작은 둥근 귀, 아주 넓고 통통한 보라 주둥이, 작은 앞니."""
+    def paint(d, S):
+        body = (166, 134, 180, 255)
+        dark = (126, 96, 142, 255)
+        snout = (196, 168, 208, 255)
+        ear_in = (232, 172, 176, 255)
+        tooth = (250, 246, 232, 255)
+        # 머리 위 작은 둥근 귀
+        d.ellipse([S * 0.20, S * 0.10, S * 0.36, S * 0.28], fill=dark)
+        d.ellipse([S * 0.24, S * 0.14, S * 0.32, S * 0.24], fill=ear_in)
+        d.ellipse([S * 0.64, S * 0.10, S * 0.80, S * 0.28], fill=dark)
+        d.ellipse([S * 0.68, S * 0.14, S * 0.76, S * 0.24], fill=ear_in)
+        # 윗머리 + 아주 넓은 통통한 주둥이
+        d.ellipse([S * 0.18, S * 0.16, S * 0.82, S * 0.72], fill=body)
+        d.rounded_rectangle([S * 0.10, S * 0.48, S * 0.90, S * 0.92], radius=S * 0.20, fill=snout)
+        # 콧구멍
+        d.ellipse([S * 0.36, S * 0.56, S * 0.43, S * 0.62], fill=dark)
+        d.ellipse([S * 0.57, S * 0.56, S * 0.64, S * 0.62], fill=dark)
+        draw_baby_expression(d, S, cry, eye_y=0.40, eye_dx=0.175, mouth_y=0.77, mouth_w=0.28, cheek_y=0.54, tear_end_y=0.86)
+        # 하마 특징: 작은 네모 앞니 두 개.
+        if cry:
+            d.rectangle([S * 0.40, S * 0.67, S * 0.46, S * 0.74], fill=tooth, outline=INK + (255,), width=int(S * 0.014))
+            d.rectangle([S * 0.54, S * 0.67, S * 0.60, S * 0.74], fill=tooth, outline=INK + (255,), width=int(S * 0.014))
+        else:
+            d.rectangle([S * 0.42, S * 0.75, S * 0.47, S * 0.81], fill=tooth, outline=INK + (255,), width=int(S * 0.012))
+            d.rectangle([S * 0.53, S * 0.75, S * 0.58, S * 0.81], fill=tooth, outline=INK + (255,), width=int(S * 0.012))
+    return paint
+
+
 def paint_check(d, S):
     d.line([(S * 0.16, S * 0.52), (S * 0.4, S * 0.76), (S * 0.86, S * 0.22)], fill=(132, 206, 86, 255), width=int(S * 0.16), joint="curve")
 
@@ -553,13 +834,43 @@ def gradient(name, horizontal):
     Image.fromarray(arr, "RGBA").save(os.path.join(OUT_DIR, name))
 
 
+def rel_luminance(rgb):
+    """WCAG 2.1 상대 휘도(0~1)."""
+    vals = []
+    for c in rgb:
+        v = c / 255.0
+        vals.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+
+
+def contrast_ratio(rgb1, rgb2):
+    l1, l2 = rel_luminance(rgb1), rel_luminance(rgb2)
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_center_contrast(name, arr, text_rgb, tint=1.0):
+    h, w = arr.shape[:2]
+    center = arr[int(h * 0.22):int(h * 0.78), int(w * 0.18):int(w * 0.82), :3].mean(axis=(0, 1))
+    tinted = np.clip(center * np.array([tint, tint * 0.98, tint * 0.95]), 0, 255)
+    ratio = contrast_ratio(tinted, text_rgb)
+    print(f"  contrast {name} (tint={tint:.2f}): avgRGB={tuple(int(v) for v in tinted)} -> {ratio:.2f}:1")
+    assert ratio >= 4.5, f"{name} contrast below 4.5:1 ({ratio:.2f}:1)"
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    plank("plank_light.png", (234, 192, 138), 11)
-    plank("plank_dark.png", (128, 84, 50), 12)
-    board("board_light.png", (232, 190, 136), 21)
-    board("board_dark.png", (118, 78, 46), 22)
-    paper("paper.png", 31)
+    # 밝은 판: 따뜻한 소나무 톤, 짙은 판: 차분한 훈제 월넛 톤(글자 대비 4.5:1 이상 넉넉히 확보).
+    pl = plank("plank_light.png", (234, 200, 152), 11)
+    pd = plank("plank_dark.png", (104, 68, 42), 12)
+    bl = board("board_light.png", (232, 198, 150), 21)
+    bd = board("board_dark.png", (102, 66, 40), 22)
+    pp = paper("paper.png", 31)
+    check_center_contrast("plank_light/INK", pl, INK, 0.93)
+    check_center_contrast("board_light/INK", bl, INK, 0.93)
+    check_center_contrast("plank_dark/CREAM", pd, CREAM, 1.05)
+    check_center_contrast("board_dark/CREAM", bd, CREAM, 1.05)
+    check_center_contrast("paper/INK", pp, INK, 1.00)
     rope("rope.png", 41)
     chain("chain.png")
     icon("star.png", draw_star(True))
@@ -586,6 +897,15 @@ def main():
     outlined("monkey_guide.png", paint_monkey(False))
     outlined("monkey_oops.png", paint_monkey(True))
     speech_tail("speech_tail.png")
+    bubble("bubble.png")
+    outlined("baby_gazelle_cry.png", paint_baby_gazelle(True))
+    outlined("baby_gazelle_smile.png", paint_baby_gazelle(False))
+    outlined("baby_bison_cry.png", paint_baby_bison(True))
+    outlined("baby_bison_smile.png", paint_baby_bison(False))
+    outlined("baby_elephant_cry.png", paint_baby_elephant(True))
+    outlined("baby_elephant_smile.png", paint_baby_elephant(False))
+    outlined("baby_hippo_cry.png", paint_baby_hippo(True))
+    outlined("baby_hippo_smile.png", paint_baby_hippo(False))
     outlined("check.png", paint_check, 64)
     outlined("mouse.png", paint_mouse, 64)
     outlined("dot.png", paint_dot, 64)

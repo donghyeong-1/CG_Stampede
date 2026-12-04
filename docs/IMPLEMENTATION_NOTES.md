@@ -258,12 +258,12 @@
   - Q 글자를 기울여 그리면 흐리지 않나? / A 기울인 글자는 정수 픽셀에 맞출 수 없어 선형 보간으로 조금 부드러워진다. 판 기울기가 4° 이하라 읽는 데 문제는 없다. 기울이지 않는 글자는 `DrawLabel`이 정수 픽셀에 맞춘다.
 - 직접 확인하는 방법: 아무 화면이나 띄워 콘솔에 "font:" 경고가 없는지 본다. `assets/fonts`를 실행 폴더에서 지우면 "font: … 맑은 고딕으로 그린다"가 나오고 글꼴이 바뀐다.
 
-### UI 그림을 스크립트로 만들기(나무판·종이·밧줄·작은 그림)
-- 무엇을 하는가: 버튼·패널·카드에 쓰는 나무판(널빤지, 여러 장 이은 판), 찢긴 종이, 꼰 밧줄, 사슬과 별·하트·발자국·못·깃발·모래시계·키·원숭이·장애물 그림, 동물 4종 옆모습, 안내하는 토끼 얼굴 2종(보통·"아이고"), 말풍선 꼬리, 확인 표시, 마우스, 단계 점·고리, 화면 가장자리 띠 등 35장을 `tools/make_ui_textures.py`(Python + PIL + numpy)로 직접 그려 `assets/textures/ui/*.png`(알파 포함)로 저장한다. 게임은 이 그림을 텍스처로 읽어 사각형에 입힌다.
+### UI 그림을 스크립트로 만들기(나무판·종이·밧줄·작은 그림·아기 얼굴·말풍선)
+- 무엇을 하는가: 버튼·패널·카드에 쓰는 나무판(널빤지, 여러 장 이은 판), 찢긴 종이, 꼰 밧줄, 사슬과 별·하트·발자국·못·깃발·모래시계·키·원숭이·장애물 그림, 동물 4종 옆모습, 안내하는 토끼·원숭이 얼굴(보통·"아이고"), 아기 동물 4종 얼굴 8장(울음·웃음), 둥근 말풍선 몸통(`bubble.png`), 말풍선 꼬리, 확인 표시, 마우스, 단계 점·고리, 화면 가장자리 띠 등 46장을 `tools/make_ui_textures.py`(Python + PIL + numpy)로 직접 그려 `assets/textures/ui/*.png`(알파 포함)로 저장한다. 게임은 이 그림을 텍스처로 읽어 사각형에 입힌다.
 - 왜 수업 방식으로 안 되는가: 수업은 준비된 그림 파일을 읽는 것(stb_image)까지만 다룬다. 외부 그림을 받아 쓰지 않기로 해서 그림 자체를 코드로 만들었다. 게임 쪽은 실습30과 같이 파일을 읽어 텍스처로 쓴다.
-- 동작 순서: 1) 나무결: 세로 위치 y에 잡음으로 흔든 값을 더해 `sin((y + 흔들림) · 0.55)`로 가로 결 줄무늬를 만들고, 가는 잡음과 결마다의 밝기 차를 섞는다. 2) 옹이: 타원 거리 d로 `sin(9d)` 동심 결과 짙은 가운데를 곱한다. 3) 모서리: 위쪽은 밝게, 아래·옆은 어둡게(두께), 귀퉁이는 비스듬히 깎고 끝을 잡음으로 들쭉날쭉하게(알파 0). 4) 종이: 크림색 + 섬유 잡음 + 가장자리 어둡게 + 그을린 얼룩, 둘레를 잡음으로 깎아 찢긴 가장자리. 5) 작은 그림: 4배 크기로 다각형·원을 그린 뒤 `LANCZOS`로 줄여 가장자리를 부드럽게 한다(별은 꼭짓점을 조금씩 흔들어 손으로 그린 느낌). 동물 그림은 타원·둥근 사각형으로 몸을 칠한 뒤(하마는 작게 줄여도 알아보도록 크게 벌린 네모난 입과 이빨, 작은 귀, 낮은 몸, 아주 짧은 다리를 과장했다) 알파를 `MaxFilter`로 넓힌 짙은 갈색 판을 뒤에 깔아 외곽선을 만든다. 화면 가장자리 띠는 알파 (1 − t)²의 256단계라 늘여 그려도 계단이 보이지 않는다. 6) 게임에서는 `DrawPlank`가 판 그림 위에 판마다 다른 결 줄·갈라진 틈·못을 사각형으로 덧그리고(번호 seed로 고정), 판을 -4°~+4°로 기울여 같은 그림이라도 판마다 다르게 보인다.
-- 식: 결 무늬 `shade = 0.86 + 0.08·sin((y + w(x))·0.55 + sin(x/90 + y/30)·1.2) + 결 밝기 − 잡음`, 색 = 기본 나무색 × shade. 밝은 판 기본색 (234, 192, 138), 짙은 판 (128, 84, 50).
-- 코드 위치: `tools/make_ui_textures.py`(`wood`, `add_knot`, `bevel`, `rough_alpha`, `plank`, `board`, `paper`, `rope`, `icon`과 `draw_*`, `outlined`와 `paint_*`(동물), `gradient`), 읽기는 `src/render/Texture.cpp:LoadUiTexture`, 그리기는 `src/ui/UiCommon.cpp:DrawPlank`, `DrawPaper`, `DrawIcon`, `DrawRope`, `DrawKey`
+- 동작 순서: 1) 나무결: 2차원 값 잡음(가로로 긴 나무 섬유)과 완만한 결 흐름을 섞되, 글자가 놓이는 가운데 띠는 마스크(`edge_weight_mask`)로 명암 차를 크게 줄여 잔잔하게 만들고, 결·옹이·닳은 자국·못 눌림은 가장자리와 못 주변에 모은다. 2) 모서리: 위쪽은 밝게, 아래·옆은 어둡게(두께), 귀퉁이는 비스듬히 깎고 끝을 잡음으로 들쭉날쭉하게(알파 0). 3) 종이: 가운데는 고운 크림색으로 유지하고 그을린 얼룩과 변색은 가장자리와 못 주변에 둔다. 4) 말풍선(`bubble.png`): 9등분(9-slice)으로 늘려 쓸 수 있게 사방 테두리 두께를 일정하게 맞춘 둥근 사각형. 5) 작은 그림과 아기 얼굴: 4배 크기로 다각형·원을 그린 뒤 `LANCZOS`로 줄인다. 아기 동물 8장(`baby_<동물>_cry/smile.png`, 128×128)은 16픽셀로 줄여도 울음(큰 파란 눈물·벌린 붉은 입)과 웃음(반달 눈·분홍 볼)이 구분되도록 표정을 단순하고 굵게 그린 뒤 `MaxFilter`로 짙은 갈색 외곽선을 두른다. 6) 게임에서는 `DrawPlank`가 판 그림 위에 판마다 다른 결 줄·갈라진 틈·못을 덧그리고, 판을 -4°~+4°로 기울여 같은 그림이라도 판마다 다르게 보인다.
+- 식: 가운데 띠 대비 검증(WCAG 2.1, `DrawPlank`의 최악 `tint` 0.93/1.05 기준): 밝은 판 위 먹색 7.25~7.29:1, 짙은 판 위 크림색 6.70~7.07:1, 종이 위 먹색 10.70:1(모두 4.5:1 기준 이상).
+- 코드 위치: `tools/make_ui_textures.py`(`wood`, `edge_weight_mask`, `add_knot`, `add_nail_wear`, `bevel`, `rough_alpha`, `plank`, `board`, `paper`, `bubble`, `draw_baby_expression`, `paint_baby_*`, `outlined`), 읽기는 `src/render/Texture.cpp:LoadUiTexture`, 그리기는 `src/ui/UiCommon.cpp:DrawPlank`, `DrawPaper`, `DrawIcon`, `DrawRope`, `DrawKey`
 - 수업 내용과 닿는 부분: 결과 파일은 `stbi_load` → `glTexImage2D` → 텍스처 사각형 → 알파 블렌딩(텍스처 13·14·29~30쪽, 실습30·31). 판의 기울기와 그 위의 못·글자는 부모 행렬(`T · R · S`, 실습19)로 붙인다.
 - 받을 만한 질문과 답:
   - Q 화면 가장자리 띠를 왜 그림 한 장으로 바꿨나? / A 처음에는 알파가 다른 얇은 사각형 14장을 쌓았는데, 층마다 경계가 가는 가로줄로 보였다. 256단계 그림 한 장을 늘이면 텍스처 선형 보간이 사이를 메워 매끄럽다.
@@ -373,6 +373,24 @@
   - Q 불길이 꺼진 뒤에도 장벽이 남아 있나? / A 반투명 판은 그리지 않고, 숯 더미·통나무(불투명)는 남는다. 숯불은 발광을 끄고 회색 재로 바뀐다. 꺼진 자리에서는 연기 조각만 나온다.
   - Q 불길 판끼리 겹친 곳의 순서는? / A 판마다 중심 거리로 정렬해 뒤 겹(빨강)부터 앞 겹(노랑) 순으로 섞는다. 같은 겹의 칸들은 옆으로 붙어 있어 거의 겹치지 않는다.
 - 직접 확인하는 방법: `Stampede.exe --showcase 2` 또는 `--showcase 3` — 불길 판 너머로 바위·나무가 비치고, 뒤쪽 꺼지는 불길은 낮고 옅다. `docs/showcase/view2.png`, `view3.png`.
+
+### 육면체 월드 크기 비례 UV 반복(`texScale`)과 텍스처 바인딩 최소화
+- 무엇을 하는가: 절벽·동물 몸통·바위 장벽·통나무 상자에 반복 텍스처를 입힐 때, 상자의 가로·세로·깊이가 달라도 무늬가 늘어나지 않게 월드 크기(m)에 비례해 UV를 반복시킨다. 같은 질감의 상자를 이어 그릴 때는 중복 `glBindTexture` 호출을 생략한다.
+- 왜 수업 방식으로 안 되는가: 수업(실습30)의 단위 육면체는 6면 모두 UV가 `(0,0)~(1,1)`로 고정돼 있다. 이 정점을 `scale(4, 8, 5)`처럼 길게 늘인 절벽 상자에 그대로 쓰면 텍스처가 세로로 2배 늘어나 보인다. 상자마다 정점을 새로 만들어 올리면 동적 버퍼 비용이 커지므로, 기존 VBO 단위 육면체를 그대로 쓰고 정점 셰이더에 `vec3 texScale` uniform 하나만 더해 해결했다.
+- 동작 순서:
+  1. `DrawTexturedCube(parent, position, size, color, texture, tileMeters)`가 `scale = abs(size) / tileMeters`를 `uniform vec3 texScale`로 넘긴다.
+  2. 정점 셰이더(`shaders/vertex.glsl`)는 `texScale.x > 0`이면 면 법선 `vNormal`이 가리키는 축을 보고 그 면의 가로·세로 축 길이를 고른다: `±Y`면은 `texScale.xz`, `±X`면은 `texScale.zy`, `±Z`면은 `texScale.xy`. 최종 `TexCoord = vTexCoord * faceScale`.
+  3. 프래그먼트 셰이더는 기존 식 그대로 `color = objectColor * texture(outTexture, TexCoord).rgb`를 계산한다. 텍스처 평균 밝기를 ~0.88(224/255)로 맞춰 기존 `WallTheme`의 구역별 명암과 밤 대비가 어두워지지 않는다.
+  4. `Renderer.cpp`의 `UseTextureState`가 현재 묶인 텍스처 번호(`activeTexture`)를 기억해 같은 텍스처로 연속 그릴 때 `glBindTexture`를 생략한다. `DrawCanyonWalls`는 1패스로 절벽 바위를 모두 이어 그린 뒤 2패스로 단색 그을린 나무를 그려 구간당 절벽 텍스처 바인딩이 1번만 일어난다.
+  5. `Config.h` 끝의 `USE_WALL_TEXTURES`·`USE_MODEL_TEXTURES`를 `false`로 바꾸면 `DrawCube` 경로로 돌아가 기존과 똑같은 단색 상자가 그려진다.
+- 코드 위치: `shaders/vertex.glsl`(`texScale`), `src/render/Shader.h/.cpp`(`uniforms.texScale`), `src/render/Renderer.h/.cpp`(`DrawTexturedCube`, `UseTextureState`, `SetTexScaleState`), `src/render/Texture.h/.cpp`(`WorldTexture`, `worldTextures[]`), `src/model/Models.cpp`(`ChooseWallTexture`, `DrawCanyonWalls`, `ModelCube`), `src/core/Config.h`(`USE_WALL_TEXTURES`, `USE_MODEL_TEXTURES`)
+- 수업 내용과 닿는 부분: 정점 구조의 UV(`location = 2`), 단위 육면체 `BuildCube`, `GL_REPEAT` 반복과 `stbi_load` → `glTexImage2D`는 실습30 그대로다. 셰이더는 단일 프로그램 1벌을 유지하며 uniform 1개만 추가했다.
+- 받을 만한 질문과 답:
+  - Q `texScale`을 `0`으로 두면 바닥·UI에 영향이 없나? / A `texScale.x > 0.0`일 때만 곱하고 그 외에는 `TexCoord = vTexCoord` 그대로 넘기므로 바닥·물·하늘·UI의 정점 UV는 전혀 변하지 않는다.
+  - Q 육면체 면별 축(`xz`, `zy`, `xy`)이 맞는 근거는? / A `Renderer.cpp:BuildCube`의 정점 순서에서 `±Z`면은 `u=X, v=Y`, `±X`면은 `u=Z, v=Y`, `±Y`면은 `u=X, v=Z`다. `vNormal`은 로컬 단위 육면체 법선(축에 평행한 단위벡터)이므로 `abs(vNormal.y) > 0.5` 등으로 정확히 분기된다.
+  - Q `objectColor * texel.rgb`로 곱하면 밤 스테이지에서 너무 어두워지지 않나? / A 곱하는 텍스처의 평균 휘도를 224~238/255(약 0.88~0.93)로 밝게 정규화해 두었기 때문에, 곱셈 후 전체 밝기가 거의 줄지 않고 기존 들소·통나무의 밤 대비가 유지된다.
+  - Q 그리기 호출(draw call)이 늘어나나? / A 기존 `DrawCube` 자리를 `DrawTexturedCube`로 바꿀 뿐 상자 수가 같으므로 프레임당 그리기 호출 수는 변하지 않는다(스테이지 2 기준 1,559 → 1,561번, 1.017 → 1.018ms).
+- 직접 확인하는 방법: `Stampede.exe --autoplay --stage 1 --shot 12 s1.bmp --exit-after 13`과 `Config.h`의 `USE_WALL_TEXTURES = false` 전환 결과를 비교한다. 전후 그림은 `docs/visual/textures/`.
 
 ### 코드로 만든 바닥·물 텍스처
 - 무엇을 하는가: 바닥 3종(갈라진 흙, 재 덮인 땅, 젖은 풀밭)과 물 그림(256×256)을 외부 이미지 없이 파이썬 스크립트로 그려 `assets/textures/*.bmp`로 저장한다. 가로·세로 끝이 이어져 `GL_REPEAT`로 반복해도 이음매가 보이지 않는다.

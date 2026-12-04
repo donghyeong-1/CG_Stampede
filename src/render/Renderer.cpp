@@ -15,6 +15,10 @@ static float sceneFogAmount = 0.6f;      // 이번 장면의 안개 최대 비�
 static glm::mat4 worldBase(1.0f);        // 지금 구간 행렬(월드 물체의 모델 행렬 앞에 곱한다).
 static WorldClip worldClip;              // 지금 구간에서 그릴 범위(enabled가 false면 거르지 않는다).
 static DrawRange floorGroups[MAX_FLOOR_GROUPS]{}; // 바닥 묶음별 VBO 범위.
+static GLuint activeTexture = 0;         // 현재 GL_TEXTURE0에 묶인 텍스처(같은 질감 연속 그리기 시 중복 바인딩 방지).
+static bool activeUseTexture = false;    // 현재 셰이더의 useTexture 상태.
+static bool activeTexScaleOn = false;    // 현재 셰이더의 texScale이 0이 아닌지 여부.
+static int lastFloorTextureIndex = 0;    // 마지막 DrawFloor 호출의 바닥 번호(0~2).
 
 // 반투명 물체 목록(육면체 또는 텍스처 사각형). 불투명 물체를 다 그린 뒤 먼 것부터 그린다.
 struct TransparentItem
@@ -154,6 +158,7 @@ void DeleteShaderBuffer()
     glDeleteTextures(1, &waterTexture);
     glDeleteTextures(UI_IMAGE_COUNT, uiTextures);
     glDeleteTextures(SKY_IMAGE_COUNT, skyTextures);
+    glDeleteTextures(WORLD_TEXTURE_COUNT, worldTextures);
     glDeleteBuffers(1, &dynamicVBO);
     glDeleteVertexArrays(1, &dynamicVAO);
     glDeleteBuffers(1, &VBO);
@@ -164,6 +169,13 @@ void DeleteShaderBuffer()
     {
         texture = 0;
     }
+    for (GLuint &texture : worldTextures)
+    {
+        texture = 0;
+    }
+    activeTexture = 0;
+    activeUseTexture = false;
+    activeTexScaleOn = false;
 }
 
 // ── 월드(3D) ──
@@ -201,6 +213,10 @@ void BeginScene(const glm::mat4 &view, const glm::mat4 &projection, const glm::v
     }
     glUniform1f(uniforms.alpha, 1.0f);
     glUniform1i(uniforms.useTexture, 0);
+    glUniform3f(uniforms.texScale, 0.0f, 0.0f, 0.0f);
+    activeTexture = 0;
+    activeUseTexture = false;
+    activeTexScaleOn = false;
     sceneViewPos = viewPos;
     sceneView = view;
     sceneProjection = projection;
@@ -259,11 +275,51 @@ static glm::mat4 CubeModel(const glm::mat4 &parent, const glm::vec3 &position, c
     return parent * glm::translate(glm::mat4(1.0f), position) * glm::scale(glm::mat4(1.0f), size);
 }
 
+// 텍스처 바인딩·useTexture 상태를 바꿀 때만 OpenGL을 호출한다(같은 질감의 상자를 이어 그릴 때 바인딩 횟수 최소화).
+static void UseTextureState(GLuint texture)
+{
+    if (texture != 0)
+    {
+        if (activeTexture != texture)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            activeTexture = texture;
+        }
+        if (!activeUseTexture)
+        {
+            glUniform1i(uniforms.useTexture, 1);
+            activeUseTexture = true;
+        }
+    }
+    else if (activeUseTexture)
+    {
+        glUniform1i(uniforms.useTexture, 0);
+        activeUseTexture = false;
+    }
+}
+
+static void SetTexScaleState(const glm::vec3 &scale)
+{
+    if (scale.x > 0.0f)
+    {
+        glUniform3fv(uniforms.texScale, 1, glm::value_ptr(scale));
+        activeTexScaleOn = true;
+    }
+    else if (activeTexScaleOn)
+    {
+        glUniform3f(uniforms.texScale, 0.0f, 0.0f, 0.0f);
+        activeTexScaleOn = false;
+    }
+}
+
 // 월드 상자 하나: 규칙 좌표의 모델 행렬을 만들고, 이 구간에서 그릴 것이면 구간 행렬을 앞에 곱해 그린다.
 static void DrawWorldCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color, bool lit)
 {
     glm::mat4 model = CubeModel(parent, position, size);
     if (!WorldClipAllows(worldClip, worldBase, glm::vec3(model[3]))) { return; } // model[3] = 상자 가운데(규칙 좌표).
+    UseTextureState(0);
+    SetTexScaleState(glm::vec3(0.0f));
     // 오른쪽부터 적용: 규칙 좌표의 상자(model) → 구간 행렬로 꺾인 길의 월드 좌표.
     DrawShape(cubeRange, worldBase * model, color, lit);
 }
@@ -273,6 +329,27 @@ void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec
     DrawWorldCube(parent, position, size, color, true);
 }
 
+void DrawTexturedCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color,
+                      GLuint texture, float tileMeters)
+{
+    if (texture == 0)
+    {
+        DrawWorldCube(parent, position, size, color, true);
+        return;
+    }
+    glm::mat4 model = CubeModel(parent, position, size);
+    if (!WorldClipAllows(worldClip, worldBase, glm::vec3(model[3]))) { return; }
+    // 상자의 실제 월드 크기(size)를 tileMeters로 나눈 값을 texScale로 넘긴다.
+    // 정점 셰이더가 각 면의 법선 축에 맞춰 UV를 반복시키므로, 크기가 다른 상자에서도 무늬가 늘어나지 않는다.
+    float tile = std::max(tileMeters, 0.05f);
+    glm::vec3 scale(std::max(std::abs(size.x) / tile, 0.01f),
+                    std::max(std::abs(size.y) / tile, 0.01f),
+                    std::max(std::abs(size.z) / tile, 0.01f));
+    UseTextureState(texture);
+    SetTexScaleState(scale);
+    DrawShape(cubeRange, worldBase * model, color, true);
+}
+
 void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color)
 {
     DrawWorldCube(parent, position, size, color, false);
@@ -280,16 +357,21 @@ void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm:
 
 void DrawFloor(int textureIndex, int group)
 {
+    lastFloorTextureIndex = std::clamp(textureIndex, 0, FLOOR_TEXTURE_COUNT - 1);
     const DrawRange &range = floorGroups[std::clamp(group, 0, MAX_FLOOR_GROUPS - 1)];
     if (range.count <= 0)
     {
         return;
     }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, floorTextures[std::clamp(textureIndex, 0, FLOOR_TEXTURE_COUNT - 1)]);
-    glUniform1i(uniforms.useTexture, 1);
+    UseTextureState(floorTextures[lastFloorTextureIndex]);
+    SetTexScaleState(glm::vec3(0.0f));
     DrawShape(range, worldBase, glm::vec3(1.0f), true); // 정점은 규칙 좌표이므로 구간 행렬만 곱한다.
-    glUniform1i(uniforms.useTexture, 0);
+    UseTextureState(0);
+}
+
+int LastFloorTextureIndex()
+{
+    return lastFloorTextureIndex;
 }
 
 static void AddTransparent(const TransparentItem &item)
@@ -351,13 +433,12 @@ static void DrawQuadItem(const TransparentItem &item)
     glBindVertexArray(dynamicVAO);
     glBindBuffer(GL_ARRAY_BUFFER, dynamicVBO);
     glBufferData(GL_ARRAY_BUFFER, sizeof(item.quad), item.quad, GL_DYNAMIC_DRAW);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, item.texture);
-    glUniform1i(uniforms.useTexture, 1);
+    UseTextureState(item.texture);
+    SetTexScaleState(glm::vec3(0.0f));
     if (!item.fogged) { glUniform1f(uniforms.fogAmount, 0.0f); }
     DrawShape({0, 6}, item.model, item.color, item.lit);
     if (!item.fogged) { glUniform1f(uniforms.fogAmount, sceneFogAmount); }
-    glUniform1i(uniforms.useTexture, 0);
+    UseTextureState(0);
     glBindVertexArray(VAO);
 }
 
@@ -427,6 +508,8 @@ void DrawTransparentObjects()
             continue;
         }
         // 볼록한 육면체: 뒷면을 먼저, 앞면을 나중에 그린다(실습31).
+        UseTextureState(0);
+        SetTexScaleState(glm::vec3(0.0f));
         glCullFace(GL_FRONT);
         DrawShape(cubeRange, item.model, item.color, item.lit);
         glCullFace(GL_BACK);
@@ -470,6 +553,10 @@ void BeginUi(int framebufferWidth, int framebufferHeight)
     glUniformMatrix4fv(uniforms.projection, 1, GL_FALSE, glm::value_ptr(projection));
     glUniform1i(uniforms.useLighting, 0);
     glUniform1i(uniforms.useTexture, 0);
+    glUniform3f(uniforms.texScale, 0.0f, 0.0f, 0.0f);
+    activeTexture = 0;
+    activeUseTexture = false;
+    activeTexScaleOn = false;
     glUniform1f(uniforms.fogAmount, 0.0f);
 }
 
@@ -501,14 +588,9 @@ glm::mat4 UiPivot(float x, float y, float angleDegrees, float scale)
 
 void DrawUiRect(const glm::mat4 &parent, float x, float y, float width, float height, const glm::vec4 &rgba, GLuint texture)
 {
-    if (texture)
-    {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glUniform1i(uniforms.useTexture, 1);
-    }
+    UseTextureState(texture);
     DrawUiQuad(parent, x, y, width, height, rgba);
-    if (texture) { glUniform1i(uniforms.useTexture, 0); }
+    if (texture) { UseTextureState(0); }
 }
 
 float DrawUiLabel(const glm::mat4 &parent, const std::string &text, float x, float y, float pixelHeight, const glm::vec4 &rgba,
@@ -544,11 +626,9 @@ float DrawLabel(const std::string &text, float x, float y, float pixelHeight, co
     {
         x -= width;
     }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, label.texture);
-    glUniform1i(uniforms.useTexture, 1);
+    UseTextureState(label.texture);
     DrawUiQuad(glm::mat4(1.0f), std::floor(x), std::floor(y), width, height, rgba); // 픽셀에 맞춰 글자를 또렷하게.
-    glUniform1i(uniforms.useTexture, 0);
+    UseTextureState(0);
     return width;
 }
 

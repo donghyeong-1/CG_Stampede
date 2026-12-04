@@ -81,10 +81,17 @@ void SetWorldClip(const WorldClip &clip);
 const glm::mat4 &WorldBase();
 // parent * T(position) * S(size). 크기는 전체 길이(반크기 아님).
 void DrawCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
+// 텍스처를 입힌 육면체: 색은 texture × color로 곱한다. tileMeters(m)마다 무늬가 한 번 반복되도록
+// 정점 셰이더의 texScale에 size / tileMeters를 넘겨, 상자 크기가 달라도 질감이 늘어나지 않게 한다.
+// texture == 0이면 일반 단색 DrawCube와 같다. 같은 texture로 이어 그리면 텍스처 바인딩을 생략한다.
+void DrawTexturedCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color,
+                      GLuint texture, float tileMeters = 3.0f);
 // 조명을 받지 않고 색 그대로 그린다(useLighting = false. 균열 바닥의 불빛처럼 스스로 빛나는 면).
 void DrawGlowCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size, const glm::vec3 &color);
 // BuildFloor로 만든 바닥 가운데 group 묶음을 floorTextures[textureIndex]를 입혀 지금 구간 행렬로 그린다.
 void DrawFloor(int textureIndex, int group = 0);
+// 마지막 DrawFloor 호출의 바닥 텍스처 번호(0=흙, 1=재, 2=풀밭). 절벽 질감 선택 보조에 쓴다.
+int LastFloorTextureIndex();
 // 반투명 육면체를 목록에 넣어 두기만 한다. 실제 그리기는 DrawTransparentObjects()에서 먼 것부터 한다.
 // lit = false면 조명 없이 색 그대로 빛난다(불길 판처럼 스스로 빛나는 반투명).
 void DrawTransparentCube(const glm::mat4 &parent, const glm::vec3 &position, const glm::vec3 &size,
