@@ -751,23 +751,23 @@
 - 직접 확인하는 방법: `--showcase 5~12 0`(아기 4종 울음·웃음, 길가, 등 1·3마리, 마주 오는 동물·경고 띠, 덤블링·춤), `--screen title`(1280×720·800×600), `--proptest`(절벽 아기 6~7마리·위반 0), `docs/visual/babies/`.
 
 ### 카메라를 향하는 말풍선(빌보드)과 타이틀 전용 불빛
-- 무엇을 하는가: 1) 길가에서 우는 아기 머리 위와 갈림길의 험한 쪽 표지판 위에 아기 얼굴이 든 말풍선(꼬리·둥근 네모·얼굴 그림 세 장)을 띄우고, 카메라가 어디서 보든 화면과 나란하게 세운다. 2) 타이틀 장면에서만 인물들 앞에 약한 불빛 하나를 켠다.
+- 무엇을 하는가: 1) 길가에서 우는 아기 머리 위에 아기 얼굴이 든 말풍선(꼬리·둥근 네모·얼굴 그림 세 장)을 띄우고, 카메라가 어디서 보든 화면과 나란하게 세운다. 2) 타이틀 장면에서만 인물들 앞에 약한 불빛 하나를 켠다.
 - 왜 수업 방식으로 안 되는가: 수업의 텍스처 사각형은 모델 좌표에 고정된 판이다. 플레이 카메라는 뒤 위에서 내려다보고 갈림길에서 방향도 바뀌므로, 고정된 판은 비스듬히 누워 얇게 보이거나 뒷면이 보인다. 매 프레임 카메라 방향에 맞춰 판을 다시 세워야 한다(빌보드, billboard). 타이틀 불빛은 수업의 점광원 하나로는 해(달)를 등진 인물의 얼굴을 밝힐 수 없어, 이미 있는 보조 점광원 배열(불빛)에 자리 하나를 더한다.
 - 동작 순서:
   1) 보기 행렬 `view = lookAt(eye, target, up)`의 회전 부분은 카메라 축을 행으로 가진다. 그래서 `right = (view[0][0], view[1][0], view[2][0])`, `up = (view[0][1], view[1][1], view[2][1])`, `back = (view[0][2], view[1][2], view[2][2])`가 월드 좌표의 카메라 오른쪽·위·뒤 방향이다(`Babies.cpp:DrawBabyBubble`).
   2) 꼬리 끝(월드)에서 `up` 방향으로 꼬리 → 몸통 → 얼굴 순서로 가운데를 잡고, 네 꼭짓점을 `가운데 ± right·반폭 ± up·반높이`로 만든다. 꼬리 그림은 끝이 왼쪽을 가리키므로 UV를 90° 돌려 아래를 가리키게 한다.
-  3) `DrawTransparentQuad`는 넣는 순간의 구간 행렬을 꼭짓점에 곱하므로, 월드 꼭짓점에 `inverse(WorldBase())`를 먼저 곱해 넣는다. 그래서 표지판을 그리던 구간 행렬을 바꾸지 않고 같은 함수를 부를 수 있다.
+  3) `DrawTransparentQuad`는 넣는 순간의 구간 행렬을 꼭짓점에 곱하므로, 월드 꼭짓점에 `inverse(WorldBase())`를 먼저 곱해 넣는다. 그래서 다른 구간 행렬로 그리던 중에 불러도 그 행렬을 바꾸지 않는다.
   4) 반투명 목록은 사각형 가운데의 카메라 거리로 먼 것부터 그린다. 세 장이 같은 자리에 겹치므로 얼굴은 `back × 0.06m` 앞으로, 꼬리는 뒤로 밀어 순서를 고정한다(꼬리 → 몸통 → 얼굴).
   5) 크기 = 1.45m × (0.7 + 0.3 × 가까움), 가까움 = clamp((22 − 앞까지 거리) / 12, 0, 1). 구하면 웃는 얼굴로 바꾸고 0.4초 동안 `fade = 1 − 경과/0.4`로 크기·알파를 줄이며 위로 띄운다.
   6) 타이틀 불빛(`Sky.cpp:ChooseFireLights`): `state.mode == GameMode::Title`이면 `TitleFillLight()`(인물 앞 1.8m, 머리 높이)를 거리 0인 후보로 넣어 늘 골라지게 한다. 셰이더의 불빛 식(산란만, 감쇠 `1 / (1 + 0.22d + 0.20d²)`, 합 0.6 상한)은 그대로다. 불꽃 조각을 내는 `WorldFireSpots`에는 넣지 않아 그 자리에 불이 생기지 않는다.
-- 코드 위치: `src/model/Babies.cpp`(`DrawBabyBubble`, `BillboardQuad`, `DrawBabyBubbles`, `BabyFaceTexture`), `src/model/Junction.cpp`(`DrawForkSigns`, `ForkBaby`, `ForkBabySaved`), `src/model/Scene.cpp`(`DrawWorld`, `TitleFillLight`), `src/model/Sky.cpp`(`ChooseFireLights`)
+- 코드 위치: `src/model/Babies.cpp`(`DrawBabyBubble`, `BillboardQuad`, `DrawBabyBubbles`, `BabyFaceTexture`), `src/model/Scene.cpp`(`DrawWorld`, `TitleFillLight`), `src/model/Sky.cpp`(`ChooseFireLights`)
 - 수업 내용과 닿는 부분: 보기 행렬은 실습20의 `glm::lookAt`, 텍스처 사각형·블렌딩은 실습30·31, 조명 없이 그리기는 실습26의 `useLighting = false`, 불빛은 실습26 점광원 식을 여러 개로 늘린 기존 확장(위 "불빛: 보조 점광원 여러 개")이다.
 - 받을 만한 질문과 답:
   - Q 왜 보기 행렬의 "행"이 카메라 축인가? / A `lookAt`의 회전 부분은 월드 축을 카메라 축으로 바꾸는 직교 행렬이고, 직교 행렬의 역은 전치다. 카메라 축을 월드로 되돌리는 행렬(역)의 열 = 원래 행렬의 행이므로, 행을 읽으면 월드 좌표의 카메라 오른쪽·위·뒤 방향이 나온다.
   - Q 말풍선이 미니맵이나 타이틀에서 이상하게 보이지 않는가? / A 플레이 카메라의 `ViewMatrix()`로 세우므로 플레이 중의 본 화면에서만 그린다(`DrawWorld`의 `decorations && state.mode == GameMode::Playing`). 미니맵·타이틀·전시 장면에서는 부르지 않는다.
   - Q 말풍선이 바위에 가려지지 않는가? / A 반투명 목록은 깊이 검사를 그대로 하므로 앞의 바위에 가려질 수 있다. 그래서 꼬리 끝을 1.7배로 키운 아기 머리 위 1.9m에 두어 플레이 카메라(눈높이 약 9.3m)에서 바위 장벽 위로 보이게 했다.
   - Q 타이틀 불빛을 왜 `WorldFireSpots`가 아니라 후보 목록에 바로 넣었는가? / A `WorldFireSpots`는 불꽃 조각을 내는 자리 목록이기도 해서, 넣으면 인물 앞에 불꽃이 피어난다. 빛만 필요하므로 광원 후보에만 넣었다.
-- 직접 확인하는 방법: `--autoplay --stage 1 --path hard --shot 23.3 a.bmp`(10m 앞 말풍선), `--shot 10 b.bmp`(갈림길 표지판 위 말풍선), `--shot 25.75 c.bmp`(구한 순간 웃는 말풍선), `--screen title`(타이틀 불빛), `docs/visual/babies/v2_*.png`.
+- 직접 확인하는 방법: `--autoplay --stage 1 --path hard --shot 23.3 a.bmp`(10m 앞 말풍선), `--shot 10 b.bmp`(갈림길 위험 / 안전 표지판. 사용자 지시로 표지판 위 말풍선 대신 아기 얼굴 판을 단다), `--shot 25.75 c.bmp`(구한 순간 웃는 말풍선), `--screen title`(타이틀 불빛), `docs/visual/babies/v2_*.png`.
 
 ## 3. 규칙 (`src/logic/`)
 

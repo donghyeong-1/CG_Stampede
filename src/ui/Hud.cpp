@@ -201,6 +201,7 @@ static bool ForkIsNext(const GameState &state)
 
 // 갈림길 예고: 오른쪽 위에 널빤지 두 장(위 = 왼쪽 길, 아래 = 오른쪽 길). 줄마다 방향 화살표, 그 길의 첫 장애물 → 맞는 동물.
 // 험한 쪽 줄 끝에는 그 길의 아기 얼굴(우는 얼굴. 저장에 이미 구해 둔 아기면 웃는 얼굴)을 붙인다. 글자는 쓰지 않는다.
+// 줄 앞머리에는 갈림길 표지판과 같은 위험(험한 쪽) / 안전(쉬운 쪽) 그림을 작게 붙인다.
 static void DrawForkTag(const GameState &state, float w, float u)
 {
     int nextLeg = state.legIndex + 1;
@@ -221,6 +222,12 @@ static void DrawForkTag(const GameState &state, float w, float u)
                                 row == 0 ? 1.5f : -1.0f);
         DrawPlank(tag, tagW, rowH, WoodTone::Light, 8 + row);
         float icon = rowH * 0.8f;
+        // 줄 앞머리(널빤지 왼쪽 끝에 걸쳐): 갈림길 표지판과 같은 위험 / 안전 그림을 작게 붙여 표지판과 이어지게 한다.
+        if (hard != 0)
+        {
+            UiImage badge = turn == hard ? UiImage::SignDanger : UiImage::SignSafe;
+            DrawIcon(tag, static_cast<int>(badge), -tagW * 0.5f - rowH * 0.12f, 0.0f, rowH * 0.78f);
+        }
         DrawIcon(tag, static_cast<int>(UiImage::Arrow), -tagW * 0.36f, 0.0f, rowH * 0.5f, glm::vec4(1.0f), turn < 0 ? 180.0f : 0.0f);
         ObstacleType type;
         if (NextForkObstacle(state, turn, type))
