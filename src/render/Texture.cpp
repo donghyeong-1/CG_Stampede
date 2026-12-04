@@ -28,7 +28,7 @@ static const char *SKY_IMAGE_FILES[SKY_IMAGE_COUNT]{
 
 static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
     "plank_light.png", "plank_dark.png", "board_light.png", "board_dark.png", "paper.png", "rope.png", "chain.png",
-    "star.png", "star_empty.png", "heart.png", "heart_empty.png", "paw.png", "nail.png", "flag.png", "hourglass.png",
+    "heart.png", "heart_empty.png", "paw.png", "nail.png", "flag.png", "hourglass.png",
     "key.png", "monkey.png", "icon_crack.png", "icon_rock.png", "icon_fire.png", "icon_river.png", "arrow.png",
     "animal_gazelle.png", "animal_bison.png", "animal_elephant.png", "animal_hippo.png", "shade_v.png", "shade_h.png",
     "rabbit.png", "rabbit_oops.png", "speech_tail.png", "check.png", "mouse.png", "dot.png", "ring.png",
@@ -36,6 +36,7 @@ static const char *UI_IMAGE_FILES[UI_IMAGE_COUNT]{
     "baby_gazelle_cry.png", "baby_gazelle_smile.png", "baby_bison_cry.png", "baby_bison_smile.png",
     "baby_elephant_cry.png", "baby_elephant_smile.png", "baby_hippo_cry.png", "baby_hippo_smile.png",
     "bubble.png",
+    "aim_ring.png", "aim_ring_thin.png",
 };
 
 static const char *FLOOR_TEXTURE_FILES[FLOOR_TEXTURE_COUNT]{

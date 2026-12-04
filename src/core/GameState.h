@@ -140,7 +140,6 @@ struct SaveData
     bool tutorialDone = false;
     int unlockedStages = 1;                       // 열린 본 스테이지 수(1~PLAY_STAGE_COUNT).
     float bestTime[PLAY_STAGE_COUNT]{};           // 스테이지별 최고 기록(초). 0이면 기록 없음.
-    int bestStars[PLAY_STAGE_COUNT]{};            // 3판부터는 별 대신 rescued의 켜진 비트 수(구한 아기 수 0~3)를 넣는다. 화면이 바뀌면 지운다.
     int version = 3;                              // 저장 형식 판 번호(1 = 위 네 항목만 있던 형식, 2 = 별·캐릭터·기록 거리, 3 = 구한 아기·점수).
     int rescued[PLAY_STAGE_COUNT]{};              // 스테이지별로 구한 아기 동물(비트 i = 갈림길 i의 아기). 한 번 구하면 남는다.
     int recordScore[CHARACTER_COUNT]{};           // 기록 모드 최고 점수(거리 + 구조 + 묘기), 캐릭터별.
@@ -172,7 +171,6 @@ struct GameState
     float stageLength = STAGE_LENGTH; // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
     float introLeft = 0.0f;         // Intro 화면의 남은 시간(초).
     int menuCursor = 0;             // 메뉴에서 방향키로 고른 버튼·카드 번호.
-    int stars = 0;                  // 이번 판에 구한 아기 수(성공 결과에서 정한다. 별을 쓰던 화면과의 호환용, 화면이 바뀌면 지운다).
     TutorialState tutorial;
     SaveData save;
     PlayMode playMode = PlayMode::Story;

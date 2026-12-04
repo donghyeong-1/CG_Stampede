@@ -4,7 +4,7 @@
 #include <cstdio>
 
 const glm::vec4 UI_INK(0.24f, 0.14f, 0.08f, 1.0f);
-const glm::vec4 UI_CREAM(0.96f, 0.9f, 0.77f, 1.0f);
+const glm::vec4 UI_CREAM(0.95f, 0.87f, 0.72f, 1.0f); // 짙은 판의 나무색 쪽으로 조금 물들인 크림색(칠한 글자처럼).
 const glm::vec4 UI_EMBER(0.93f, 0.52f, 0.16f, 1.0f);
 const glm::vec4 UI_LEAF(0.52f, 0.66f, 0.3f, 1.0f);
 const glm::vec4 UI_SCORCH(0.7f, 0.22f, 0.13f, 1.0f);
@@ -26,12 +26,18 @@ std::string DistanceText(float distance)
 std::string LapText(int lap) { return std::to_string(lap) + "바퀴"; }
 std::string BestDistanceText(float distance) { return "최고 " + DistanceText(distance); }
 std::string RouteText(unsigned int seed) { return "길 번호 " + std::to_string(seed); }
+std::string ScoreText(int score) { return std::to_string(score) + "점"; }
 
-std::string RabbitStarsText(const SaveData &save)
+std::string RabbitRescueText(const SaveData &save)
 {
-    int total = 0;
-    for (int stars : save.bestStars) { total += stars; }
-    return "별 " + std::to_string(total) + " / " + std::to_string(PLAY_STAGE_COUNT * 3);
+    return std::to_string(SavedRescueTotal(save)) + " / " + std::to_string(PLAY_STAGE_COUNT * BABIES_PER_STAGE);
+}
+
+int BabyFaceImage(AnimalType type, bool smile)
+{
+    // 그림 순서: 종류마다 우는 얼굴, 웃는 얼굴(BabyGazelleCry, BabyGazelleSmile, BabyBisonCry, …).
+    int first = static_cast<int>(UiImage::BabyGazelleCry);
+    return first + std::clamp(static_cast<int>(type), 0, ANIMAL_TYPE_COUNT - 1) * 2 + (smile ? 1 : 0);
 }
 
 int CharacterImage(Character character, bool oops)
@@ -89,6 +95,9 @@ float PlankTilt(int seed, float maxDegrees)
 
 float Ink(const glm::mat4 &frame, const std::string &text, float x, float y, float size, const glm::vec4 &color, TextAlign align)
 {
+    // 새긴 자국: 같은 색을 0.45배로 짙게, 조금 덜 불투명하게 해서 아래로 depth만큼 내려 먼저 그린다.
+    float depth = std::max(1.0f, std::round(size * 0.03f));
+    DrawUiLabel(frame, text, x, y + depth, size, {glm::vec3(color) * 0.45f, color.a * 0.8f}, align);
     return DrawUiLabel(frame, text, x, y, size, color, align);
 }
 
@@ -111,6 +120,48 @@ float OutlinedLabel(const glm::mat4 &frame, const std::string &text, float x, fl
     return DrawUiLabel(frame, text, x, y, size, color, align);
 }
 
+// 글자 상자 윗변에서 "눈에 보이는 세로 가운데"까지의 거리를 글자 크기로 나눈 값. 처음 쓸 때 한 번 잰다:
+// 한글 몇 글자를 글자 텍스처로 만들어(render/Text) 그 알파를 읽어 와 잉크가 있는 첫 줄과 마지막 줄의 가운데를 찾는다.
+// 글꼴의 어센트·디센트와 한글 글자 모양에 따른 위아래 여백 차이가 이 값 하나에 들어 있다(글꼴이 바뀌어도 맞는다).
+static float inkCenterRatio = 0.0f;
+
+static float InkCenterRatio()
+{
+    if (inkCenterRatio > 0.0f) { return inkCenterRatio; }
+    inkCenterRatio = 0.66f; // 재지 못하면 쓰던 어림값.
+    const int probe = 100;
+    const TextTexture &text = GetTextTexture("가나다한글판", probe);
+    if (!text.texture || text.width <= 0 || text.height <= 0) { return inkCenterRatio; }
+    std::vector<unsigned char> pixels(static_cast<size_t>(text.width) * static_cast<size_t>(text.height) * 4);
+    glBindTexture(GL_TEXTURE_2D, text.texture);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    int top = -1, bottom = -1;
+    for (int y = 0; y < text.height; ++y)
+    {
+        for (int x = 0; x < text.width; ++x)
+        {
+            if (pixels[(static_cast<size_t>(y) * text.width + x) * 4 + 3] < 128) { continue; }
+            if (top < 0) { top = y; }
+            bottom = y;
+            break;
+        }
+    }
+    if (top >= 0) { inkCenterRatio = (static_cast<float>(top + bottom) + 1.0f) * 0.5f / static_cast<float>(probe); }
+    return inkCenterRatio;
+}
+
+float TextTopForCenter(float cy, float size)
+{
+    return cy - size * InkCenterRatio();
+}
+
+float InkMid(const glm::mat4 &frame, const std::string &text, float x, float cy, float size, const glm::vec4 &color, TextAlign align)
+{
+    return Ink(frame, text, x, TextTopForCenter(cy, size), size, color, align);
+}
+
 float TextWidth(const std::string &text, float size)
 {
     if (text.empty()) { return 0.0f; }
@@ -122,6 +173,18 @@ void DrawIcon(const glm::mat4 &frame, int image, float cx, float cy, float size,
     // 그림 가운데를 피벗으로 돌린다: frame · T(cx, cy) · R(angle) · T(-size/2, -size/2) · S(size).
     glm::mat4 local = frame * UiPivot(cx, cy, angle);
     DrawUiRect(local, -size * 0.5f, -size * 0.5f, size, size, tint, uiTextures[std::clamp(image, 0, UI_IMAGE_COUNT - 1)]);
+}
+
+// 못 머리 크기: 널빤지는 높이의 0.22배(폭이 좁으면 폭의 0.08배), 큰 판은 짧은 변의 0.06배.
+static float NailSize(float width, float height, bool board)
+{
+    return board ? std::min(width, height) * 0.06f : std::min(height * 0.22f, width * 0.08f);
+}
+
+float PlankTextInset(float width, float height, bool board)
+{
+    // 널빤지 못은 가장자리에서 1.2배, 큰 판 못은 1.1배 안쪽에 박는다(DrawPlank). + 반지름 0.5배 + 틈 0.8배.
+    return NailSize(width, height, board) * (board ? 2.4f : 2.5f);
 }
 
 void DrawPlank(const glm::mat4 &frame, float width, float height, WoodTone tone, int seed, bool board, int nails)
@@ -143,14 +206,14 @@ void DrawPlank(const glm::mat4 &frame, float width, float height, WoodTone tone,
         float gy = -hh + height * (0.22f + 0.56f * UiHash(seed * 17 + i));
         DrawUiRect(frame, gx, gy, width * (0.12f + 0.2f * UiHash(seed * 19 + i)), std::max(1.0f, height * (board ? 0.008f : 0.025f)), grain);
     }
-    if (UiHash(seed * 23) > 0.45f)
+    if (!board && UiHash(seed * 23) > 0.45f) // 큰 판은 글자가 여러 줄이라 갈라진 틈이 제목을 가로지르지 않게 뺀다.
     {
         float cx = -hw + width * (0.2f + 0.6f * UiHash(seed * 29));
         glm::mat4 crack = frame * UiPivot(cx, -hh, 18.0f + 20.0f * UiHash(seed * 31));
         DrawUiRect(crack, 0.0f, 0.0f, std::max(1.5f, height * 0.025f), height * (board ? 0.08f : 0.3f), {glm::vec3(grain), 0.55f});
     }
     // 4) 못: 널빤지는 양 끝, 큰 판은 네 귀퉁이.
-    float nail = board ? std::min(width, height) * 0.06f : std::min(height * 0.22f, width * 0.08f);
+    float nail = NailSize(width, height, board);
     if (board)
     {
         for (int i = 0; i < 4 && i < nails * 2; ++i)
@@ -192,7 +255,9 @@ float DrawKey(const glm::mat4 &frame, const std::string &key, float x, float y, 
     float width = std::max(height, TextWidth(key, size) + height * 0.55f);
     glm::vec4 tint = lit ? glm::vec4(1.0f) : glm::vec4(0.75f, 0.7f, 0.62f, 0.55f);
     DrawUiRect(frame, x, y, width, height, tint, UiTexture(UiImage::Key));
-    Ink(frame, key, x + width * 0.5f, y + height * 0.2f, size, lit ? UI_INK : glm::vec4(glm::vec3(UI_INK), 0.5f), TextAlign::Center);
+    // 키 글자는 작아서 새긴 자국 없이 그린다. 키 그림의 윗면 가운데(높이의 0.46배)에 글자의 세로 가운데를 맞춘다.
+    DrawUiLabel(frame, key, x + width * 0.5f, TextTopForCenter(y + height * 0.46f, size), size,
+                lit ? UI_INK : glm::vec4(glm::vec3(UI_INK), 0.5f), TextAlign::Center);
     return width;
 }
 

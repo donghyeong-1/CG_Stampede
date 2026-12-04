@@ -39,10 +39,12 @@
       <RuntimeShaders Include="$(StampedeRoot)shaders\*.*"/>
       <RuntimeTextures Include="$(StampedeRoot)assets\textures\**\*.*"/>
       <RuntimeFonts Include="$(StampedeRoot)assets\fonts\*.ttf;$(StampedeRoot)assets\fonts\OFL.txt"/>
+      <RuntimeSounds Include="$(StampedeRoot)assets\sounds\*.wav"/>
     </ItemGroup>
     <Copy SourceFiles="@(RuntimeShaders)" DestinationFolder="$(OutDir)shaders" SkipUnchangedFiles="true"/>
     <Copy SourceFiles="@(RuntimeTextures)" DestinationFiles="@(RuntimeTextures->'$(OutDir)assets\textures\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true"/>
     <Copy SourceFiles="@(RuntimeFonts)" DestinationFolder="$(OutDir)assets\fonts" SkipUnchangedFiles="true"/>
+    <Copy SourceFiles="@(RuntimeSounds)" DestinationFolder="$(OutDir)assets\sounds" SkipUnchangedFiles="true"/>
     <Copy SourceFiles="$(StampedeRoot)third_party\bin\x64\glew32.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"/>
   </Target>
 </Project>

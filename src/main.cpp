@@ -1,6 +1,7 @@
 // STAMPEDE 협곡 탈출 — 진입점. 실습14의 main 순서를 따른다:
 // GLFW/GLEW 초기화 → 콜백 등록 → 셰이더·버퍼·텍스처 준비 → (입력 → 갱신 → 그리기) 반복 → 해제.
 #include "core/Game.h"
+#include "audio/Sound.h"
 #include "logic/AutoPlay.h"
 #include "model/Props.h"
 #include "model/TrackTest.h"
@@ -53,7 +54,10 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //                          result-rescued-2(3마리 중 2마리), result-full(3마리), fail(실패),
 //                          fail-jump / -crack / -rock / -log / -fire / -water / -fork / -oncoming(피해 원인별 실패 화면), tutorial,
 //                          tutorial-dodge / -mount / -leap / -charge(훈련장 그 단계로 바로, 패널 닫음),
-//                          rescue(아기를 막 구한 장면), oncoming(마주 오는 동물이 막 달려오기 시작), trick-tumble / trick-dance(묘기 중).
+//                          rescue(아기를 막 구한 장면), oncoming(마주 오는 동물이 막 달려오기 시작), trick-tumble / trick-dance(묘기 중),
+//                          aim-near / aim-far / aim-none(마우스를 사거리 안의 동물 / 사거리 밖의 동물 / 빈 곳에 둔 조준 원),
+//                          fork-next / fork-next-saved(첫 갈림길 12m 앞의 예고 판, -saved는 아기를 저장에 구해 둔 상태),
+//                          record-play(기록 모드 플레이), record-trick(기록 모드 묘기 중, 점수 "+25").
 //                          화면을 지정하면 저장 파일을 쓰지 않는다.
 //   --window <폭> <높이>    창 크기(기본 1280 × 720).
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
@@ -66,6 +70,8 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //                          (험한 길에서는 아기 쪽으로 붙어 구한다). 없으면 탄 동물에 맞는 쪽.
 //   --tricks               자동 플레이가 앞쪽이 안전할 때 묘기(덤블링·춤)를 한다(검증용. 없으면 묘기를 쓰지 않는다).
 //                          --testlegs는 같은 뜻의 옛 이름이다(규칙 쪽 구간이 들어오기 전의 화면 검증용 옵션이었다).
+//   --soundtest            창 없이 모든 효과음을 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 섞개를 소리 없이 2초 돌려
+//                          닫히는지 확인한다(실패 수가 종료 코드). 소리 파일은 assets/sounds/<이름>.wav(16비트 PCM).
 //   --tracktest            창 없이 꺾이는 길을 검사한다: 구간 행렬, 꺾인 구간의 피킹(왼쪽·오른쪽), 꺾는 동안 카메라가 바위 속에
 //                          들어가거나 탄 동물이 가려지는지(실패 수가 종료 코드).
 //   --fps                  수직 동기를 끄고 프레임 시간을 잰다. 처음 1초는 버리고, 끝날 때 평균·95번째 백분위·최댓값(ms)과
@@ -140,6 +146,7 @@ int main(int argc, char **argv)
         if ((arg == "--path" || arg == "--testlegs") && i + 1 < argc) { options.path = argv[++i]; }
         if (arg == "--tricks") { options.tricks = true; }
         if (arg == "--tracktest") { return RunTrackTest(); }
+        if (arg == "--soundtest") { return RunSoundTest(); }
         if (arg == "--window" && i + 2 < argc)
         {
             windowWidth = std::max(320, std::atoi(argv[i + 1]));
@@ -269,6 +276,7 @@ int main(int argc, char **argv)
                     drawCallSum / static_cast<double>(count));
     }
     DeleteShaderBuffer(); // 현재 OpenGL 컨텍스트가 살아 있을 때 해제.
+    ShutdownSound();      // 섞개 스레드를 멈추고 소리 장치를 닫는다.
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;

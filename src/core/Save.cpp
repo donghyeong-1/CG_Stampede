@@ -8,14 +8,6 @@
 static constexpr int SAVE_VERSION = 3; // 3판: 별 대신 구한 아기(비트), 기록 모드 점수.
 static constexpr int RESCUE_MASK_MAX = (1 << BABIES_PER_STAGE) - 1;
 
-// 켜진 비트 수(구한 아기 수).
-static int RescueBits(int mask)
-{
-    int count = 0;
-    for (int bit = 0; bit < BABIES_PER_STAGE; ++bit) { count += (mask >> bit) & 1; }
-    return count;
-}
-
 static bool ReadFlag(std::istringstream &line, bool &value)
 {
     int number = 0;
@@ -155,7 +147,6 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
         // 3판: 세 번째 값이 구한 아기 비트. 1·2판: 별 0~3은 버린다(아기 구조로 바뀌었다).
         if (version < SAVE_VERSION && stageThird[i] > 3) { return false; }
         loaded.rescued[i] = version == SAVE_VERSION ? stageThird[i] : 0;
-        loaded.bestStars[i] = RescueBits(loaded.rescued[i]); // 화면 호환: 별 자리에 구한 수.
     }
     if (version == 1)
     {
@@ -232,7 +223,7 @@ static bool SameSave(const SaveData &a, const SaveData &b)
         a.rabbitUnlocked != b.rabbitUnlocked || a.character != b.character) { return false; }
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
-        if (a.bestTime[i] != b.bestTime[i] || a.bestStars[i] != b.bestStars[i] || a.rescued[i] != b.rescued[i]) { return false; }
+        if (a.bestTime[i] != b.bestTime[i] || a.rescued[i] != b.rescued[i]) { return false; }
     }
     for (int i = 0; i < CHARACTER_COUNT; ++i)
     {
@@ -280,8 +271,6 @@ int RunSaveTest(const std::string &path)
     sample.bestTime[1] = 47.25f;
     sample.rescued[0] = 0b101;
     sample.rescued[1] = 0b111;
-    sample.bestStars[0] = 2; // 읽을 때 rescued에서 다시 센다.
-    sample.bestStars[1] = 3;
     sample.recordScore[0] = 420;
     sample.recordScore[1] = 1999;
     sample.rabbitUnlocked = true;
