@@ -594,7 +594,18 @@ void DrawWorld(const GameState &state, float time, bool decorations)
         if (zJ < focusZ - behind - JUNCTION_CORNER || zJ > focusZ + ahead + JUNCTION_CORNER || !LegDecided(state, leg - 1)) { continue; }
         SetWorldBase(LegMatrix(state, leg - 1));
         DrawJunction(state, leg);
-        if (decorations && zJ > focusZ) { DrawForkSigns(state, leg); }
+        if (!decorations) { continue; }
+        // 표지판: 다가가는 갈림길은 제자리, 방금 꺾은 갈림길은 지나온 구간의 바깥 절벽과 같이 0.3초 동안 가라앉히고 뺀다.
+        if (leg == state.legIndex + 1) { DrawForkSigns(state, leg, 0.0f); }
+        else if (leg == state.legIndex)
+        {
+            float sinceTurn = SecondsSinceTurn(state);
+            if (sinceTurn >= 0.0f && sinceTurn < PASSED_SINK_TIME)
+            {
+                float u = sinceTurn / PASSED_SINK_TIME;
+                DrawForkSigns(state, leg, u * u * (3.0f - 2.0f * u) * PASSED_SINK_DEPTH);
+            }
+        }
     }
     if (LegDecided(state, legCount - 1))
     {
