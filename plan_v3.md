@@ -1,6 +1,6 @@
 # 3차 확장 기획: 갈림길, 긴 맵, 기록 모드, 토끼 해금 (plan_v3.md)
 
-> 작성: 2026-12-04 15시 (Claude). 상태: **기획안, 사용자 확인 전.** 구현은 시작하지 않았다.
+> 작성: 2026-12-04 15시 (Claude). 상태: **사용자 확정(2026-12-04): 토끼 해금은 별 9개 전부, 갈림길은 닿는 순간의 좌우 위치로 고름, 토끼는 사거리 +1m·체력 2, 기록 모드는 체력 3으로 시작해 0이면 끝. Codex는 `gpt-6.2-sol`(높음), Antigravity는 `gemini-4-neon-high`, Claude는 Opus 5.5(높음).** W0를 마치고 W1 세 갈래를 진행 중이다.
 > 대상 브랜치: `refactor/course-style`. 마감 2026-12-06. 남은 시간은 약 이틀이고, 사람 손 플레이 확인·코드 리뷰·`main` 병합·제출 묶음·보고서가 아직 남아 있다.
 > 사용자 요청: ① 양옆 협곡이 단조롭다 ② 맵을 늘리고 템플런처럼 양옆으로 갈 수 있게(3번쯤 하면 클리어) ③ 모든 스테이지에서 별을 얻으면 토끼로 플레이 ④ 죽을 때까지 가장 멀리 가는 기록 모드 ⑤ 그 밖에 필요한 구현·수정 ⑥ 스킬 활용 ⑦ Codex·Antigravity·Claude에 특성대로 분배.
 > 검토에 쓴 스킬: `level-design`, `camera-systems`, `input-systems`, `procedural-gen`, `roguelike`, `performance-optimization`(결과는 9장).
@@ -288,12 +288,16 @@ W1의 세 작업은 폴더가 겹치지 않아 동시에 돈다. W1-규칙과 W1
 | 기록 모드에서 깰 수 없는 길이 나온다 | 검사 + 시드 훑기 + 봇 |
 | 보고서 시간이 모자란다 | 설명 문서를 단계마다 채우고, 양식을 12/5까지 받는다 |
 
-## 11. 정해 주면 좋은 것
+## 11. 확정 사항
 
-1. **토끼 해금 조건**: 별 9개 전부(기본안) / 스테이지마다 별 1개 이상(= 모두 클리어).
-2. **갈림길 고르기**: 닿는 순간의 좌우 위치로(기본안) / 직전에 A·D를 한 번 눌러서.
-3. **토끼의 능력**: 사거리 +1m, 체력 2(기본안) / 겉모습만.
-4. **기록 모드의 체력**: 3으로 시작해 0이면 끝, 복귀 있음(기본안) / 한 번 맞으면 끝.
-5. **먼저 플레이해 볼지**: 지금 빌드를 직접 한 번 해 보고 시작(권장) / 바로 시작.
-6. **Codex 모델**: 지정하지 않으면 Codex의 기본 설정으로 띄운다. Antigravity는 지난번처럼 Gemini 4 Neon(높음).
-7. 보고서·발표자료 양식(아직 받지 못했다).
+| # | 항목 | 확정 |
+|---|---|---|
+| 1 | 토끼 해금 조건 | 본 스테이지 3개의 별 **9개 전부** |
+| 2 | 갈림길 고르기 | 닿는 순간의 **좌우 위치** |
+| 3 | 토끼의 능력 | 점프 사거리 +1m, 체력 2 |
+| 4 | 기록 모드의 체력 | 3으로 시작해 0이면 끝, 복귀 있음 |
+| 5 | 먼저 플레이해 볼지 | 답이 없어 바로 시작했다. 사람 손 플레이는 여전히 한 번도 못 했다 |
+| 6 | 모델 | Codex `gpt-6.2-sol`(높음), Antigravity `gemini-4-neon-high`, Claude Opus 5.5(높음) |
+| 7 | 보고서·발표자료 양식 | 아직 받지 못했다 |
+
+W0에서 넣은 것(2026-12-04, 조정자): `GameState.h`의 `PlayMode`, `Character`, `TrackLeg`, `MAX_LEGS`, `HurtCause::Fork`, `GameState::playMode / character / legs / legCount / legIndex / lap / distance / runSeed`, `SaveData::version / rabbitUnlocked / character / recordDistance / recordLap`. `BuildStage`는 스테이지 전체를 구간 하나로 채운다. `src/model/Track.*`(`LegOf`, `LegMatrix`, `TrackToWorld`, `LegForward`). `Models`의 `SetWallGaps / WallGapAt`(갈림길에서 절벽을 비우는 자리).

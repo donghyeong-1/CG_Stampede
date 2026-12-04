@@ -655,6 +655,27 @@ static void DrawBurntTree(const WallTree &wallTree)
     }
 }
 
+// ── 절벽의 빈 자리 ──
+static constexpr int MAX_WALL_GAPS = 16;
+static WallGap wallGaps[MAX_WALL_GAPS];
+static int wallGapCount = 0;
+
+void SetWallGaps(const WallGap *gaps, int count)
+{
+    wallGapCount = std::min(std::max(count, 0), MAX_WALL_GAPS);
+    for (int i = 0; i < wallGapCount; ++i) { wallGaps[i] = gaps[i]; }
+}
+
+bool WallGapAt(float side, float blockZ)
+{
+    for (int i = 0; i < wallGapCount; ++i)
+    {
+        const WallGap &gap = wallGaps[i];
+        if (static_cast<float>(gap.side) * side > 0.0f && blockZ + WALL_STEP > gap.zStart && blockZ < gap.zEnd) { return true; }
+    }
+    return false;
+}
+
 void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 &wallColor, WallStyle style, float visibleStart,
                      float visibleEnd)
 {
@@ -670,6 +691,7 @@ void DrawCanyonWalls(float halfWidth, float zStart, float zEnd, const glm::vec3 
             WallBlock block = MakeWallBlock(index, sideIndex, halfWidth, zStart, style);
             // 보이는 구간 밖의 덩어리는 그리지 않는다(모양은 index로 정해지므로 건너뛰어도 나머지가 달라지지 않는다).
             if (block.z + WALL_STEP < visibleStart || block.z > visibleEnd) { continue; }
+            if (WallGapAt(block.side, block.z)) { continue; } // 갈림길에서 옆으로 열리는 자리.
             glm::vec3 color = wallColor * block.tone;
             float centerZ = block.z + WALL_STEP * 0.5f;
             float lowerX = block.side * (block.inner + depth * 0.5f);
@@ -713,6 +735,7 @@ std::vector<FireSpot> CanyonFireSpots(float halfWidth, float zStart, float zEnd,
         for (int sideIndex = 0; sideIndex < 2; ++sideIndex)
         {
             WallBlock block = MakeWallBlock(index, sideIndex, halfWidth, zStart, style);
+            if (WallGapAt(block.side, block.z)) { continue; }
             for (int t = 0; t < block.treeCount; ++t)
             {
                 const WallTree &tree = block.trees[t];

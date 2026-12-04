@@ -303,6 +303,10 @@ void BuildStage(GameState &state, int stageIndex)
     state.stageIndex = std::clamp(stageIndex, 0, STAGE_COUNT - 1);
     const StageDef &stage = CurrentStage(state);
     state.stageLength = stage.length;
+    // 구간: 아직 갈림길이 없으므로 스테이지 전체가 한 구간이다(plan_v3.md의 규칙 작업에서 여러 구간으로 나눈다).
+    state.legCount = 1;
+    state.legIndex = 0;
+    state.legs[0] = TrackLeg{0.0f, stage.length, 0};
     state.resultSuccess = false;
     state.time = 0.0f;
     state.notice.clear();

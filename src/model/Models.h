@@ -66,6 +66,16 @@ struct WallFireZone
     float zStart, zEnd, keep;
 };
 void SetWallFireZones(const WallFireZone *zones, int count, float defaultKeep);
+
+// 절벽을 세우지 않는 자리(갈림길에서 옆으로 길이 열리는 곳). side: -1 = -X 쪽, +1 = +X 쪽.
+// 여기 걸친 덩어리는 그리지 않고, 나무·불도 세우지 않는다. 스테이지를 만들 때 한 번 정한다.
+struct WallGap
+{
+    int side;
+    float zStart, zEnd;
+};
+void SetWallGaps(const WallGap *gaps, int count);
+bool WallGapAt(float side, float blockZ); // blockZ에서 시작하는 덩어리(길이 WALL_BLOCK_LENGTH)가 빈 자리에 걸치는가.
 // 밑동 위치(base)의 나무가 구간의 강약 표에 따라 불을 유지하는가. 나무마다 고정된 난수(x 쪽, z)로 정하므로 매번 같다.
 bool WallFireKept(const glm::vec3 &base);
 

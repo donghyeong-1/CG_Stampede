@@ -9,7 +9,13 @@ enum class GameMode { Title, StageSelect, Intro, Playing, Result };
 // 탑승 동물과 맞는 장애물: 가젤-균열(도약), 들소-바위(돌진), 코끼리-불길 장벽(물 뿌리기), 하마-강(헤엄).
 enum class AnimalType { Gazelle, Bison, Elephant, Hippo };
 enum class ObstacleType { Crack, Rock, FireWall, River };
-enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water };
+enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water, Fork }; // Fork: 갈림길 가운데 바위에 부딪힘.
+// 이야기(스테이지 3개 + 훈련장) / 기록(끝없이 이어지는 길에서 가장 멀리 가기).
+enum class PlayMode { Story, Record };
+// 플레이 캐릭터. 토끼는 본 스테이지의 별 9개를 모두 모으면 열린다(점프 사거리 +1m, 체력 2).
+enum class Character { Monkey, Rabbit };
+constexpr int CHARACTER_COUNT = 2;
+constexpr int MAX_LEGS = 4; // 한 스테이지의 구간 수 상한(구간 사이가 갈림길).
 // 튜토리얼 단계(실습24의 enum class 상태 머신 방식). None이면 튜토리얼이 아니다.
 enum class TutorialStep { None, Steer, Dodge, Mount, Leap, Charge, Done };
 
@@ -84,6 +90,13 @@ struct TutorialState
     int hint = -1;                        // 지금 띄운 "첫 만남 안내"(ObstacleType 번호). -1이면 튜토리얼 단계 안내.
 };
 
+// 길의 한 구간. 규칙은 달린 거리 z와 좌우 x의 곧은 길만 다루고, 화면이 구간마다 구간 행렬(model/Track)로 길을 꺾어 그린다.
+struct TrackLeg
+{
+    float zStart = 0.0f, zEnd = 0.0f; // 이 구간이 차지하는 달린 거리 범위. zEnd가 다음 갈림길(마지막 구간은 출구).
+    int turn = 0;                     // 이 구간으로 들어올 때 꺾은 방향: -1 왼쪽, +1 오른쪽, 0 꺾지 않음(첫 구간).
+};
+
 // 저장 파일(save.txt)에 남는 진행 기록.
 struct SaveData
 {
@@ -91,6 +104,11 @@ struct SaveData
     int unlockedStages = 1;                       // 열린 본 스테이지 수(1~PLAY_STAGE_COUNT).
     float bestTime[PLAY_STAGE_COUNT]{};           // 스테이지별 최고 기록(초). 0이면 기록 없음.
     int bestStars[PLAY_STAGE_COUNT]{};            // 스테이지별 최고 별 수(0~3).
+    int version = 2;                              // 저장 형식 판 번호(1 = 위 네 항목만 있던 형식).
+    bool rabbitUnlocked = false;                  // 별 9개를 모두 모아 토끼가 열렸다.
+    Character character = Character::Monkey;      // 마지막으로 고른 캐릭터.
+    float recordDistance[CHARACTER_COUNT]{};      // 기록 모드 최고 거리(m), 캐릭터별.
+    int recordLap[CHARACTER_COUNT]{};             // 그때의 바퀴 수.
 };
 
 struct GameState
@@ -118,6 +136,14 @@ struct GameState
     int stars = 0;                  // 이번 판의 별 수(성공 결과에서 계산).
     TutorialState tutorial;
     SaveData save;
+    PlayMode playMode = PlayMode::Story;
+    Character character = Character::Monkey;
+    TrackLeg legs[MAX_LEGS];        // 지금 스테이지의 구간들. BuildStage가 채운다(구간이 하나면 곧은 길).
+    int legCount = 1;
+    int legIndex = 0;               // 플레이어가 있는 구간 번호.
+    int lap = 0;                    // 기록 모드: 지금 몇 바퀴째인가(0부터).
+    float distance = 0.0f;          // 기록 모드: 이번 판에서 달린 누적 거리(m).
+    unsigned int runSeed = 0;       // 기록 모드: 이번 판의 길 번호(시드).
     unsigned int hintsShown = 0;    // "첫 만남 안내"를 이미 보여 준 장애물 종류(비트 1 << ObstacleType 번호). BuildStage는 지우지 않는다.
 };
 
