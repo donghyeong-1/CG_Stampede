@@ -282,6 +282,29 @@ static void TestRabbit(int &failures)
           "토끼 해금: 아기 8마리는 잠김, 9마리에서 처음 열리고 이후 구하지 못한 판이어도 유지", failures);
 }
 
+// 기록 모드 속도 상한: 바퀴 배율 × 시간 배율을 상한(1.5)으로 고정해도 봇이 3바퀴를 무피해로 달린다.
+static void TestRecordSpeedCap(int &failures)
+{
+    bool clean = true;
+    for (unsigned int seed = 0; seed < 10; ++seed)
+    {
+        GameState state = NewRecord(seed);
+        for (int frame = 0; frame < 120 * 400 && state.mode == GameMode::Playing && state.lap < 3; ++frame)
+        {
+            state.speedScale = SpeedScaleMax(state);
+            AutoPlayStep(state);
+            StepSimulation(state, TEST_DT);
+        }
+        if (state.lap < 3 || state.player.hp != StartHp(state))
+        {
+            clean = false;
+            std::cout << "  기록 속도 상한 시드 " << seed << ": 완료 " << state.lap << "바퀴, 체력 " << state.player.hp
+                      << ", 피해 원인 " << static_cast<int>(state.player.hurtCause) << std::endl;
+        }
+    }
+    Check(clean, "기록 속도: 바퀴 배율 × 시간 배율 1.5배로 고정해도 시드 10개에서 3바퀴(마주 오는 동물 포함) 무피해", failures);
+}
+
 int RunRecordTests()
 {
     int failures = 0;
@@ -293,5 +316,6 @@ int RunRecordTests()
     TestRecordResult(failures);
     TestRabbit(failures);
     TestBots(failures);
+    TestRecordSpeedCap(failures);
     return failures;
 }

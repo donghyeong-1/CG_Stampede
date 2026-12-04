@@ -75,6 +75,15 @@ constexpr float ONCOMER_LEAVE_BEHIND = 25.0f; // 플레이어보다 이만큼 �
 constexpr float ONCOMER_DODGE_SCALE = 2.0f; // 피하기를 내다보는 거리 배율(마주 오므로 통나무보다 빨리 가까워진다).
 constexpr int ONCOMER_RECORD_LAP = 1;       // 기록 모드에서 이 바퀴(0부터)부터 험한 길에 나온다.
 
+// 시간이 지날수록 빨라짐(plan_v4 2.4). state.speedScale이 무리 전체의 달리는 속도에 곱해진다.
+constexpr float SPEED_RAMP = 0.0025f;             // 플레이 1초마다 오르는 배율(이야기 80초 ≈ +0.2).
+constexpr float STORY_SPEED_MAX = 1.2f;           // 이야기 모드의 상한.
+constexpr float RECORD_TOTAL_SPEED_MAX = 1.5f;    // 기록 모드: 바퀴 배율(RecordSpeedScale) × speedScale의 상한.
+constexpr float HURT_SPEED_DROP = 0.05f;          // 피해를 받으면 이만큼 낮춰 숨을 돌리게 한다(톱니 모양, 1 아래로는 내려가지 않음).
+// 근거: 능력 쿨다운도 같은 배율로 줄어 장애물 사이의 "거리"로는 1배와 같다. 봇은 배율 2배로 고정해도 모든 경로를 무피해로 지난다
+// (--selftest의 속도 항목). 갈림길 안내(FORK_LOOKAHEAD 20m)는 1.2배(3.1m/s)에서 6.4초, 기록 1.5배(3.9m/s)에서 5.1초 앞이라
+// 옆으로 붙는 데(0.3초 안팎) 충분하고, 입력 버퍼(INPUT_BUFFER_TIME)는 시간 기준이라 그대로 둔다.
+
 // 조명(실습26의 Phong 식에 쓰는 계수. 셰이더 uniform ambientStrength, shininess, lightColor로 넘긴다)
 constexpr float AMBIENT_STRENGTH = 0.33f;      // 주변광 세기(실습 셰이더는 0.3. 기준 화면 밝기에 맞춰 올렸다).
 constexpr float SHININESS = 64.0f;             // 거울 반사 지수(클수록 하이라이트가 작고 날카롭다).

@@ -539,20 +539,22 @@ struct BotRun
 };
 
 // 스테이지별 봇 클리어: 안내 패널은 봇이 닫아 가며 진행한다(최대 300초).
-static BotRun BotClear(int stageIndex)
+// fixedSpeed > 0이면 시간 배율을 그 값으로 고정한다(속도 상한 검사).
+static BotRun BotClear(int stageIndex, float fixedSpeed = 0.0f, bool quiet = false)
 {
     GameState state = NewStage(stageIndex);
     BotRun run;
     float lastRespawn = 0.0f;
     for (float t = 0.0f; t < 300.0f && state.mode == GameMode::Playing; t += DT)
     {
+        if (fixedSpeed > 0.0f) { state.speedScale = fixedSpeed; }
         AutoPlayStep(state);
         StepSimulation(state, DT);
         // 튜토리얼은 체력이 줄지 않으므로 피해 연출이 시작될 때를 센다.
         if (state.player.respawnTimer > 0.0f && lastRespawn <= 0.0f)
         {
             run.hurts.push_back(state.player.hurtCause);
-            std::cout << "    (스테이지 " << stageIndex << " 피해: 원인 " << static_cast<int>(state.player.hurtCause)
+            if (!quiet) std::cout << "    (스테이지 " << stageIndex << " 피해: 원인 " << static_cast<int>(state.player.hurtCause)
                       << ", z " << state.player.position.z << ", x " << state.player.position.x << ", 체크포인트 " << state.player.checkpoint << ")\n";
         }
         lastRespawn = state.player.respawnTimer;
@@ -1250,6 +1252,54 @@ static void TestOncomers()
     Check(leap.player.hp == START_HP && leap.oncomers[0].passed, "마주 오는 동물: 가젤 도약으로 뛰어넘으면 피해 없음");
 }
 
+// 속도 상한: 시간 배율을 고정해 모든 경로를 봇이 피해 없이 지나는지 본다. 상한을 찾으려고 몇 단계를 함께 출력한다.
+static bool AllPathsClean(float scale, std::string &failed)
+{
+    bool clean = true;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        for (const char *path : {"LLL", "RRR", "LRL", "RLR", "easy", "hard"})
+        {
+            SetAutoPlayPath(path);
+            BotRun run = BotClear(stage, scale, true);
+            if (!run.success || !run.hurts.empty())
+            {
+                clean = false;
+                failed += " " + std::to_string(stage + 1) + path + "(원인 " +
+                          (run.hurts.empty() ? std::string("-") : std::to_string(static_cast<int>(run.hurts.front()))) + ")";
+            }
+        }
+    }
+    SetAutoPlayPath(nullptr);
+    return clean;
+}
+
+static void TestSpeedLimits()
+{
+    // 실제 판처럼 배율이 오르는 것을 확인한다: 스테이지 3을 끝까지 가면 상한(1.2)에 가깝고, 피해를 받으면 0.05 내려간다.
+    GameState ramp = NewStage(2, true);
+    Run(ramp, 60.0f, true, [](const GameState &) { return false; });
+    float afterMinute = ramp.speedScale;
+    ApplyHurt(ramp, HurtCause::Log);
+    bool dropped = std::abs(ramp.speedScale - (afterMinute - HURT_SPEED_DROP)) < 1.0e-4f;
+    GameState tutorial = NewStage(TUTORIAL_STAGE, true);
+    Run(tutorial, 10.0f, true, [](const GameState &) { return false; });
+    Check(afterMinute > 1.14f && afterMinute <= STORY_SPEED_MAX && dropped && tutorial.speedScale == 1.0f,
+          "속도: 1분에 약 1.15배로 오르고 상한 1.2, 피해 뒤 0.05 내려감, 훈련장은 그대로");
+
+    // 상한 찾기(출력만): 이야기 모든 경로를 배율을 고정해 돌린다.
+    float limit = 0.0f;
+    for (float scale : {1.2f, 1.4f, 1.6f, 1.8f, 2.0f})
+    {
+        std::string failed;
+        bool clean = AllPathsClean(scale, failed);
+        std::cout << "  속도 " << scale << "배 고정: " << (clean ? "모든 경로 무피해" : "피해 경로" + failed) << '\n';
+        if (!clean) { break; }
+        limit = scale;
+    }
+    Check(limit >= STORY_SPEED_MAX, "속도: 이야기 상한 배율로 고정해도 세 스테이지의 모든 경로(LLL·RRR·LRL·RLR·쉬운 길·험한 길)를 무피해 완주");
+}
+
 static void TestRescueSave()
 {
     // 클리어한 판에서 구한 것만 남고, 한 번 남긴 것은 지워지지 않는다. 실패한 판은 남지 않는다.
@@ -1307,6 +1357,7 @@ int RunSelfTest()
     TestInputBuffer();
     TestBabies();
     TestOncomers();
+    TestSpeedLimits();
     TestRescueSave();
     failures += RunRecordTests();
     std::cout << (failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED") << " (" << failures << " failed)\n";

@@ -1,4 +1,5 @@
 #include "logic/Simulation.h"
+#include "logic/Record.h"
 #include "logic/Stage.h"
 #include "logic/Tutorial.h"
 
@@ -67,10 +68,19 @@ static bool IsFalling(const Animal &animal)
     return animal.yOffset < -(SWIM_DEPTH + 0.05f);
 }
 
-// 탄 동물의 지금 빠르기: 능력(도약·돌진·가속) 중에는 빨라지고(물 뿌리기는 그대로), 물에서는 느려진다.
+float SpeedScaleMax(const GameState &state)
+{
+    if (state.tutorial.active) { return 1.0f; } // 훈련장은 빨라지지 않는다.
+    if (state.playMode == PlayMode::Record) { return RECORD_TOTAL_SPEED_MAX / RecordSpeedScale(state.lap); }
+    return STORY_SPEED_MAX;
+}
+
+// 탄 동물의 지금 빠르기 = 기본 속도(기록 모드는 바퀴 배율이 이미 곱해져 있다) × 시간 배율(speedScale)
+//                        × 능력 가속(도약·돌진·가속 2배, 물 뿌리기는 그대로) × 강 감속(0.7).
+// 모두 곱셈이라 순서와 관계없이 값이 같다. 빨라진 무리에서도 능력·강의 비율은 그대로 유지된다.
 static float MountSpeed(const GameState &state, const Animal &mount)
 {
-    float speed = mount.speed;
+    float speed = mount.speed * state.speedScale;
     if (state.player.abilityActive && mount.type != AnimalType::Elephant) { speed *= ABILITY_SPEED_SCALE; }
     if (InRiver(state, mount)) { speed *= RIVER_SPEED_SCALE; }
     return speed;
@@ -122,7 +132,7 @@ static void UpdateNpc(GameState &state, Animal &animal, float dt)
     float endZ = state.stageLength + 6.0f;
     if (state.legIndex + 1 < state.legCount) { endZ = std::max(animal.position.z, leg.zEnd - FORK_ANIMAL_GAP); }
     bool swimming = InRiver(state, animal); // 강에 들어갈 수 있는 것은 하마뿐이다(다른 동물은 강 앞에서 멈춘다).
-    float speed = animal.speed;
+    float speed = animal.speed * state.speedScale; // 타지 않은 무리도 같은 시간 배율로 빨라진다.
     if (swimming) { speed *= RIVER_SPEED_SCALE; }
     float nextZ = std::min(animal.position.z + speed * dt, endZ);
     for (const Obstacle &obstacle : state.obstacles)
@@ -480,6 +490,7 @@ void ApplyHurt(GameState &state, HurtCause cause)
     bool practiceFork = cause == HurtCause::Fork && state.playMode == PlayMode::Story && state.stageIndex == 0 && state.legIndex == 0;
     bool practice = state.tutorial.active || practiceFork;
     if (!practice && !invincible) { player.hp = std::max(0, player.hp - 1); }
+    state.speedScale = std::max(1.0f, state.speedScale - HURT_SPEED_DROP); // 피해 뒤에는 조금 느려진다(톱니 모양).
     ClearInputBuffer(state);
     player.respawnTimer = RESPAWN_DELAY;
     player.hurtCause = cause;
@@ -676,7 +687,9 @@ static void UpdateSimulation(GameState &state, float dt)
     PlayerState &player = state.player;
     state.time += dt;
     state.noticeLeft = std::max(0.0f, state.noticeLeft - dt);
-    player.abilityCooldownLeft = std::max(0.0f, player.abilityCooldownLeft - dt);
+    // 쿨다운도 무리와 같은 배율로 줄어든다: 빨라져도 장애물 사이 "거리"로 따지면 준비되는 지점이 지금과 같다
+    // (균열과 바위 사이 15m처럼 1배에 맞춰 둔 배치가 빨라진 뒤에도 공정하다).
+    player.abilityCooldownLeft = std::max(0.0f, player.abilityCooldownLeft - dt * state.speedScale);
     player.invincibleLeft = std::max(0.0f, player.invincibleLeft - dt);
 
     bool hurting = player.respawnTimer > 0.0f;
@@ -700,6 +713,8 @@ static void UpdateSimulation(GameState &state, float dt)
         state.mode = GameMode::Result;
         return;
     }
+    // 시간이 지날수록 무리가 빨라진다(피해 연출 중에는 오르지 않는다).
+    state.speedScale = std::min(SpeedScaleMax(state), state.speedScale + SPEED_RAMP * dt);
 
     if (player.isJumping)
     {

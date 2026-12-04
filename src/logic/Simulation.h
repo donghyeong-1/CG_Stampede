@@ -7,6 +7,9 @@
 // 성공/실패가 결정되면 state.mode를 Result로 바꾼다. 안내 패널(state.tutorial.panelOpen)이 떠 있으면 멈춘다.
 void StepSimulation(GameState &state, float dt);
 
+// 시간 배율(state.speedScale)의 상한: 이야기 STORY_SPEED_MAX, 기록은 바퀴 배율과 곱해 RECORD_TOTAL_SPEED_MAX, 훈련장 1.
+float SpeedScaleMax(const GameState &state);
+
 // 선택한 캐릭터의 점프 사거리(m)와 시작 체력.
 float JumpRange(const GameState &state);
 int StartHp(const GameState &state);
