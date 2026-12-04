@@ -7,6 +7,9 @@
 // 성공/실패가 결정되면 state.mode를 Result로 바꾼다. 안내 패널(state.tutorial.panelOpen)이 떠 있으면 멈춘다.
 void StepSimulation(GameState &state, float dt);
 
+// 시간 배율(state.speedScale)의 상한: 이야기 STORY_SPEED_MAX, 기록은 바퀴 배율과 곱해 RECORD_TOTAL_SPEED_MAX, 훈련장 1.
+float SpeedScaleMax(const GameState &state);
+
 // 선택한 캐릭터의 점프 사거리(m)와 시작 체력.
 float JumpRange(const GameState &state);
 int StartHp(const GameState &state);
@@ -23,10 +26,22 @@ bool StartJump(GameState &state, int targetAnimalId);
 // 코끼리는 누른 순간 앞쪽 SPRAY_RANGE 안의 불길 장벽을 끈다. 불길이 없어도 능력은 나가고 쿨다운이 돈다.
 bool UseAbility(GameState &state);
 
+// 탄 채로 묘기를 시작한다(Q 덤블링 0.8초, E 춤 1.6초). 탔을 때만, 능력·다른 묘기 중이 아닐 때만, 훈련장·안내 종이가 없을 때만.
+// 묘기 동안에는 조향·점프·능력이 먹지 않고(눌러 둔 입력도 버퍼에 남지 않는다), 피해를 받으면 무효다.
+// 끝까지 해내면 trickCount가 늘고, 기록 모드에서는 점수(TUMBLE_SCORE·DANCE_SCORE)를 받는다. 시작했으면 true.
+bool StartTrick(GameState &state, Trick trick);
+
+// 묘기 하나의 길이(초)와 점수.
+float TrickDuration(Trick trick);
+int TrickScore(Trick trick);
+
+// 기록 모드 점수 = 달린 거리(m, 버림) + 구한 아기 × BABY_SCORE + 묘기 점수. 이야기 모드는 0.
+int ComputeScore(const GameState &state);
+
 // 대기 중인 Space와 클릭을 지운다. 진행 쪽은 일시정지·화면 전환 때 호출한다.
 void ClearInputBuffer(GameState &state);
 
-// 앞쪽 통나무를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
+// 앞쪽 통나무(와 마주 달려오는 동물)를 피하려면 어느 쪽(x)으로 움직여야 하는가: +1, -1, 피할 필요가 없으면 0.
 // 타지 않은 동물의 회피와 자동 플레이 조향이 함께 쓴다.
 float DodgeDirection(const GameState &state, const Animal &animal, float lookAhead);
 

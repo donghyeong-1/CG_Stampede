@@ -683,6 +683,22 @@
   - Q 오른쪽으로 꺾은 직후 화면 왼쪽 1/4을 덮던 평판의 정체는 무엇이었나? / A 오른쪽으로 90° 꺾으면 앞 구간의 정면 절벽 오른쪽 날개(`x = -17 ~ -6`, `z = zJ + 4.5 ~ 10.5`, 높이 3.8m 단일 상자)가 새 구간의 카메라 쪽(+X) 벽이 된다. 이 11m × 6m 평판을 3단 × 3구간 계단과 돌덩이로 나누되 모든 높이를 기존 3.8m 이하로 두어 `--tracktest` 2만 프레임 카메라 검사를 깨뜨리지 않고 평판 느낌을 없앴다.
 - 직접 확인하는 방법: `--proptest`(갈림길 구조물 0), `--tracktest`(20,412프레임 0), `--autoplay --stage 2 --path RLR --shot 21.3 …`, `--autoplay --record 7 --character rabbit --shot 19 …`. 전후 비교 화면은 `docs/visual/junction/`.
 
+### 아기 동물 구조·탑승 보간, 마주 오는 동물 경고 띠, 묘기 피벗 변환
+- 무엇을 하는가: 1) 길가에서 우는 아기 동물을 구한 순간 0.4초 동안 탄 동물(또는 점프 중인 플레이어)의 등으로 포물선 보간해 옮기고, 최대 3마리를 한 줄로 앉힌다. 2) 마주 달려오는 동물이 `active`가 된 직후 1초 동안 그 줄(x)의 바닥에 붉은 반투명 경고 띠를 플레이어 쪽으로 펼친다. 3) 묘기(`Trick::Tumble`, `Trick::Dance`)를 모델 코드 수정 없이 부모 행렬의 피벗 변환으로 원숭이·토끼 모두에 적용한다. 4) 건너편(-X) 절벽 높이 2.5m 이상 턱 위에 장식 아기를 두고 `--proptest` 상자 검사를 함께 받는다.
+- 왜 수업 방식으로 안 되는가: 수업 실습은 한 좌표계 안의 정적 계층 변환만 다룬다. 구한 아기는 길가의 구간 행렬(`LegMatrix`)에서 움직이는 탑승 동물의 행렬(`AnimalDrawBase`)로 좌표계를 옮겨 타야 하고, 절벽 장식 아기는 OpenGL 컨텍스트가 없는 `--proptest`에서 모든 상자의 AABB를 검사해야 한다.
+- 동작 순서:
+  1) 구한 아기 보간(`Babies.cpp:DrawBabies`): 구한 아기들을 `rescueTime` 오름차순으로 정렬해 슬롯 `0..2`를 정한다. 구한 뒤 경과 시간 `t = (state.time - rescueTime) / 0.4`가 1 미만이면 길가 시작점을 `inverse(rideBase) · LegMatrix(leg) · baby.position`으로 탑승 부모 좌표계로 옮긴 뒤, `mix(startLocal, seatPos, t)`에 포물선 높이 `4 · t · (1 - t) · 1.15m`를 더해 뛰어오르게 한다.
+  2) 마주 오는 동물과 경고 띠(`Scene.cpp:DrawOncomers`): 어른 동물 모델을 `LegMatrix(leg) · T(position) · R_y(180°)`로 -Z 방향으로 세우고 머리 위에 발광 붉은 `!`를 붙인다. `oncomer.activeTime`(없으면 처음 켜진 시각 기록)부터 1초 동안 `SkyImage::Beam` 텍스처의 밝은 구간(`v = 0.06 ~ 0.58`)을 입힌 반투명 사각형 2겹을 `zFront → zFront - 22m`(구간 시작점 안쪽) 바닥에 깐다.
+  3) 묘기 부모 행렬(`Scene.cpp:PlayerTrickMatrix`): `DrawMonkey`/`DrawRabbitRider`는 이미 규칙 좌표 `player.position`에 모델을 그리므로, `T(pivot + lift) · R · T(-pivot)`(실습14 `Around`와 같은 피벗 회전)을 `PlayerDrawBase` 뒤에 곱해 제자리에서 덤블링(몸 중심 피벗, +0.9m 포물선, X축 360°)과 춤(앉은 자리 피벗, 앞 72% Z축 ±18°·2박자 뜀 + 끝 28% Y축 360° 돌기)을 만든다.
+  4) 절벽 장식 아기 검증(`Babies.cpp:SetBabyBoxRecorder`, `Props.cpp:PlaceCliffBabies`, `DrawCliffBaby`): `recordBoxes`가 켜진 `--proptest`에서는 `DrawBaby`가 `DrawCube` 대신 상자 모델 행렬을 벡터에 담아 `RecordModel`로 넘긴다. 숲 스테이지처럼 둔덕이 2.5m보다 낮은 곳은 바위 받침(`prop.ledge`)을 세워 2.6m 턱 위에 올린다.
+- 코드 위치: `src/model/Babies.h/.cpp`(`DrawBaby`, `DrawBabies`, `SetBabyBoxRecorder`), `src/model/Scene.cpp`(`DrawOncomers`, `PlayerTrickMatrix`, `DrawTitleDiorama`, `DrawWorld`), `src/model/Props.cpp`(`PlaceCliffBabies`, `DrawCliffBaby`)
+- 수업 내용과 닿는 부분: 아기 동물 4종의 몸통·다리·머리·귀·코·턱은 실습19·23의 부모 행렬 체인(`T · R · S`, 오른쪽부터 적용)과 `DrawCube`/`DrawGlowCube`만 쓰고(마리당 19~22상자), 경고 띠는 실습31의 반투명 텍스처 사각형(`DrawTransparentQuad`), 묘기는 실습14 `Around`의 피벗 회전과 실습15의 `sin` 주기 함수다.
+- 받을 만한 질문과 답:
+  - Q 구한 아기 보간에 왜 `inverse(rideBase)`를 곱하는가? / A 아기의 원래 자리는 길 구간의 `LegMatrix` 기준이고, 도착할 등 자리는 꺾기 연출이 포함된 `AnimalDrawBase` 기준이다. 시작점을 탑승 좌표계로 한 번 옮겨 보간하면 갈림길을 꺾는 순간에 구해도 위치가 튀지 않는다.
+  - Q 원숭이와 토끼의 모델 코드를 고치지 않고 어떻게 둘 다 묘기를 하는가? / A 두 캐릭터 모두 `player.position`을 기준으로 그리므로 `SetWorldBase(PlayerDrawBase · PlayerTrickMatrix)`로 바깥 행렬에 피벗 회전을 곱하면 모델 안쪽을 건드리지 않고 동일하게 적용된다.
+  - Q 마주 오는 동물 경고 띠에 왜 `SkyImage::Beam` 텍스처를 썼는가? / A `DrawTransparentQuad`는 텍스처 사각형 전용이며 새 텍스처를 추가하지 않는 제약이 있다. `Beam` 텍스처는 흰색 바탕에 가운데가 밝고 양옆·끝이 부드럽게 투명해지므로 붉은 `objectColor`를 곱해 경고 띠로 재사용했다.
+- 직접 확인하는 방법: `--showcase 5~12 0`(아기 4종 울음·웃음, 길가, 등 1·3마리, 마주 오는 동물·경고 띠, 덤블링·춤), `--screen title`(1280×720·800×600), `--proptest`(절벽 아기 6~7마리·위반 0), `docs/visual/babies/`.
+
 ## 3. 규칙 (`src/logic/`)
 
 ### 마우스 피킹(역변환으로 레이 만들기)

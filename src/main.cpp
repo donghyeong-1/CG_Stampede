@@ -49,9 +49,11 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //   --savetest <파일>       지정한 이름에서 만든 임시 파일로 저장 왕복을 확인하고 종료한다(실패 수가 종료 코드).
 //   --autoplay             타이틀 → 스테이지 선택 → 인트로를 스스로 넘기고 플레이한다(소리 끔, 저장 안 함).
 //   --stage <1|2|3|t>      그 스테이지로 바로 인트로를 시작한다(--autoplay·--screen과 함께 쓰면 그 스테이지).
-//   --screen <이름>         그 화면을 바로 띄운다: title, select, intro, countdown, play, pause, result(성공, 별 2개), result-full(별 3개), fail(실패),
-//                          fail-jump / -crack / -rock / -log / -fire / -water(피해 원인별 실패 화면), tutorial,
-//                          tutorial-dodge / -mount / -leap / -charge(훈련장 그 단계로 바로, 패널 닫음).
+//   --screen <이름>         그 화면을 바로 띄운다: title, select, intro, countdown, play, pause, result(성공, 아기 1마리),
+//                          result-rescued-2(3마리 중 2마리), result-full(3마리), fail(실패),
+//                          fail-jump / -crack / -rock / -log / -fire / -water / -fork / -oncoming(피해 원인별 실패 화면), tutorial,
+//                          tutorial-dodge / -mount / -leap / -charge(훈련장 그 단계로 바로, 패널 닫음),
+//                          rescue(아기를 막 구한 장면), oncoming(마주 오는 동물이 막 달려오기 시작), trick-tumble / trick-dance(묘기 중).
 //                          화면을 지정하면 저장 파일을 쓰지 않는다.
 //   --window <폭> <높이>    창 크기(기본 1280 × 720).
 //   --shot <초> <파일.bmp>  실행 후 해당 시각의 화면을 저장한다(여러 번 지정 가능).
@@ -60,7 +62,9 @@ static void PlaceWindowOnMonitor(GLFWwindow *window, int monitorNumber, int wind
 //   --monitor <번호>        창을 그 모니터에 띄운다(1 = 주 모니터, 2 = 두 번째 …). 검증용 옵션(--autoplay, --screen, --shot,
 //                          --exit-after, --fps, --showcase)으로 실행하면 따로 지정하지 않아도 두 번째 모니터에 띄우고
 //                          키보드 초점을 가져가지 않는다(작업 중인 주 모니터를 가리지 않게). 모니터가 하나뿐이면 그대로 띄운다.
-//   --path <경로>           자동 플레이가 갈림길 3번에서 고를 방향(예: LRL. L = 왼쪽, R = 오른쪽). 없으면 탄 동물에 맞는 쪽.
+//   --path <경로>           자동 플레이가 갈림길 3번에서 고를 방향(예: LRL. L = 왼쪽, R = 오른쪽). easy면 늘 쉬운 길, hard면 늘 험한 길
+//                          (험한 길에서는 아기 쪽으로 붙어 구한다). 없으면 탄 동물에 맞는 쪽.
+//   --tricks               자동 플레이가 앞쪽이 안전할 때 묘기(덤블링·춤)를 한다(검증용. 없으면 묘기를 쓰지 않는다).
 //                          --testlegs는 같은 뜻의 옛 이름이다(규칙 쪽 구간이 들어오기 전의 화면 검증용 옵션이었다).
 //   --tracktest            창 없이 꺾이는 길을 검사한다: 구간 행렬, 꺾인 구간의 피킹(왼쪽·오른쪽), 꺾는 동안 카메라가 바위 속에
 //                          들어가거나 탄 동물이 가려지는지(실패 수가 종료 코드).
@@ -134,6 +138,7 @@ int main(int argc, char **argv)
             options.screen = argv[++i];
         }
         if ((arg == "--path" || arg == "--testlegs") && i + 1 < argc) { options.path = argv[++i]; }
+        if (arg == "--tricks") { options.tricks = true; }
         if (arg == "--tracktest") { return RunTrackTest(); }
         if (arg == "--window" && i + 2 < argc)
         {

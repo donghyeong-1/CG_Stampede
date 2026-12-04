@@ -5,7 +5,16 @@
 #include <locale>
 #include <sstream>
 
-static constexpr int SAVE_VERSION = 2;
+static constexpr int SAVE_VERSION = 3; // 3판: 별 대신 구한 아기(비트), 기록 모드 점수.
+static constexpr int RESCUE_MASK_MAX = (1 << BABIES_PER_STAGE) - 1;
+
+// 켜진 비트 수(구한 아기 수).
+static int RescueBits(int mask)
+{
+    int count = 0;
+    for (int bit = 0; bit < BABIES_PER_STAGE; ++bit) { count += (mask >> bit) & 1; }
+    return count;
+}
 
 static bool ReadFlag(std::istringstream &line, bool &value)
 {
@@ -20,22 +29,25 @@ static bool ValidDistance(float value)
     return std::isfinite(value) && value >= 0.0f;
 }
 
-static bool ReadStageLine(std::istringstream &line, SaveData &save, bool seen[])
+// stage 줄: 번호, 최고 기록, 세 번째 값(1·2판은 별 0~3, 3판은 구한 아기 비트 0~7). 판 번호는 파일을 다 읽은 뒤에 알 수 있으므로
+// 세 번째 값은 third에 두었다가 판에 맞게 옮긴다.
+static bool ReadStageLine(std::istringstream &line, SaveData &save, bool seen[], int third[])
 {
-    int index = 0, stars = 0;
+    int index = 0, value = 0;
     float best = 0.0f;
-    if (!(line >> index >> best >> stars) || index < 1 || index > PLAY_STAGE_COUNT ||
-        !ValidDistance(best) || stars < 0 || stars > 3 || seen[index - 1])
+    if (!(line >> index >> best >> value) || index < 1 || index > PLAY_STAGE_COUNT ||
+        !ValidDistance(best) || value < 0 || value > RESCUE_MASK_MAX || seen[index - 1])
     {
         return false;
     }
     save.bestTime[index - 1] = best;
-    save.bestStars[index - 1] = stars;
+    third[index - 1] = value;
     seen[index - 1] = true;
     return true;
 }
 
-static bool ReadRecordLine(std::istringstream &line, SaveData &save, bool seen[])
+// record 줄: 캐릭터 번호, 최고 거리, 바퀴 수, (3판부터) 최고 점수.
+static bool ReadRecordLine(std::istringstream &line, SaveData &save, bool seen[], bool scoreSeen[])
 {
     int index = 0, lap = 0;
     float distance = 0.0f;
@@ -43,6 +55,20 @@ static bool ReadRecordLine(std::istringstream &line, SaveData &save, bool seen[]
         !ValidDistance(distance) || lap < 0 || seen[index])
     {
         return false;
+    }
+    std::streampos before = line.tellg();
+    int score = 0;
+    if (line >> score)
+    {
+        if (score < 0) { return false; }
+        save.recordScore[index] = score;
+        scoreSeen[index] = true;
+    }
+    else
+    {
+        // 점수가 없는 줄(2판). 뒤에 주석이 아닌 글자가 있으면 아래의 남은 글자 검사가 거부한다.
+        line.clear();
+        line.seekg(before);
     }
     save.recordDistance[index] = distance;
     save.recordLap[index] = lap;
@@ -59,7 +85,8 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
     int version = 1; // 판 번호가 없는 파일은 1판이다.
     bool versionSeen = false;
     bool tutorialSeen = false, unlockedSeen = false, rabbitSeen = false, characterSeen = false;
-    bool stageSeen[PLAY_STAGE_COUNT]{}, recordSeen[CHARACTER_COUNT]{};
+    bool stageSeen[PLAY_STAGE_COUNT]{}, recordSeen[CHARACTER_COUNT]{}, scoreSeen[CHARACTER_COUNT]{};
+    int stageThird[PLAY_STAGE_COUNT]{};
     std::string text;
     while (std::getline(file, text))
     {
@@ -87,7 +114,7 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
         }
         else if (key == "stage")
         {
-            if (!ReadStageLine(line, loaded, stageSeen)) { return false; }
+            if (!ReadStageLine(line, loaded, stageSeen, stageThird)) { return false; }
         }
         else if (key == "rabbitUnlocked")
         {
@@ -103,7 +130,7 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
         }
         else if (key == "record")
         {
-            if (!ReadRecordLine(line, loaded, recordSeen)) { return false; }
+            if (!ReadRecordLine(line, loaded, recordSeen, scoreSeen)) { return false; }
         }
         else { continue; } // 모르는 줄은 전부 건너뛴다.
         std::string extra;
@@ -111,14 +138,26 @@ bool ReadSaveFile(const std::filesystem::path &path, SaveData &save)
     }
     if (file.bad() || !file.eof()) { return false; }
 
-    if (version == SAVE_VERSION)
+    if (version >= 2)
     {
-        // 2판 쓰기는 모든 항목을 남긴다. 줄 중간에서 잘린 파일은 읽어 둔 상태를 덮어쓰지 않는다.
+        // 2·3판 쓰기는 모든 항목을 남긴다. 줄 중간에서 잘린 파일은 읽어 둔 상태를 덮어쓰지 않는다.
         if (!tutorialSeen || !unlockedSeen || !rabbitSeen || !characterSeen) { return false; }
         for (bool seen : stageSeen) { if (!seen) { return false; } }
         for (bool seen : recordSeen) { if (!seen) { return false; } }
     }
-    else
+    for (int i = 0; i < CHARACTER_COUNT; ++i)
+    {
+        // 점수는 3판에만 있다(3판은 모든 record 줄에 점수가 있어야 한다).
+        if (scoreSeen[i] != (version == SAVE_VERSION && recordSeen[i])) { return false; }
+    }
+    for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
+    {
+        // 3판: 세 번째 값이 구한 아기 비트. 1·2판: 별 0~3은 버린다(아기 구조로 바뀌었다).
+        if (version < SAVE_VERSION && stageThird[i] > 3) { return false; }
+        loaded.rescued[i] = version == SAVE_VERSION ? stageThird[i] : 0;
+        loaded.bestStars[i] = RescueBits(loaded.rescued[i]); // 화면 호환: 별 자리에 구한 수.
+    }
+    if (version == 1)
     {
         if (!versionSeen)
         {
@@ -159,13 +198,13 @@ static bool WriteSaveText(const std::filesystem::path &path, const SaveData &sav
     file << "unlockedStages " << save.unlockedStages << '\n';
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
-        file << "stage " << i + 1 << ' ' << save.bestTime[i] << ' ' << save.bestStars[i] << '\n';
+        file << "stage " << i + 1 << ' ' << save.bestTime[i] << ' ' << save.rescued[i] << '\n'; // 최고 기록, 구한 아기 비트.
     }
     file << "rabbitUnlocked " << (save.rabbitUnlocked ? 1 : 0) << '\n';
     file << "character " << static_cast<int>(save.character) << '\n';
     for (int i = 0; i < CHARACTER_COUNT; ++i)
     {
-        file << "record " << i << ' ' << save.recordDistance[i] << ' ' << save.recordLap[i] << '\n';
+        file << "record " << i << ' ' << save.recordDistance[i] << ' ' << save.recordLap[i] << ' ' << save.recordScore[i] << '\n';
     }
     file.close(); // 쓰기와 닫기가 모두 성공한 다음에만 기존 파일을 교체한다.
     return static_cast<bool>(file);
@@ -193,11 +232,14 @@ static bool SameSave(const SaveData &a, const SaveData &b)
         a.rabbitUnlocked != b.rabbitUnlocked || a.character != b.character) { return false; }
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
-        if (a.bestTime[i] != b.bestTime[i] || a.bestStars[i] != b.bestStars[i]) { return false; }
+        if (a.bestTime[i] != b.bestTime[i] || a.bestStars[i] != b.bestStars[i] || a.rescued[i] != b.rescued[i]) { return false; }
     }
     for (int i = 0; i < CHARACTER_COUNT; ++i)
     {
-        if (a.recordDistance[i] != b.recordDistance[i] || a.recordLap[i] != b.recordLap[i]) { return false; }
+        if (a.recordDistance[i] != b.recordDistance[i] || a.recordLap[i] != b.recordLap[i] || a.recordScore[i] != b.recordScore[i])
+        {
+            return false;
+        }
     }
     return true;
 }
@@ -236,8 +278,12 @@ int RunSaveTest(const std::string &path)
     sample.unlockedStages = 3;
     sample.bestTime[0] = 31.4f;
     sample.bestTime[1] = 47.25f;
-    sample.bestStars[0] = 3;
-    sample.bestStars[1] = 2;
+    sample.rescued[0] = 0b101;
+    sample.rescued[1] = 0b111;
+    sample.bestStars[0] = 2; // 읽을 때 rescued에서 다시 센다.
+    sample.bestStars[1] = 3;
+    sample.recordScore[0] = 420;
+    sample.recordScore[1] = 1999;
     sample.rabbitUnlocked = true;
     sample.character = Character::Rabbit;
     sample.recordDistance[0] = 311.75f;
@@ -246,10 +292,10 @@ int RunSaveTest(const std::string &path)
     sample.recordLap[1] = 5;
     SaveData loaded;
     check(WriteSaveFile(file, sample) && ReadSaveFile(file, loaded) && SameSave(loaded, sample),
-          "저장 2판: 캐릭터·기록을 포함한 모든 값 쓰기와 읽기");
+          "저장 3판: 캐릭터·기록·구한 아기·점수를 포함한 모든 값 쓰기와 읽기");
     SaveData fresh;
     check(WriteSaveFile(file, fresh) && ReadSaveFile(file, loaded) && SameSave(loaded, fresh),
-          "저장 2판: 기존 파일 교체와 기본값 왕복");
+          "저장 3판: 기존 파일 교체와 기본값 왕복");
     {
         std::ofstream legacy(file);
         legacy << "tutorialDone 1\nunlockedStages 2\nstage 1 31.4 3\nfutureKey 무시할 값\n";
@@ -258,11 +304,34 @@ int RunSaveTest(const std::string &path)
     migrated.tutorialDone = true;
     migrated.unlockedStages = 2;
     migrated.bestTime[0] = 31.4f;
-    migrated.bestStars[0] = 3;
-    check(ReadSaveFile(file, loaded) && SameSave(loaded, migrated), "저장 1판: 기록 보존, 새 항목 기본값, 모르는 줄 무시");
+    migrated.version = SAVE_VERSION;
+    check(ReadSaveFile(file, loaded) && SameSave(loaded, migrated), "저장 1판: 기록 보존, 별은 버리고 새 항목 기본값, 모르는 줄 무시");
+    {
+        std::ofstream second(file);
+        second << "version 2\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 3\nstage 2 47.25 2\nstage 3 0 0\n"
+                  "rabbitUnlocked 1\ncharacter 1\nrecord 0 311.75 2\nrecord 1 1050.25 5\n";
+    }
+    SaveData fromSecond;
+    fromSecond.tutorialDone = true;
+    fromSecond.unlockedStages = 3;
+    fromSecond.bestTime[0] = 31.4f;
+    fromSecond.bestTime[1] = 47.25f;
+    fromSecond.rabbitUnlocked = true;
+    fromSecond.character = Character::Rabbit;
+    fromSecond.recordDistance[0] = 311.75f;
+    fromSecond.recordDistance[1] = 1050.25f;
+    fromSecond.recordLap[0] = 2;
+    fromSecond.recordLap[1] = 5;
+    fromSecond.version = SAVE_VERSION;
+    check(ReadSaveFile(file, loaded) && SameSave(loaded, fromSecond),
+          "저장 2판 → 3판: 별은 버리고 토끼·캐릭터·기록 거리는 유지, 구한 아기·점수는 0");
 
     for (const char *text : {"tutorialDone 1\nunlockedStages two\n", "version 2\nrecord 1 -10 2\n",
-                            "stage 1 22.0 4\n", "version 3\n", "unlockedStages 1.5\n",
+                            "stage 1 22.0 4\n", "version 4\n", "version 3\n", "unlockedStages 1.5\n",
+                            "version 3\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 8\nstage 2 0 0\nstage 3 0 0\n"
+                            "rabbitUnlocked 0\ncharacter 0\nrecord 0 0 0 0\nrecord 1 0 0 0\n",
+                            "version 3\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 7\nstage 2 0 0\nstage 3 0 0\n"
+                            "rabbitUnlocked 0\ncharacter 0\nrecord 0 0 0\nrecord 1 0 0 0\n",
                             "version 2\ntutorialDone 1\nunlockedStages 3\nstage 1 31.4 3\nstage 2 47.25 2\nstage 3 0 0\n"
                             "rabbitUnlocked 1\ncharacter 1\nrecord 0 311.75 2\n",
                             "stage 1 31.4 3\nstage 1 0 0\n", "character 1\nrecord 0 311.75 2\n", ""})
@@ -277,8 +346,8 @@ int RunSaveTest(const std::string &path)
     bool replaceFailed = locked != INVALID_HANDLE_VALUE && !WriteSaveFile(file, fresh);
     if (locked != INVALID_HANDLE_VALUE) { CloseHandle(locked); }
     check(originalWritten && replaceFailed && ReadSaveFile(file, loaded) && SameSave(loaded, sample),
-          "저장 2판: 교체 실패 시 기존 파일 보존");
-    check(!HasTemporarySave(file), "저장 2판: 교체 후 남은 임시 파일 없음");
+          "저장 3판: 교체 실패 시 기존 파일 보존");
+    check(!HasTemporarySave(file), "저장 3판: 교체 후 남은 임시 파일 없음");
     std::filesystem::remove(file);
     check(!ReadSaveFile(file, loaded), "저장: 파일이 없으면 false");
     std::cout << (failures == 0 ? "SAVETEST OK" : "SAVETEST FAILED") << " (" << failures << " failed)\n";

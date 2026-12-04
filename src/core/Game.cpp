@@ -38,6 +38,7 @@ static float panelTime = 0.0f;   // 튜토리얼 안내 패널이 떠 있은 시
 static float shakeLeft = 0.0f;   // 남은 흔들림 시간.
 static float shakePower = 0.0f;  // 흔들림 세기(m).
 static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 카메라 번호.
+static Trick previewTrick = Trick::None; // 검증 화면(--screen trick-*): 묘기가 끝나면 같은 묘기를 다시 시작해 언제 찍어도 보이게 한다.
 
 // ── 화면 흐름 ──
 // 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).
@@ -87,6 +88,7 @@ struct WatchState
     bool valid = false; // 스테이지를 새로 만들면 false(첫 갱신은 비교하지 않는다).
     int lap = 0, leg = 0;
     float distance = 0.0f;
+    int score = 0;
 };
 static WatchState watched;
 
@@ -102,6 +104,7 @@ static WatchState Watch()
     now.lap = gameState.lap;
     now.leg = gameState.legIndex;
     now.distance = RecordDistance(gameState);
+    now.score = gameState.score;
     now.valid = true;
     return now;
 }
@@ -220,8 +223,8 @@ static void FinishResult()
     gameState.newRecord = false;
     if (gameState.playMode == PlayMode::Record)
     {
-        ApplyRecordToSave(gameState);
-        if (gameState.newRecord && saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
+        bool changed = ApplyRecordToSave(gameState); // 새 기록은 점수로, 가장 먼 거리는 따로.
+        if (changed && saveEnabled) { WriteSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); }
         return;
     }
     if (!gameState.resultSuccess) { return; }
@@ -274,6 +277,25 @@ void StartShowcase(int view, int floorTexture)
     BuildShowcase(gameState, floorTexture);
 }
 
+// 검증 화면에 쓰는 예시 클리어 시간(초).
+static float PreviewTime(int stageIndex)
+{
+    return 70.0f + 12.0f * static_cast<float>(stageIndex);
+}
+
+// 검증 화면에서 이번 판에 아기 count마리를 구한 것으로 둔다(앞 갈림길부터).
+static void PreviewRescues(int count)
+{
+    for (int i = 0; i < gameState.babyCount; ++i)
+    {
+        Baby &baby = gameState.babies[i];
+        baby.rescued = i < count;
+        baby.missed = i >= count;
+        baby.rescueTime = baby.rescued ? 1.0f : -1.0f;
+    }
+    gameState.rescueCount = std::min(count, gameState.babyCount);
+}
+
 // 검증용(--screen): 그 화면을 바로 띄운다. 결과 화면은 성공(result)·실패(fail)를 고른다.
 static void SetPreviewProgress(bool rabbitUnlocked)
 {
@@ -281,12 +303,14 @@ static void SetPreviewProgress(bool rabbitUnlocked)
     gameState.save.unlockedStages = PLAY_STAGE_COUNT;
     for (int i = 0; i < PLAY_STAGE_COUNT; ++i)
     {
-        gameState.save.bestTime[i] = STAGES[i].starTime * 0.8f;
-        gameState.save.bestStars[i] = 3;
+        gameState.save.bestTime[i] = PreviewTime(i);
+        gameState.save.rescued[i] = (1 << BABIES_PER_STAGE) - 1;
+        gameState.save.bestStars[i] = BABIES_PER_STAGE;
     }
-    if (!rabbitUnlocked)
+    if (!rabbitUnlocked) // 마지막 스테이지는 아직 깨지 않았다(아기 6마리).
     {
         gameState.save.bestTime[PLAY_STAGE_COUNT - 1] = 0.0f;
+        gameState.save.rescued[PLAY_STAGE_COUNT - 1] = 0;
         gameState.save.bestStars[PLAY_STAGE_COUNT - 1] = 0;
     }
     gameState.save.rabbitUnlocked = rabbitUnlocked;
@@ -299,8 +323,8 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     if (screen == "record-intro") { return; }
     StartPlaying();
     int index = static_cast<int>(gameState.character);
-    float &best = gameState.save.recordDistance[index];
-    best = 836.0f;
+    gameState.save.recordDistance[index] = 836.0f;
+    gameState.save.recordScore[index] = 950; // 순위는 점수로 매긴다.
     if (screen == "record-lap")
     {
         // 출구 바로 앞부터 실제 바퀴 전환 경로를 실행한다.
@@ -313,12 +337,86 @@ static void ShowRecordPreview(const std::string &screen, unsigned int seed)
     }
     if (screen == "record-result" || screen == "record-result-best")
     {
+        // 예시: record-result는 745m·아기 3·묘기 35점 = 870점(최고 950점 아래), -best는 912m·아기 4·묘기 60점 = 1092점(새 기록).
+        bool best = screen == "record-result-best";
         gameState.lap = 2;
-        gameState.distance = screen == "record-result-best" ? 912.0f : 745.0f;
+        gameState.distance = best ? 912.0f : 745.0f;
+        gameState.rescueCount = best ? 4 : 3;
+        gameState.trickScore = best ? 60 : 35;
+        gameState.trickCount = best ? 4 : 2;
         gameState.player.hp = 0;
         gameState.player.hurtCause = HurtCause::Fork;
         SetMode(GameMode::Result);
         FinishResult();
+    }
+}
+
+// 검증 화면: 갈림길 1~leg를 모두 험한 쪽으로 지나 구간 leg에 들어선 플레이 상태로 만든다(장애물은 그 구간 것까지 지난 것으로).
+static void EnterPreviewHardLeg(int leg)
+{
+    for (int k = 1; k <= leg && k < gameState.legCount; ++k)
+    {
+        Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+        if (!mount) { return; }
+        mount->position.z = gameState.legs[k - 1].zEnd - 0.01f; // 갈림길 바로 앞에서 험한 쪽으로 들어간다.
+        EnterNextLeg(gameState, gameState.hardTurn[k]);
+    }
+    const TrackLeg &track = gameState.legs[gameState.legIndex];
+    for (Obstacle &obstacle : gameState.obstacles)
+    {
+        if (obstacle.position.z >= track.zEnd) { break; }
+        obstacle.consumed = obstacle.type == ObstacleType::Rock || obstacle.type == ObstacleType::FireWall;
+        gameState.player.checkpoint = static_cast<int>(&obstacle - gameState.obstacles.data()) + 1;
+    }
+    gameState.hintsShown = ~0u; // 첫 만남 안내 종이가 가리지 않게.
+}
+
+// 탄 동물을 (x, z)로 옮기고 장면·카메라를 다시 맞춘다.
+static void MovePreviewMount(float x, float z)
+{
+    Animal *mount = FindAnimal(gameState, gameState.player.mountedAnimalId);
+    if (!mount) { return; }
+    mount->position = {x, 0.0f, z};
+    gameState.player.position = RiderPosition(*mount);
+    BuildStageWorld(gameState);
+    ResetTurnBlend();
+    SnapCamera();
+    watched.valid = false;
+}
+
+// 4차 확장 확인용 플레이 장면(모델·화면 작업자가 찍는다):
+//   rescue: 첫 험한 구간의 아기를 막 구한 순간. oncoming: 마주 오는 동물이 막 달려오기 시작한 순간(아기 쪽 줄이라 부딪히지 않음).
+//   trick-tumble, trick-dance: 그 묘기를 하는 중(끝나면 다시 시작한다. 길의 통나무는 치운다. 7초쯤 뒤 첫 균열에 닿는다).
+static void ShowV4PlayPreview(const std::string &screen)
+{
+    if (screen == "rescue" && gameState.babyCount > 0)
+    {
+        EnterPreviewHardLeg(gameState.babies[0].leg);
+        Baby &baby = gameState.babies[0];
+        float side = baby.position.x > 0.0f ? 1.0f : -1.0f;
+        gameState.time = 40.0f;
+        MovePreviewMount(baby.position.x - side * 1.0f, baby.position.z + 0.4f);
+        baby.rescued = true;
+        baby.rescueTime = gameState.time - 0.3f;
+        gameState.rescueCount = 1;
+    }
+    if (screen == "oncoming")
+    {
+        for (int leg = 1; leg < gameState.legCount; ++leg)
+        {
+            if (StageLegForTurn(CurrentStage(gameState), leg, gameState.hardTurn[leg]).oncomers.empty()) { continue; }
+            EnterPreviewHardLeg(leg);
+            const Oncomer &oncomer = gameState.oncomers.front();
+            MovePreviewMount(oncomer.position.x > 0.0f ? -1.4f : 1.4f, oncomer.startZ - ONCOMER_TRIGGER + 0.5f);
+            break;
+        }
+    }
+    if (screen == "trick-tumble" || screen == "trick-dance")
+    {
+        gameState.hazards.clear();
+        gameState.hintsShown = ~0u;
+        previewTrick = screen == "trick-tumble" ? Trick::Tumble : Trick::Dance;
+        StartTrick(gameState, previewTrick);
     }
 }
 
@@ -365,6 +463,7 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         StartJump(gameState, gameState.animals[1].id);
     }
     if (screen == "pause") { gameState.paused = true; }
+    ShowV4PlayPreview(screen);
     // 훈련장 단계 강조 확인용: 그 단계로 바로 옮기고 패널을 닫는다(tutorial-dodge, -mount, -leap, -charge).
     const char *steps[]{"tutorial-dodge", "tutorial-mount", "tutorial-leap", "tutorial-charge"};
     const TutorialStep stepValues[]{TutorialStep::Dodge, TutorialStep::Mount, TutorialStep::Leap, TutorialStep::Charge};
@@ -394,11 +493,11 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.tutorial.panelOpen = true;
     }
     // 실패 화면의 피해 원인(토끼의 한마디 확인용): fail-jump, -crack, -rock, -log, -fire, -water, -fork. 그냥 fail은 착지 실패.
-    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water", "fail-fork"};
+    const char *causes[]{"fail-jump", "fail-crack", "fail-rock", "fail-log", "fail-fire", "fail-water", "fail-fork", "fail-oncoming"};
     const HurtCause causeValues[]{HurtCause::MissedJump, HurtCause::Crack, HurtCause::Rock, HurtCause::Log, HurtCause::Fire, HurtCause::Water,
-                                   HurtCause::Fork};
+                                   HurtCause::Fork, HurtCause::Oncoming};
     bool fail = screen == "fail";
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         if (screen == causes[i])
         {
@@ -407,14 +506,15 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         }
     }
     if (screen == "fail") { gameState.player.hurtCause = HurtCause::MissedJump; }
-    if (screen == "result" || screen == "result-full" || screen == "result-rabbit-unlock" || fail)
+    if (screen == "result" || screen == "result-full" || screen == "result-rescued-2" || screen == "result-rabbit-unlock" || fail)
     {
-        // 예시 값: result는 기준 시간 안·체력 1(별 2개), result-full은 체력 3(별 3개), 실패는 체력 0.
+        // 예시 값: result는 체력 1·아기 1마리, result-rescued-2는 3마리 중 2마리, result-full은 체력 3·아기 3마리, 실패는 체력 0.
         gameState.mode = GameMode::Result;
         gameState.resultSuccess = !fail;
         bool full = screen == "result-full" || screen == "result-rabbit-unlock";
         gameState.player.hp = fail ? 0 : (full ? StartHp(gameState) : 1);
-        gameState.time = CurrentStage(gameState).starTime * 0.8f;
+        gameState.time = PreviewTime(gameState.stageIndex);
+        PreviewRescues(full ? BABIES_PER_STAGE : (screen == "result-rescued-2" ? 2 : (fail ? 0 : 1)));
         FinishResult();
     }
 }
@@ -443,6 +543,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     saveEnabled = !options.verification && !autoPlay && options.screen.empty() && !options.record && !options.character;
     autoStage = options.stage >= 0 ? options.stage : 0;
     SetAutoPlayPath(options.path.c_str()); // 봇이 갈림길에서 고를 방향(비어 있으면 탄 동물에 맞는 쪽).
+    SetAutoPlayTricks(options.tricks);
     SetSoundMuted(autoPlay);
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
     RefreshMousePosition(window);
@@ -530,6 +631,8 @@ void KeyCallback(GLFWwindow *window, int key, int, int action, int)
         }
         if (key == GLFW_KEY_R) { RestartStage(); }
         if (key == GLFW_KEY_SPACE) { UseAbility(gameState); }
+        if (key == GLFW_KEY_Q) { StartTrick(gameState, Trick::Tumble); } // 묘기: Q 덤블링, E 춤(플레이 중에만. 타이틀·결과의 Q는 종료).
+        if (key == GLFW_KEY_E) { StartTrick(gameState, Trick::Dance); }
         if (key == GLFW_KEY_K) { ApplyHurt(gameState, HurtCause::MissedJump); } // 디버그: 피해·복귀·실패 전환 확인.
         break;
     case GameMode::Result:
@@ -570,8 +673,8 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
             return;
         }
         // 클릭은 사거리와 무관하게 가리킨 동물을 고른다. 너무 멀면 StartJump가 "너무 멀다" 알림을 띄우고 거절한다.
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        StartJump(gameState, PickAnimal(gameState, ray, false)); // 가리킨 동물이 없으면 아무 일도 없다.
+        // 조준 원 안의 동물도 고른다(레이가 상자를 살짝 빗나간 클릭). 강조와 같은 함수다.
+        StartJump(gameState, PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY, false)); // 가리킨 동물이 없으면 아무 일도 없다.
     }
 }
 
@@ -632,6 +735,7 @@ static void UpdatePlaying(float dt)
     const WatchState before = watched;
 
     StepSimulation(gameState, dt);
+    if (previewTrick != Trick::None && gameState.player.trick == Trick::None) { StartTrick(gameState, previewTrick); }
 
     const WatchState now = Watch();
     watched = now;
@@ -649,8 +753,8 @@ static void UpdatePlaying(float dt)
     Sfx sound = Sfx::Count; // 한 프레임에 여러 일이 겹치면 뒤에 검사한 것(더 중요한 것)이 이긴다.
     bool record = gameState.playMode == PlayMode::Record;
     int character = static_cast<int>(gameState.character);
-    float bestDistance = gameState.save.recordDistance[character];
-    bool ranked = record && bestDistance > 0.0f && before.distance <= bestDistance && now.distance > bestDistance;
+    int bestScore = gameState.save.recordScore[character]; // 기록 모드의 순위는 점수로 매긴다.
+    bool ranked = record && bestScore > 0 && before.score <= bestScore && now.score > bestScore;
     if (now.leg > before.leg) { sound = Sfx::Land; }
 
     if (player.isJumping && !before.player.isJumping) { sound = Sfx::Jump; }
@@ -717,7 +821,7 @@ static void UpdatePlaying(float dt)
     {
         FinishResult();
         if (autoPlay) { std::cout << "result " << (gameState.resultSuccess ? "success" : "fail") << " " << gameState.time << "s hp " << gameState.player.hp << std::endl; }
-        if (record) { sound = gameState.newRecord && bestDistance == 0.0f ? Sfx::Clear : Sfx::Land; }
+        if (record) { sound = gameState.newRecord && bestScore == 0 ? Sfx::Clear : Sfx::Land; }
         else { sound = gameState.resultSuccess ? (gameState.newRabbitUnlock ? Sfx::Start : Sfx::Clear) : Sfx::Fail; }
         if (traceRun)
         {
@@ -854,8 +958,7 @@ void Update(float dt)
     if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
         !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
     {
-        Ray ray = ScreenRay(gameState.mouseX, gameState.mouseY, gameState.framebufferWidth, gameState.framebufferHeight);
-        gameState.hoveredAnimalId = PickAnimal(gameState, ray);
+        gameState.hoveredAnimalId = PickAnimalAt(gameState, gameState.mouseX, gameState.mouseY);
     }
     UpdateWindowTitle();
 }

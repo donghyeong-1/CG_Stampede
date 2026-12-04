@@ -13,7 +13,8 @@ struct LaunchOptions
     bool autoPlay = false; // --autoplay: 스스로 메뉴를 넘기고 플레이한다. 소리를 끄고 저장하지 않는다.
     int stage = -1;        // --stage: 시작할 스테이지(STAGES 인덱스). -1이면 지정 안 함.
     std::string screen;    // --screen: 바로 띄울 화면(title, select, intro, play, pause, result, fail, tutorial).
-    std::string path;      // --path(또는 --testlegs): 자동 플레이가 갈림길 3번에서 고를 방향(예: "LRL"). 비우면 탄 동물에 맞는 쪽.
+    std::string path;      // --path(또는 --testlegs): 자동 플레이가 갈림길 3번에서 고를 방향(예: "LRL", easy, hard). 비우면 탄 동물에 맞는 쪽.
+    bool tricks = false;   // --tricks: 자동 플레이가 안전할 때 묘기를 한다(검증용).
     bool record = false;   // --record: 바로 기록 모드로 들어간다.
     std::optional<unsigned int> recordSeed; // 생략하면 매번 새 길을 뽑는다.
     std::optional<Character> character;    // --character: 검증용 캐릭터 선택.

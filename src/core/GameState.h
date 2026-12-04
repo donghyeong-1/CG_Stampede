@@ -12,7 +12,7 @@ enum class ObstacleType { Crack, Rock, FireWall, River };
 enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water, Fork, Oncoming }; // Fork: 갈림길 가운데 바위. Oncoming: 마주 달려오는 동물.
 // 이야기(스테이지 3개 + 훈련장) / 기록(끝없이 이어지는 길에서 가장 멀리 가기).
 enum class PlayMode { Story, Record };
-// 플레이 캐릭터. 토끼는 본 스테이지의 별 9개를 모두 모으면 열린다(점프 사거리 +1m, 체력 2).
+// 플레이 캐릭터. 토끼는 본 스테이지의 아기 동물 9마리를 모두 구하면 열린다(점프 사거리 +1m, 체력 2).
 enum class Character { Monkey, Rabbit };
 constexpr int CHARACTER_COUNT = 2;
 constexpr int MAX_LEGS = 4; // 한 스테이지의 구간 수 상한(구간 사이가 갈림길).
@@ -68,6 +68,7 @@ struct Baby
     glm::vec3 position{0};      // 규칙 좌표(곧은 길). 발바닥 중심.
     bool rescued = false;       // 이번 판에 구했다.
     float rescueTime = -1.0f;   // 구한 시각(GameState::time). 연출용.
+    bool missed = false;        // 구하지 못하고 지나쳤다(이번 판에는 더 구할 수 없다).
 };
 
 // 마주 달려오는 동물(험한 길의 위험). -Z 쪽으로 달려오고, 탄 동물이 부딪히면 피해를 받는다. 좌우로 피한다.
@@ -80,6 +81,9 @@ struct Oncomer
     float legPhase = 0.0f;      // 달리기 다리 위상.
     bool active = false;        // 달려오는 중(플레이어가 가까워지면 켜진다).
     bool passed = false;        // 지나갔거나 부딪혔다(더는 충돌하지 않는다).
+    float activeTime = -1.0f;   // 달리기 시작한 시각(GameState::time). 경고음·바닥 경고 띠 연출용.
+    float startZ = 0.0f;        // 처음 서 있던 z. 피해 뒤 복귀하면 아직 오지 않은 것은 이 자리로 되돌린다.
+    // 그리기: !passed(서 있거나 달려오는 중)이거나 active(부딪히거나 지나친 뒤에도 달려가는 중)이면 그린다.
 };
 
 struct PlayerState
@@ -136,11 +140,11 @@ struct SaveData
     bool tutorialDone = false;
     int unlockedStages = 1;                       // 열린 본 스테이지 수(1~PLAY_STAGE_COUNT).
     float bestTime[PLAY_STAGE_COUNT]{};           // 스테이지별 최고 기록(초). 0이면 기록 없음.
-    int bestStars[PLAY_STAGE_COUNT]{};            // 스테이지별 최고 별 수(0~3). 3판부터는 쓰지 않는다(아기 동물 구조로 바뀜).
-    int version = 2;                              // 저장 형식 판 번호(1 = 위 네 항목만 있던 형식).
+    int bestStars[PLAY_STAGE_COUNT]{};            // 3판부터는 별 대신 rescued의 켜진 비트 수(구한 아기 수 0~3)를 넣는다. 화면이 바뀌면 지운다.
+    int version = 3;                              // 저장 형식 판 번호(1 = 위 네 항목만 있던 형식, 2 = 별·캐릭터·기록 거리, 3 = 구한 아기·점수).
     int rescued[PLAY_STAGE_COUNT]{};              // 스테이지별로 구한 아기 동물(비트 i = 갈림길 i의 아기). 한 번 구하면 남는다.
     int recordScore[CHARACTER_COUNT]{};           // 기록 모드 최고 점수(거리 + 구조 + 묘기), 캐릭터별.
-    bool rabbitUnlocked = false;                  // 별 9개를 모두 모아 토끼가 열렸다.
+    bool rabbitUnlocked = false;                  // 아기 9마리를 모두 구해 토끼가 열렸다(2판 이전 파일은 별 9개로 열린 것을 유지).
     Character character = Character::Monkey;      // 마지막으로 고른 캐릭터.
     float recordDistance[CHARACTER_COUNT]{};      // 기록 모드 최고 거리(m), 캐릭터별.
     int recordLap[CHARACTER_COUNT]{};             // 그때의 바퀴 수.
@@ -168,7 +172,7 @@ struct GameState
     float stageLength = STAGE_LENGTH; // 지금 스테이지 길이(m). 이 z에 도달하면 출구 도착. BuildStage가 정한다.
     float introLeft = 0.0f;         // Intro 화면의 남은 시간(초).
     int menuCursor = 0;             // 메뉴에서 방향키로 고른 버튼·카드 번호.
-    int stars = 0;                  // 이번 판의 별 수(성공 결과에서 계산).
+    int stars = 0;                  // 이번 판에 구한 아기 수(성공 결과에서 정한다. 별을 쓰던 화면과의 호환용, 화면이 바뀌면 지운다).
     TutorialState tutorial;
     SaveData save;
     PlayMode playMode = PlayMode::Story;
@@ -191,7 +195,9 @@ struct GameState
     std::vector<Oncomer> oncomers;      // 마주 달려오는 동물들.
     float speedScale = 1.0f;            // 시간이 지날수록 커지는 무리의 속도 배율(1부터).
     int score = 0;                      // 기록 모드: 이번 판의 점수(거리 + 구조 + 묘기).
-    int trickCount = 0;                 // 기록 모드: 이번 판에 끝까지 해낸 묘기 수.
+    int trickCount = 0;                 // 이번 판에 끝까지 해낸 묘기 수(점수는 기록 모드에서만 받는다).
+    int rescueCount = 0;                // 이번 판에 구한 아기 수(기록 모드는 바퀴를 넘어 누적).
+    int trickScore = 0;                 // 기록 모드: 이번 판에 묘기로 받은 점수.
 };
 
 inline const Animal *FindAnimal(const GameState &state, int id)
