@@ -445,84 +445,174 @@ static glm::mat4 PlayerTrickMatrix(const PlayerState &player)
     return glm::mat4(1.0f);
 }
 
-// 타이틀 3D 장면: 타이틀 카메라(눈 = (2.5, 0.4~3, 출발점 - 5.5))에서 왼쪽 메뉴 판과 오른쪽 위 표지판 사이(화면 가운데 아래)에
-// 따뜻한 바위 턱을 놓고, 인물을 두 무리로 떼어 세운다(무리 사이 약 0.8m).
-//  - 오른쪽 무리(-X): 우는 아기 가젤과 그 옆에서 달래는 원숭이.
-//  - 왼쪽 무리(+X): 토끼와 웃으며 통통 뛰는 아기 들소·하마, 그 뒤 한 단 높은 자리의 아기 코끼리.
-// 인물은 모델의 1.4~1.6배로 키워 화면 높이의 1/6 이상이 되게 하고, 인물 앞에 타이틀에서만 켜는 불빛(TitleFillLight)을 둔다.
-static constexpr float TITLE_DECK_Y = 1.15f; // 바위 턱 윗면 높이.
+// 타이틀 3D 장면(사용자 지시 V6): 원숭이와 아기 아홉 마리(토끼는 열렸을 때만)를 세 줄 계단 위에 세운다.
+// 타이틀 카메라(눈 = (2.5, 0.4~3, 출발점 - 5.5))에서 왼쪽 메뉴 판·위 제목 판과 겹치지 않게 화면 가운데 아래~오른쪽에 놓인다.
+//  - 앞줄(바위 턱 위, z = 2.0): 원숭이와 아기 넷을 작게. 뒷줄(0.75m 높은 단 위, z = 3.5): 아기 다섯과 토끼를 앞줄 사이사이에
+//    엇갈려 세운다. 타이틀 눈이 바위 턱 높이쯤이라 줄 사이를 높이로 벌려야 뒷줄 얼굴이 앞줄 머리 위로 보인다.
+//  - 아기마다 저장(save.rescued[스테이지]의 비트)을 본다: 못 구한 아기는 주저앉아 울고, 구한 아기는 웃으며 춤춘다
+//    (통통 뛰기 / 제자리 돌기 / 좌우로 몸 흔들기 / 앞발 들고 까딱이기 네 가지를 아기마다 다르게, 박자도 어긋나게).
+//  - 원숭이: 아직 다 못 구했으면 가장 가까운(앞줄을 먼저 고른다) 우는 아기 곁으로 가서 몸을 기울여 머리를 쓰다듬으며 걱정하는
+//    얼굴, 아홉 마리를 다 구했으면 앞줄 가운데에서 두 팔을 들고 통통 뛰며 활짝 웃는다.
+// 인물 앞에 타이틀에서만 켜는 불빛(TitleFillLight)을 둔다.
+static constexpr float TITLE_DECK_Y = 1.15f;   // 바위 턱 윗면 높이.
+static constexpr float TITLE_STEP = 0.75f;     // 뒷줄 단의 높이(바위 턱 위로).
+static constexpr float TITLE_STEP_Z = 2.2f;    // 뒷줄 단이 시작하는 z.
+static constexpr float TITLE_BACK_Z = 3.6f;    // 바위 턱·단의 뒤 끝 z.
+static constexpr float TITLE_SHIFT_X = 0.35f;  // 무리 전체를 +X(화면 왼쪽)로 옮기는 거리(800×600에서 오른쪽 끝이 잘리지 않게).
 
 glm::vec3 TitleFillLight()
 {
-    return glm::vec3(0.1f, TITLE_DECK_Y + 1.3f, 1.2f); // 인물들 앞 약 1.8m, 머리 높이(Sky.cpp가 불빛 후보로 넣는다).
+    return glm::vec3(TITLE_SHIFT_X, TITLE_DECK_Y + 1.8f, 0.2f); // 인물들 앞, 머리 위 높이(Sky.cpp가 불빛 후보로 넣는다).
 }
 
-static void DrawTitleDiorama(float time)
+// z 자리의 바닥 높이(바위 턱 + 뒷줄 단).
+static float TitleFloorY(float z)
 {
-    const glm::vec3 axisX(1.0f, 0.0f, 0.0f), axisY(0.0f, 1.0f, 0.0f);
+    return TITLE_DECK_Y + (z >= TITLE_STEP_Z ? TITLE_STEP : 0.0f);
+}
+
+// 아기 자리(스테이지 s의 갈림길 i = 번호 s × 3 + i). x는 +X가 화면 왼쪽. 춤 종류는 아기마다 다르게 정해 둔다.
+struct TitleSpot
+{
+    float x, z, scale;
+    int dance; // 0 통통 뛰기, 1 제자리 돌기, 2 좌우로 몸 흔들기, 3 앞발 들고 까딱이기.
+};
+static const TitleSpot TITLE_BABY_SPOTS[BABY_KIND_COUNT]{
+    {1.7f, 1.3f, 1.3f, 0}, {0.85f, 1.3f, 1.3f, 2}, {-0.85f, 1.3f, 1.3f, 1}, {-1.7f, 1.3f, 1.3f, 3},          // 앞줄
+    {1.95f, 2.8f, 1.45f, 1}, {1.25f, 2.85f, 1.45f, 0}, {0.42f, 2.9f, 1.45f, 3}, {-0.43f, 2.85f, 1.45f, 2},  // 뒷줄
+    {-1.25f, 2.8f, 1.45f, 0},
+};
+static const glm::vec3 TITLE_MONKEY_HOME(0.0f, 0.0f, 1.3f); // 원숭이의 앞줄 가운데 자리(높이는 TitleFloorY).
+static const glm::vec3 TITLE_RABBIT_SPOT(-2.0f, 0.0f, 2.8f);
+
+// 아기 자리 i에서 카메라 쪽을 보는 방향각(도). 모델은 +Z를 보므로 카메라까지의 (dx, dz)의 atan2.
+static float TitleFaceCamera(const glm::vec3 &camera, float x, float z)
+{
+    return glm::degrees(std::atan2(camera.x - x, camera.z - z));
+}
+
+static void DrawTitleDiorama(const GameState &state, float time)
+{
+    const glm::vec3 axisX(1.0f, 0.0f, 0.0f), axisY(0.0f, 1.0f, 0.0f), axisZ(0.0f, 0.0f, 1.0f);
     const glm::vec3 rock(0.62f, 0.40f, 0.27f), rockTop(0.74f, 0.52f, 0.36f), rockShade(0.50f, 0.30f, 0.20f);
     const float deckY = TITLE_DECK_Y;
+    // 무리 좌표계: 아래 자리 값은 모두 무리 좌표이고, 그릴 때 group(+X로 TITLE_SHIFT_X)을 맨 왼쪽에 곱한다.
+    const glm::mat4 group = glm::translate(glm::mat4(1.0f), glm::vec3(TITLE_SHIFT_X, 0.0f, 0.0f));
+    const glm::vec3 camera(2.5f - TITLE_SHIFT_X, 1.5f, state.player.position.z - 5.5f); // Sky.cpp TitleCamera의 눈(무리 좌표, 높이는 대략).
 
-    // 1) 인물들이 올라설 협곡 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다)과 뒤쪽의 한 단 높은 턱.
+    // 1) 인물들이 올라설 바위 턱(바닥 y=0부터 쌓아 떠 보이지 않게 한다)과 뒤로 갈수록 한 단씩 높은 계단 두 개.
     SetWorldBase(glm::mat4(1.0f));
-    DrawCube(glm::mat4(1.0f), {-0.05f, 0.52f, 3.00f}, {4.9f, 1.04f, 3.0f}, rock);
-    DrawCube(glm::mat4(1.0f), {-0.05f, 1.09f, 3.00f}, {5.0f, 0.12f, 3.1f}, rockTop); // 윗면 y = 1.15
-    DrawCube(glm::mat4(1.0f), {1.35f, 1.40f, 3.95f}, {1.5f, 0.50f, 1.0f}, rockTop * 0.92f); // 코끼리가 서는 뒤쪽 단(윗면 1.65)
-    DrawCube(glm::mat4(1.0f), {-1.75f, 0.46f, 2.20f}, {1.6f, 0.92f, 1.5f}, rockShade);
-    DrawCube(glm::mat4(1.0f), {1.55f, 0.45f, 3.60f}, {1.5f, 0.90f, 1.8f}, rockShade);
+    DrawCube(group, {-0.05f, 0.52f, 2.15f}, {5.3f, 1.04f, 2.9f}, rock);
+    DrawCube(group, {-0.05f, 1.09f, 2.15f}, {5.4f, 0.12f, 3.0f}, rockTop); // 윗면 y = 1.15
+    DrawCube(group, {-0.05f, deckY + TITLE_STEP * 0.5f, (TITLE_STEP_Z + TITLE_BACK_Z) * 0.5f},
+             {5.2f, TITLE_STEP, TITLE_BACK_Z - TITLE_STEP_Z}, rock * 0.95f);
+    DrawCube(group, {-0.05f, deckY + TITLE_STEP - 0.05f, (TITLE_STEP_Z + TITLE_BACK_Z) * 0.5f},
+             {5.3f, 0.12f, TITLE_BACK_Z - TITLE_STEP_Z + 0.1f}, rockTop * 0.95f); // 뒷줄 단 윗면
+    DrawCube(group, {-1.75f, 0.46f, 1.40f}, {1.6f, 0.92f, 1.5f}, rockShade);
+    DrawCube(group, {1.55f, 0.45f, 2.90f}, {1.5f, 0.90f, 1.8f}, rockShade);
 
-    // 2) 오른쪽 무리: 우는 아기 가젤을 원숭이가 옆에서 달랜다.
+    // 2) 아기 아홉 마리: 저장에 구해 둔 아기는 웃으며 춤추고, 아직 못 구한 아기는 운다.
+    bool rescued[BABY_KIND_COUNT]{};
+    BabyKind kinds[BABY_KIND_COUNT]{};
+    bool allRescued = true;
+    for (int i = 0; i < BABY_KIND_COUNT; ++i)
     {
-        // 아기 가젤: 카메라 쪽을 보고 운다(우는 얼굴과 눈물이 보이게).
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 Y축 회전(R) → 바위 턱 위 자리로 이동(T).
-        glm::mat4 gazelleM = glm::translate(glm::mat4(1.0f), glm::vec3(-1.85f, deckY, 2.45f)) *
-                             glm::rotate(glm::mat4(1.0f), glm::radians(158.0f), axisY) *
-                             glm::scale(glm::mat4(1.0f), glm::vec3(1.6f));
-        DrawBaby(gazelleM, BabyKind::Gazelle, false, time);
-
-        // 원숭이: 얼굴이 카메라 쪽을 보게 하고 아기 쪽으로 살짝 돌려 달래듯 끄덕인다.
-        float pat = std::sin(time * 4.5f) * 6.0f;
-        // 오른쪽부터 적용: 크기(S) → 달래는 끄덕임(Rx) → 아기 가젤·카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 monkeyBase = glm::translate(glm::mat4(1.0f), glm::vec3(-1.05f, deckY + 0.02f, 2.55f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(6.0f + pat), axisX) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
-        SetWorldBase(monkeyBase);
-        DrawMonkey(glm::vec3(0.0f), time * 0.7f, false);
+        int stage = i / BABIES_PER_STAGE, fork = i % BABIES_PER_STAGE;
+        StageBabyKind(stage, fork, kinds[i]);
+        rescued[i] = ((state.save.rescued[stage] >> fork) & 1) != 0;
+        allRescued = allRescued && rescued[i];
+    }
+    for (int i = 0; i < BABY_KIND_COUNT; ++i)
+    {
+        const TitleSpot &spot = TITLE_BABY_SPOTS[i];
+        const float phase = static_cast<float>(i) * 0.83f; // 아기마다 박자를 어긋나게.
+        const float t = time * (0.92f + 0.03f * static_cast<float>(i % 3)) + phase;
+        float yaw = TitleFaceCamera(camera, spot.x, spot.z);
+        glm::vec3 position(spot.x, TitleFloorY(spot.z), spot.z);
+        glm::mat4 dance(1.0f); // 춤 동작(아기 좌표계, 발바닥 가운데 기준).
+        if (rescued[i])
+        {
+            switch (spot.dance)
+            {
+            case 0: position.y += 0.22f * std::abs(std::sin(t * 4.6f)); break; // 통통 뛰기.
+            case 1:
+            {
+                // 제자리 돌기: 2초마다 0.6초 동안 한 바퀴(부드럽게 시작·멈춤).
+                float u = std::fmod(t * 0.5f, 1.0f);
+                float k = std::clamp(u / 0.3f, 0.0f, 1.0f);
+                yaw += 360.0f * k * k * (3.0f - 2.0f * k);
+                break;
+            }
+            case 2: // 좌우로 몸 흔들기: Z축으로 기울이며 옆으로 조금 옮긴다.
+                position.x += 0.04f * std::sin(t * 3.6f);
+                dance = glm::rotate(glm::mat4(1.0f), glm::radians(16.0f * std::sin(t * 3.6f)), axisZ);
+                break;
+            default:
+                // 앞발 들고 까딱이기: 뒷발(z = -0.15) 둘레로 앞을 들어 올리고(Rx 음수 = 앞이 위로) 박자에 맞춰 까딱인다.
+                // 오른쪽부터 적용: 뒷발이 원점에 오게 옮기고(T) → 들어 올리고(R) → 제자리로(T).
+                dance = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -0.15f)) *
+                        glm::rotate(glm::mat4(1.0f), glm::radians(-26.0f - 8.0f * std::sin(t * 6.0f)), axisX) *
+                        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.15f));
+                break;
+            }
+        }
+        // 오른쪽부터 적용: 크기(S) → 춤 동작(dance) → 카메라 쪽(+ 돌기) Y축 회전(R) → 자리로 이동(T) → 무리 옮기기(group).
+        glm::mat4 model = group * glm::translate(glm::mat4(1.0f), position) * glm::rotate(glm::mat4(1.0f), glm::radians(yaw), axisY) *
+                          dance * glm::scale(glm::mat4(1.0f), glm::vec3(spot.scale));
+        DrawBaby(model, kinds[i], rescued[i], time + phase);
     }
 
-    // 3) 왼쪽 무리: 토끼와 웃으며 뛰노는 아기 들소·하마(앞줄), 아기 코끼리(뒤 단).
+    // 3) 원숭이: 다 못 구했으면 우는 아기를 달래고, 다 구했으면 환호한다.
     {
-        // 토끼: 카메라 쪽을 향해 신나게 뛴다.
-        // 오른쪽부터 적용: 크기 보정(S) → 카메라 쪽 Y축 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 rabbitBase = glm::translate(glm::mat4(1.0f), glm::vec3(1.85f, deckY, 2.85f)) *
-                               glm::rotate(glm::mat4(1.0f), glm::radians(200.0f), axisY) *
-                               glm::scale(glm::mat4(1.0f), glm::vec3(1.1f));
+        glm::vec3 monkey = TITLE_MONKEY_HOME;
+        float yaw = TitleFaceCamera(camera, monkey.x, monkey.z);
+        if (!allRescued)
+        {
+            // 달랠 아기: 가까울수록, 앞줄일수록(카메라 쪽이라 원숭이 얼굴이 보인다) 먼저.
+            int target = -1;
+            float best = 1.0e9f;
+            for (int i = 0; i < BABY_KIND_COUNT; ++i)
+            {
+                if (rescued[i]) { continue; }
+                const TitleSpot &spot = TITLE_BABY_SPOTS[i];
+                float cost = std::hypot(spot.x - monkey.x, spot.z - monkey.z) + 0.6f * (spot.z - 1.9f);
+                if (cost < best)
+                {
+                    best = cost;
+                    target = i;
+                }
+            }
+            const TitleSpot &spot = TITLE_BABY_SPOTS[target];
+            // 아기 곁으로 간다: 카메라(+X 쪽)에서 볼 때 아기 건너편(-X 쪽) 옆에 서서 아기를 바라보면 원숭이 얼굴도 카메라 쪽을 본다.
+            // 앞줄 아기면 옆 0.55m에서 조금 뒤(+Z 0.25), 뒷줄 아기면 옆 0.5m에서 조금 앞(단 위). 앞으로 숙여 쓰다듬는다.
+            bool front = spot.z < TITLE_STEP_Z;
+            monkey = glm::vec3(spot.x - (front ? 0.5f : 0.45f), 0.0f, spot.z + (front ? 0.25f : -0.3f));
+            // 아기 쪽과 카메라 쪽의 가운데를 본다(쓰다듬는 팔은 아기 쪽, 걱정하는 얼굴은 카메라에 보이게).
+            float towardBaby = glm::degrees(std::atan2(spot.x - monkey.x, spot.z - monkey.z));
+            float towardCamera = TitleFaceCamera(camera, monkey.x, monkey.z);
+            float diff = std::remainder(towardCamera - towardBaby, 360.0f);
+            yaw = towardBaby + diff * 0.5f;
+        }
+        // 오른쪽부터 적용: 크기(S) → 아기(또는 카메라) 쪽 Y축 회전(R) → 바닥 높이의 자리로 이동(T).
+        glm::mat4 monkeyBase = group * glm::translate(glm::mat4(1.0f), glm::vec3(monkey.x, TitleFloorY(monkey.z) + 0.02f, monkey.z)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(yaw), axisY) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.55f));
+        SetWorldBase(monkeyBase);
+        DrawMonkeyTitle(glm::vec3(0.0f), time, !allRescued);
+    }
+
+    // 4) 토끼(열렸을 때만): 뒷줄 오른쪽(-X) 끝에서 함께 뛴다.
+    if (state.save.rabbitUnlocked)
+    {
+        const glm::vec3 &spot = TITLE_RABBIT_SPOT;
+        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 Y축 회전(R) → 뒷줄 단 위 자리(T).
+        glm::mat4 rabbitBase = group * glm::translate(glm::mat4(1.0f), glm::vec3(spot.x, TitleFloorY(spot.z), spot.z)) *
+                               glm::rotate(glm::mat4(1.0f), glm::radians(TitleFaceCamera(camera, spot.x, spot.z)), axisY) *
+                               glm::scale(glm::mat4(1.0f), glm::vec3(1.15f));
         SetWorldBase(rabbitBase);
         DrawRabbitBuddy(glm::vec3(0.0f), time * 0.85f);
-
-        SetWorldBase(glm::mat4(1.0f));
-        // 아기 들소: 토끼 옆에서 웃으며 뛴다.
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 bisonM = glm::translate(glm::mat4(1.0f), glm::vec3(0.8f, deckY, 2.5f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(170.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
-        DrawBaby(bisonM, BabyKind::Bison, true, time + 1.8f);
-
-        // 아기 하마: 들소 오른쪽 앞줄(원숭이 무리와 0.5m 넘게 떨어진다).
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 바위 턱 위 자리(T).
-        glm::mat4 hippoM = glm::translate(glm::mat4(1.0f), glm::vec3(0.05f, deckY, 2.65f)) *
-                           glm::rotate(glm::mat4(1.0f), glm::radians(175.0f), axisY) *
-                           glm::scale(glm::mat4(1.0f), glm::vec3(1.45f));
-        DrawBaby(hippoM, BabyKind::Hippo, true, time + 1.1f);
-
-        // 아기 코끼리: 토끼와 들소 사이 뒤쪽의 한 단 높은 자리에서 웃으며 통통 뛴다.
-        // 오른쪽부터 적용: 크기(S) → 카메라 쪽 회전(Ry) → 뒤 단 위 자리(T).
-        glm::mat4 elephantM = glm::translate(glm::mat4(1.0f), glm::vec3(1.3f, deckY + 0.5f, 3.9f)) *
-                              glm::rotate(glm::mat4(1.0f), glm::radians(185.0f), axisY) *
-                              glm::scale(glm::mat4(1.0f), glm::vec3(1.4f));
-        DrawBaby(elephantM, BabyKind::Elephant, true, time + 0.4f);
     }
+    SetWorldBase(glm::mat4(1.0f));
 }
 
 // 꺾은 순간부터 지난 시간(초). 플레이어의 구간 번호가 하나 늘어난 순간의 state.time을 기억한다(복귀·재시작으로 줄면 지운다).
@@ -628,7 +718,7 @@ void DrawWorld(const GameState &state, float time, bool decorations)
     }
     if (titleDiorama)
     {
-        DrawTitleDiorama(time);
+        DrawTitleDiorama(state, time);
     }
     else
     {

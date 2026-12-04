@@ -381,7 +381,15 @@ static void DrawMonkeyLimb(const glm::mat4 &body, const glm::vec3 &pivot, float 
 static void DrawMonkeyEye(const glm::mat4 &head, float side, MonkeyFace face, float open)
 {
     const float x = side * 0.075f, y = 0.60f, z = 0.205f;
-    if (face == MonkeyFace::Normal)
+    if (face == MonkeyFace::Worried)
+    {
+        // 걱정: 보통 눈 위에 안쪽 끝이 올라가고 바깥 끝이 처진 눈썹(Z축으로 기울인 짧은 막대).
+        // 오른쪽부터 적용: Z축으로 기울이고(R) → 눈 위 자리로 이동(T) → 머리 좌표계.
+        glm::mat4 brow = head * glm::translate(glm::mat4(1.0f), glm::vec3(x, y + 0.075f, z + 0.01f)) *
+                         glm::rotate(glm::mat4(1.0f), glm::radians(-side * 22.0f), AXIS_Z);
+        DrawCube(brow, glm::vec3(0.0f), {0.075f, 0.018f, 0.02f}, MONKEY_DARK);
+    }
+    if (face == MonkeyFace::Normal || face == MonkeyFace::Worried)
     {
         DrawCube(head, {x, y, z}, {0.08f, 0.09f * open, 0.02f}, MONKEY_WHITE);
         DrawCube(head, {x - side * 0.008f, y - 0.006f * open, z + 0.012f}, {0.045f, 0.058f * open, 0.02f}, MONKEY_DARK);
@@ -400,13 +408,89 @@ static void DrawMonkeyEye(const glm::mat4 &head, float side, MonkeyFace face, fl
     }
 }
 
+// 원숭이 자세 값(몸통 들썩임·숙임, 고개, 팔·다리 관절 각도, 꼬리). 0번 = 왼쪽(-X) 팔·다리, 1번 = 오른쪽(+X).
+struct MonkeyPose
+{
+    float bob = 0.0f, lean = 0.0f, nod = 0.0f;
+    float armX[2]{}, armZ[2]{}, legX[2]{}, legZ[2]{};
+    float tailSway = 0.0f;
+    bool tailStraight = false; // 점프·환호: 꼬리를 덜 말고 뒤로 뻗는다.
+};
+
+static void DrawMonkeyPosed(const glm::vec3 &position, const MonkeyPose &pose, MonkeyFace face, float blink);
+
 void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace face)
 {
-    const glm::mat4 model = MonkeyModel(position);
     // 몸통: 탑승 중에는 달리는 박자(초당 약 2번)에 맞춰 조금 들썩이며 앞으로 숙인다. 점프 중에는 곧게 편다.
     const float beat = std::sin(time * 12.0f);
-    const float bob = jumping ? 0.04f : 0.025f * std::abs(beat);
-    const float lean = jumping ? -4.0f : 8.0f + 3.0f * beat;
+    MonkeyPose pose;
+    pose.bob = jumping ? 0.04f : 0.025f * std::abs(beat);
+    pose.lean = jumping ? -4.0f : 8.0f + 3.0f * beat;
+    pose.nod = jumping ? -8.0f : 4.0f * beat - pose.lean * 0.6f;
+    // 팔: 탑승 중에는 두 손을 앞쪽 아래로 뻗어 동물 등을 붙잡고 박자에 맞춰 당긴다. 점프 중에는 두 팔을 머리 위로 들어 벌린다.
+    // 다리: 탑승 중에는 동물 등을 양옆으로 걸터앉고, 점프 중에는 벌린 채 번갈아 찬다.
+    const float kick = std::sin(time * 18.0f) * 24.0f;
+    for (int i = 0; i < 2; ++i)
+    {
+        float side = i == 0 ? -1.0f : 1.0f;
+        pose.armX[i] = jumping ? -165.0f : -32.0f + 6.0f * beat;
+        pose.armZ[i] = jumping ? -side * 28.0f : side * 8.0f;
+        pose.legX[i] = jumping ? side * kick : -25.0f;
+        pose.legZ[i] = jumping ? side * 32.0f : side * 62.0f;
+    }
+    // 꼬리: 달릴 때 좌우로 흔들리고, 점프 중에는 뒤로 곧게 뻗는다.
+    pose.tailSway = jumping ? 6.0f * beat : 22.0f * std::sin(time * 6.0f);
+    pose.tailStraight = jumping;
+    const float blink = std::fmod(time + 1.3f, 3.2f) < 0.12f ? 0.15f : 1.0f; // 약 3.2초마다 0.12초 깜빡인다.
+    DrawMonkeyPosed(position, pose, face, blink);
+}
+
+void DrawMonkeyTitle(const glm::vec3 &position, float time, bool comfort)
+{
+    MonkeyPose pose;
+    if (comfort)
+    {
+        // 달래기: 앞(우는 아기 쪽)으로 몸을 기울이고 고개를 숙여 내려다본다. 왼팔(0번)을 앞으로 뻗어 아기 머리 위에서
+        // 천천히 위아래로 쓰다듬고(약 2.4초에 한 번), 오른팔은 무릎에 둔다. 표정은 걱정(MonkeyFace::Worried).
+        float pat = std::sin(time * 2.6f);
+        pose.bob = 0.01f * std::sin(time * 2.0f);
+        pose.lean = 12.0f;
+        pose.nod = 2.0f + 3.0f * std::sin(time * 1.3f); // 숙인 몸에 비해 고개는 덜 숙여 얼굴이 보이게.
+        pose.armX[0] = -88.0f + 16.0f * pat;
+        pose.armZ[0] = -6.0f;
+        pose.armX[1] = -28.0f;
+        pose.armZ[1] = 12.0f;
+        pose.tailSway = 14.0f * std::sin(time * 1.5f);
+    }
+    else
+    {
+        // 환호: 두 팔을 번쩍 들어 흔들며 통통 뛴다(MonkeyFace::Joy).
+        float hop = std::abs(std::sin(time * 5.5f));
+        pose.bob = 0.18f * hop;
+        pose.lean = -6.0f;
+        pose.nod = -10.0f + 6.0f * hop;
+        pose.tailSway = 12.0f * std::sin(time * 5.5f);
+        pose.tailStraight = true;
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        float side = i == 0 ? -1.0f : 1.0f;
+        pose.legX[i] = comfort ? -25.0f : side * std::sin(time * 11.0f) * 20.0f;
+        pose.legZ[i] = comfort ? side * 62.0f : side * 34.0f;
+        if (!comfort)
+        {
+            pose.armX[i] = -165.0f + 14.0f * std::sin(time * 11.0f + side);
+            pose.armZ[i] = -side * (30.0f + 10.0f * std::sin(time * 5.5f));
+        }
+    }
+    const float blink = std::fmod(time + 0.7f, 3.6f) < 0.14f ? 0.15f : 1.0f;
+    DrawMonkeyPosed(position, pose, comfort ? MonkeyFace::Worried : MonkeyFace::Joy, blink);
+}
+
+static void DrawMonkeyPosed(const glm::vec3 &position, const MonkeyPose &pose, MonkeyFace face, float blink)
+{
+    const glm::mat4 model = MonkeyModel(position);
+    const float bob = pose.bob, lean = pose.lean;
     // 오른쪽부터 적용: 앞으로 숙이기(Rx) → 들썩이는 높이만큼 올리기(T) → 앉은 자리 좌표계.
     const glm::mat4 body = model * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bob, 0.0f)) *
                            glm::rotate(glm::mat4(1.0f), glm::radians(lean), AXIS_X);
@@ -417,8 +501,8 @@ void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace 
     DrawCube(body, {0.0f, 0.36f, 0.0f}, {0.32f, 0.05f, 0.24f}, MONKEY_COLLAR);
     for (float side : {-1.0f, 1.0f}) { DrawCube(body, {side * 0.1f, 0.21f, 0.115f}, {0.035f, 0.035f, 0.012f}, MONKEY_BUTTON); }
 
-    // 2) 큰 머리(6): 몸통 위에서 고개를 살짝 끄덕이고(탑승 박자) 점프 중에는 위를 본다.
-    const float nod = jumping ? -8.0f : 4.0f * beat - lean * 0.6f;
+    // 2) 큰 머리(6): 몸통 위에서 고개를 끄덕인다(자세 값 pose.nod).
+    const float nod = pose.nod;
     // 오른쪽부터 적용: 고개 끄덕임(Rx) → 목 자리로 이동(T) → 몸통 좌표계.
     const glm::mat4 head = body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.38f, 0.0f)) *
                            glm::rotate(glm::mat4(1.0f), glm::radians(nod), AXIS_X) *
@@ -439,13 +523,18 @@ void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace 
     {
         DrawCube(head, {0.0f, 0.45f, 0.262f}, {0.05f, 0.045f, 0.01f}, MONKEY_MOUTH);
     }
+    else if (face == MonkeyFace::Worried)
+    {
+        // 걱정: 꼭 다문 짧은 입, 양끝이 살짝 처진다.
+        DrawCube(head, {0.0f, 0.452f, 0.262f}, {0.06f, 0.016f, 0.01f}, MONKEY_DARK);
+        for (float side : {-1.0f, 1.0f}) { DrawCube(head, {side * 0.036f, 0.443f, 0.262f}, {0.016f, 0.024f, 0.01f}, MONKEY_DARK); }
+    }
     else
     {
         DrawCube(head, {0.0f, 0.452f, 0.262f}, {0.09f, 0.018f, 0.01f}, MONKEY_DARK);
         for (float side : {-1.0f, 1.0f}) { DrawCube(head, {side * 0.05f, 0.465f, 0.262f}, {0.018f, 0.035f, 0.01f}, MONKEY_DARK); }
     }
-    // 눈(14~17): 약 3.2초마다 0.12초 깜빡인다. 볼 터치(18~19).
-    const float blink = std::fmod(time + 1.3f, 3.2f) < 0.12f ? 0.15f : 1.0f;
+    // 눈(14~17): blink만큼 납작해진다(깜빡임). 볼 터치(18~19).
     for (float side : {-1.0f, 1.0f})
     {
         DrawMonkeyEye(head, side, face, blink);
@@ -458,24 +547,18 @@ void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace 
         DrawCube(head, {side * 0.27f, 0.58f, 0.04f}, {0.07f, 0.10f, 0.01f}, MONKEY_SKIN);
     }
 
-    // 3) 팔(24~27): 탑승 중에는 두 손을 앞쪽 아래로 뻗어 동물 등을 붙잡고 박자에 맞춰 당긴다.
-    //    점프 중에는 두 팔을 머리 위로 들어 벌린다.
-    // 4) 다리(28~31): 탑승 중에는 동물 등을 양옆으로 걸터앉고, 점프 중에는 벌린 채 번갈아 찬다.
-    const float kick = std::sin(time * 18.0f) * 24.0f;
-    for (float side : {-1.0f, 1.0f})
+    // 3) 팔(24~27)과 4) 다리(28~31): 자세 값의 관절 각도(0번 = 왼쪽 -X, 1번 = 오른쪽 +X).
+    for (int i = 0; i < 2; ++i)
     {
-        float armX = jumping ? -165.0f : -32.0f + 6.0f * beat;
-        float armZ = jumping ? -side * 28.0f : side * 8.0f;
-        DrawMonkeyLimb(body, {side * 0.18f, 0.32f, 0.0f}, armX, armZ, 0.22f, 0.08f, {0.095f, 0.08f, 0.095f}, 0.0f);
-        float legX = jumping ? side * kick : -25.0f;
-        float legZ = jumping ? side * 32.0f : side * 62.0f;
-        DrawMonkeyLimb(body, {side * 0.09f, 0.08f, 0.02f}, legX, legZ, 0.18f, 0.09f, {0.10f, 0.05f, 0.14f}, 0.03f);
+        float side = i == 0 ? -1.0f : 1.0f;
+        DrawMonkeyLimb(body, {side * 0.18f, 0.32f, 0.0f}, pose.armX[i], pose.armZ[i], 0.22f, 0.08f, {0.095f, 0.08f, 0.095f}, 0.0f);
+        DrawMonkeyLimb(body, {side * 0.09f, 0.08f, 0.02f}, pose.legX[i], pose.legZ[i], 0.18f, 0.09f, {0.10f, 0.05f, 0.14f}, 0.03f);
     }
 
-    // 5) 꼬리(32~34): 엉덩이에서 뒤로 뻗어 마디마다 위로 더 굽어 끝이 말린다. 달릴 때 좌우로 흔들리고,
-    //    점프 중에는 뒤로 곧게 뻗는다.
-    const float sway = jumping ? 6.0f * beat : 22.0f * std::sin(time * 6.0f);
-    const float curl[3]{jumping ? 8.0f : 28.0f, jumping ? 4.0f : 42.0f, jumping ? 10.0f : 60.0f};
+    // 5) 꼬리(32~34): 엉덩이에서 뒤로 뻗어 마디마다 위로 더 굽어 끝이 말린다(tailStraight면 덜 말고 뒤로 뻗는다).
+    const float sway = pose.tailSway;
+    const bool straight = pose.tailStraight;
+    const float curl[3]{straight ? 8.0f : 28.0f, straight ? 4.0f : 42.0f, straight ? 10.0f : 60.0f};
     const float segLength[3]{0.16f, 0.13f, 0.10f}, segThick[3]{0.055f, 0.05f, 0.045f};
     // 오른쪽부터 적용: 좌우 흔들기(Ry) → 엉덩이 뒤쪽으로 이동(T) → 몸통 좌표계.
     glm::mat4 tail = body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.1f, -0.11f)) *
