@@ -44,6 +44,16 @@ TRACKS = [
                    "bass, mysterious and urgent with a playful cartoon edge, around 128 bpm, no vocals."),
     ("stage3", 45, "Hopeful instrumental dawn chase music along a river. Bright marimba and wooden flute melody, flowing hand "
                    "percussion, uplifting and adventurous, around 126 bpm, no vocals."),
+    # 둘째 부분(A가 끝나면 B로 넘어갔다가 다시 A로). 같은 편성과 빠르기에 가락만 바꾼다.
+    ("stage1_b", 45, "Second section of an energetic instrumental chase theme for cartoon animals in a hot red canyon. Same driving hand "
+                     "drums and acoustic guitar at around 132 bpm, now with a bright call-and-response marimba melody and a short "
+                     "drum fill, adventurous and fun, no vocals."),
+    ("stage2_b", 45, "Second section of a tense instrumental night chase theme in a smoldering forest. Same low tom drums and dark "
+                     "pulsing bass at around 128 bpm, now with a higher kalimba melody and soft shaker build, mysterious, no vocals."),
+    ("stage3_b", 45, "Second section of a hopeful instrumental dawn chase theme along a river. Same flowing hand percussion at around "
+                     "126 bpm, now with a soaring wooden flute melody answered by marimba, uplifting, no vocals."),
+    ("menu_b", 40, "Second section of a warm playful instrumental menu theme for a cute animal adventure game. Same ukulele and soft "
+                   "hand percussion at around 100 bpm, now with a gentle whistled melody and marimba harmony, cozy, no vocals."),
 ]
 
 
