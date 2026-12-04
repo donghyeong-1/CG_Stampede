@@ -73,14 +73,14 @@ const StageDef STAGES[]{
             // 규칙은 LegLayout.cpp의 CheckHazards가 검사한다(위치는 그 검사를 통과하는 자리 가운데 좌우로 가장 많이 움직이게 하는 것을 골랐다).
             // 위험 점수(통나무 + 마주 오는 동물 × 2) 험한/쉬운: 5/1, 6/0, 8/0. 첫 갈림길은 연습 자리라 물결 1번에 1마리다.
             WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 18.0f, ObstacleType::Rock, 36.0f, 7.5f, {{-1.8f, 28.25f}}),
-                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 39.0f}, {{-0.6f, 10.5f}, {2.5f, 19.75f}}, {{AnimalType::Bison, 0.1f, 30.5f}}),
+                         -1, {BabyKind::Gazelle, -BABY_SIDE_X, 39.0f}, {{-0.6f, 10.5f}, {2.5f, 19.75f}}, {{AnimalType::Bison, 0.1f, 30.5f}}),
             // 갈림길 2는 양쪽 장애물이 같다(바위가 먼저라 갈림길 1에서 타고 온 들소로 바로 넘는다. 균열이 먼저면 입구에서 가젤로 갈아타야 해
             // 빠른 무리를 놓친다). 쉬운 쪽과 험한 쪽의 차이는 통나무·마주 오는 동물·아기뿐이다.
             WithHardSide(SameBothWays(MakeLeg(60.0f, ObstacleType::Rock, 14.0f, ObstacleType::Crack, 36.0f, 7.5f, {})),
-                         1, {AnimalType::Bison, -BABY_SIDE_X, 39.0f}, {{1.9f, 15.25f}, {-2.2f, 24.5f}},
+                         1, {BabyKind::Bison, -BABY_SIDE_X, 39.0f}, {{1.9f, 15.25f}, {-2.2f, 24.5f}},
                          {{AnimalType::Bison, -0.4f, 25.5f}, {AnimalType::Bison, 0.5f, 33.5f}}),
             WithHardSide(MakeLeg(60.0f, ObstacleType::Crack, 21.0f, ObstacleType::Rock, 43.0f, 7.5f, {}),
-                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 40.0f}, {{0.0f, 12.5f}, {-2.0f, 31.0f}},
+                         -1, {BabyKind::Lion, -BABY_SIDE_X, 40.0f}, {{0.0f, 12.5f}, {-2.0f, 31.0f}},
                          {{AnimalType::Bison, 2.85f, 32.75f}, {AnimalType::Bison, 0.9f, 32.75f}, {AnimalType::Bison, 0.7f, 40.75f}}),
         },
         {1.0f, 0.95f, 0.80f}, // 시작: 따뜻한 낮빛.
@@ -109,13 +109,13 @@ const StageDef STAGES[]{
             MakeLeg(65.0f, ObstacleType::FireWall, 22.0f, ObstacleType::Crack, 41.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 50.0f}}),
             // 위험 점수 험한/쉬운: 6/0, 8/0, 10/0. 마지막 갈림길의 가운데 물결은 숲의 코끼리 두 마리다.
             WithHardSide(MakeLeg(65.0f, ObstacleType::FireWall, 17.0f, ObstacleType::Rock, 41.0f, 7.5f, {}),
-                         1, {AnimalType::Elephant, -BABY_SIDE_X, 45.0f}, {{0.0f, 12.0f}, {-2.0f, 30.0f}},
+                         1, {BabyKind::Elephant, -BABY_SIDE_X, 45.0f}, {{0.0f, 12.0f}, {-2.0f, 30.0f}},
                          {{AnimalType::Bison, 1.9f, 30.5f}, {AnimalType::Bison, 0.5f, 38.25f}}),
             WithHardSide(MakeLeg(65.0f, ObstacleType::Rock, 21.0f, ObstacleType::FireWall, 36.0f, 7.5f, {}),
-                         -1, {AnimalType::Bison, -BABY_SIDE_X, 44.75f}, {{-1.2f, 12.0f}, {2.0f, 22.25f}},
+                         -1, {BabyKind::Zebra, -BABY_SIDE_X, 44.75f}, {{-1.2f, 12.0f}, {2.0f, 22.25f}},
                          {{AnimalType::Bison, -0.6f, 33.25f}, {AnimalType::Bison, -2.55f, 47.0f}, {AnimalType::Bison, -0.55f, 47.0f}}),
             WithHardSide(MakeLeg(65.0f, ObstacleType::Crack, 24.0f, ObstacleType::FireWall, 49.0f, 7.5f, {}),
-                         1, {AnimalType::Hippo, -BABY_SIDE_X, 43.0f}, {{0.0f, 11.0f}, {-2.4f, 34.0f}},
+                         1, {BabyKind::Meerkat, -BABY_SIDE_X, 43.0f}, {{0.0f, 11.0f}, {-2.4f, 34.0f}},
                          {{AnimalType::Bison, -2.5f, 21.5f}, {AnimalType::Elephant, 2.45f, 36.0f}, {AnimalType::Elephant, 0.2f, 36.0f},
                           {AnimalType::Bison, 0.25f, 43.75f}}),
         },
@@ -144,13 +144,13 @@ const StageDef STAGES[]{
             MakeLeg(70.0f, ObstacleType::River, 22.0f, ObstacleType::Rock, 44.0f, 6.0f, {{-0.3f, 14.0f}, {2.4f, 58.0f}}),
             // 위험 점수 험한/쉬운: 8/0, 9/0, 12/0. 강기슭이라 뒤쪽 물결 일부는 하마 두 마리다.
             WithHardSide(MakeLeg(70.0f, ObstacleType::FireWall, 26.0f, ObstacleType::Crack, 45.0f, 7.5f, {}),
-                         1, {AnimalType::Hippo, -BABY_SIDE_X, 50.0f}, {{2.0f, 12.25f}, {-2.4f, 20.75f}},
+                         1, {BabyKind::Hippo, -BABY_SIDE_X, 50.0f}, {{2.0f, 12.25f}, {-2.4f, 20.75f}},
                          {{AnimalType::Bison, -0.5f, 21.5f}, {AnimalType::Bison, -2.6f, 41.75f}, {AnimalType::Bison, -0.55f, 41.75f}}),
             WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 22.0f, ObstacleType::River, 41.0f, 7.5f, {}),
-                         1, {AnimalType::Elephant, BABY_SIDE_X, 50.0f}, {{-0.6f, 11.5f}, {2.6f, 24.75f}, {-1.8f, 33.25f}},
+                         1, {BabyKind::Giraffe, BABY_SIDE_X, 50.0f}, {{-0.6f, 11.5f}, {2.6f, 24.75f}, {-1.8f, 33.25f}},
                          {{AnimalType::Bison, 0.05f, 33.5f}, {AnimalType::Hippo, 2.5f, 52.25f}, {AnimalType::Hippo, 0.45f, 52.25f}}),
             WithHardSide(MakeLeg(70.0f, ObstacleType::Rock, 23.0f, ObstacleType::Crack, 52.0f, 7.5f, {}),
-                         -1, {AnimalType::Gazelle, -BABY_SIDE_X, 48.75f}, {{0.0f, 15.25f}, {-2.0f, 39.75f}},
+                         -1, {BabyKind::Rhino, -BABY_SIDE_X, 48.75f}, {{0.0f, 15.25f}, {-2.0f, 39.75f}},
                          {{AnimalType::Bison, -2.55f, 34.5f}, {AnimalType::Bison, -0.95f, 34.5f}, {AnimalType::Hippo, 2.5f, 41.75f},
                           {AnimalType::Hippo, 0.45f, 41.75f}, {AnimalType::Bison, 0.65f, 49.25f}}),
         },
@@ -550,7 +550,7 @@ static void BuildStageLayout(GameState &state)
             {
                 Baby &baby = state.babies[state.babyCount++];
                 baby = Baby{};
-                baby.type = definition.baby.type;
+                baby.kind = definition.baby.kind;
                 baby.leg = i;
                 baby.turn = definition.hardTurn;
                 baby.position = {definition.baby.x, 0.0f, legStart + definition.baby.z};
@@ -708,13 +708,13 @@ int RescuedMask(const GameState &state)
     return mask;
 }
 
-bool StageBabyType(int stageIndex, int fork, AnimalType &type)
+bool StageBabyKind(int stageIndex, int fork, BabyKind &kind)
 {
     if (stageIndex < 0 || stageIndex >= PLAY_STAGE_COUNT || stageIndex >= STAGE_COUNT) { return false; }
     const StageDef &stage = STAGES[stageIndex];
     size_t leg = static_cast<size_t>(fork) + 1; // 갈림길 fork를 지나 들어가는 구간.
     if (fork < 0 || leg >= stage.legs.size() || !stage.legs[leg].hasBaby) { return false; }
-    type = stage.legs[leg].baby.type;
+    kind = stage.legs[leg].baby.kind;
     return true;
 }
 

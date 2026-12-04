@@ -4,7 +4,7 @@
 #include "render/Renderer.h"
 
 // 행렬은 모두 단위행렬에서 만든 translate · rotate · scale의 곱이며, 곱셈은 오른쪽부터 정점에 적용된다.
-// 아기 동물 4종은 모두 한 마리당 상자 25개 이하를 지킨다(가젤 22, 들소 21, 코끼리 20, 하마 19).
+// 아기 동물 9종은 모두 한 마리당 상자 25개 이하를 지킨다(가장 많은 것 24개. --tracktest가 센다).
 
 static const glm::vec3 AXIS_X(1.0f, 0.0f, 0.0f), AXIS_Y(0.0f, 1.0f, 0.0f), AXIS_Z(0.0f, 0.0f, 1.0f);
 static const glm::vec3 EYE_DARK(0.10f, 0.08f, 0.07f);
@@ -313,23 +313,226 @@ static void DrawBabyHippo(const glm::mat4 &parent, bool happy, float time)
     DrawBabyLeg(body, {0.12f, -0.10f, -0.14f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, dark);
 }
 
-void DrawBaby(const glm::mat4 &parent, AnimalType type, bool happy, float time)
+// ── 5. 아기 사자 (서 있을 때 높이 약 0.68m) ──
+// 특징: 머리 둘레의 갈기 싹(상자 6개, 짙은 색과 밝은 색을 번갈아), 꼬리 끝의 술.
+static void DrawBabyLion(const glm::mat4 &parent, bool happy, float time)
 {
-    switch (type)
+    const glm::vec3 coat(0.88f, 0.66f, 0.32f), mane(0.72f, 0.38f, 0.14f), maneDark(0.55f, 0.27f, 0.10f);
+    const glm::vec3 cream(0.98f, 0.90f, 0.72f), nose(0.42f, 0.20f, 0.16f);
+    const float legLen = 0.20f, legThick = 0.10f;
+    const BabyMotion m = ComputeBabyMotion(legLen + 0.12f, 0.17f, happy, time);
+    const glm::mat4 body = BabyBodyModel(parent, m);
+
+    BabyCube(body, {0.0f, 0.0f, 0.0f}, {0.30f, 0.22f, 0.42f}, coat);            // 몸통(1)
+    BabyCube(body, {0.0f, 0.06f, -0.27f}, {0.04f, 0.04f, 0.14f}, coat);         // 꼬리(2)
+    BabyCube(body, {0.0f, 0.06f, -0.36f}, {0.08f, 0.08f, 0.08f}, maneDark);     // 꼬리 끝 술(3)
+
+    // 머리(4) + 갈기 싹 6개(5~10) + 둥근 귀(11~12) + 주둥이·코(13~14)
+    const glm::mat4 head = BabyHeadModel(body, {0.0f, 0.08f, 0.22f}, m);
+    BabyCube(head, {0.0f, 0.08f, 0.06f}, {0.30f, 0.28f, 0.26f}, coat);
+    BabyCube(head, {0.0f, 0.25f, 0.0f}, {0.30f, 0.08f, 0.22f}, mane);           // 정수리
+    BabyCube(head, {0.0f, -0.08f, 0.02f}, {0.30f, 0.07f, 0.20f}, maneDark);     // 턱 아래
+    for (float side : {-1.0f, 1.0f})
     {
-    case AnimalType::Gazelle: DrawBabyGazelle(parent, happy, time); break;
-    case AnimalType::Bison: DrawBabyBison(parent, happy, time); break;
-    case AnimalType::Elephant: DrawBabyElephant(parent, happy, time); break;
-    case AnimalType::Hippo: DrawBabyHippo(parent, happy, time); break;
+        BabyCube(head, {side * 0.18f, 0.08f, 0.0f}, {0.08f, 0.30f, 0.22f}, maneDark); // 옆
+        BabyCube(head, {side * 0.16f, 0.23f, 0.0f}, {0.10f, 0.10f, 0.20f}, mane);     // 위 모서리
+        BabyCube(head, {side * 0.11f, 0.28f, 0.10f}, {0.08f, 0.08f, 0.04f}, coat);    // 둥근 귀
+    }
+    BabyCube(head, {0.0f, 0.01f, 0.20f}, {0.15f, 0.10f, 0.06f}, cream);
+    BabyCube(head, {0.0f, 0.05f, 0.235f}, {0.06f, 0.035f, 0.02f}, nose);
+    DrawBabyFace(head, 0.08f, 0.12f, 0.195f, -0.03f, 0.235f, 0.08f, happy, time, true); // 표정(15~19)
+
+    // 네 다리(20~23)
+    DrawBabyLeg(body, {-0.10f, -0.09f, 0.14f}, legLen, legThick, m.frontLeg, coat);
+    DrawBabyLeg(body, {0.10f, -0.09f, 0.14f}, legLen, legThick, happy ? -m.frontLeg : m.frontLeg, coat);
+    DrawBabyLeg(body, {-0.10f, -0.09f, -0.14f}, legLen, legThick, m.backLeg, coat);
+    DrawBabyLeg(body, {0.10f, -0.09f, -0.14f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, coat);
+}
+
+// ── 6. 아기 얼룩말 (서 있을 때 높이 약 0.74m) ──
+// 특징: 몸통을 감는 검은 줄무늬 상자 3개와 목 줄무늬, 이마 줄, 목과 정수리의 검은 갈기, 짙은 회색 주둥이.
+static void DrawBabyZebra(const glm::mat4 &parent, bool happy, float time)
+{
+    const glm::vec3 white(0.95f, 0.94f, 0.90f), black(0.12f, 0.11f, 0.12f), muzzle(0.32f, 0.30f, 0.33f);
+    const float legLen = 0.24f, legThick = 0.065f;
+    const BabyMotion m = ComputeBabyMotion(legLen + 0.11f, 0.18f, happy, time);
+    const glm::mat4 body = BabyBodyModel(parent, m);
+
+    BabyCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.22f, 0.40f}, white);           // 몸통(1)
+    for (float z : {-0.11f, 0.0f, 0.11f})                                      // 몸통을 감는 줄무늬(2~4)
+    {
+        BabyCube(body, {0.0f, 0.005f, z}, {0.27f, 0.225f, 0.05f}, black);
+    }
+    BabyCube(body, {0.0f, 0.05f, -0.23f}, {0.04f, 0.12f, 0.04f}, black);        // 꼬리(5)
+
+    // 목(6) + 목 갈기(7) → 머리(8) + 이마 줄(9) + 주둥이(10) + 정수리 갈기(11) + 귀(12~13)
+    // 오른쪽부터 적용: 앞으로 22도 기울이고(R) → 몸통 앞 위쪽으로 이동(T) → 몸통 좌표계.
+    glm::mat4 neck = body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.09f, 0.15f)) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(22.0f), AXIS_X);
+    BabyCube(neck, {0.0f, 0.08f, 0.0f}, {0.12f, 0.18f, 0.12f}, white);
+    BabyCube(neck, {0.0f, 0.09f, -0.065f}, {0.04f, 0.18f, 0.03f}, black);
+    BabyCube(neck, {0.0f, 0.06f, 0.0f}, {0.125f, 0.035f, 0.125f}, black); // 목을 감는 줄무늬(앞에서도 보인다)
+    BabyMotion headM = m;
+    headM.headPitch -= 22.0f; // 목 기울기만큼 되돌린다.
+    const glm::mat4 head = BabyHeadModel(neck, {0.0f, 0.17f, 0.01f}, headM);
+    BabyCube(head, {0.0f, 0.08f, 0.03f}, {0.22f, 0.22f, 0.26f}, white);
+    BabyCube(head, {0.0f, 0.15f, 0.035f}, {0.23f, 0.04f, 0.20f}, black);
+    BabyCube(head, {0.0f, 0.02f, 0.18f}, {0.14f, 0.10f, 0.10f}, muzzle);
+    BabyCube(head, {0.0f, 0.22f, -0.02f}, {0.05f, 0.08f, 0.16f}, black);
+    for (float side : {-1.0f, 1.0f})
+    {
+        // 오른쪽부터 적용: 귀를 바깥으로 눕히고(Rz) → 머리 옆 위로 이동(T) → 머리 좌표계.
+        glm::mat4 ear = head * glm::translate(glm::mat4(1.0f), glm::vec3(side * 0.09f, 0.19f, -0.02f)) *
+                        glm::rotate(glm::mat4(1.0f), glm::radians(-side * (happy ? 18.0f : 38.0f)), AXIS_Z);
+        BabyCube(ear, {0.0f, 0.05f, 0.0f}, {0.06f, 0.11f, 0.03f}, white);
+    }
+    DrawBabyFace(head, 0.07f, 0.11f, 0.165f, 0.0f, 0.235f, 0.07f, happy, time, true); // 표정(14~18)
+
+    // 가는 네 다리(19~22)
+    DrawBabyLeg(body, {-0.085f, -0.09f, 0.13f}, legLen, legThick, m.frontLeg, white);
+    DrawBabyLeg(body, {0.085f, -0.09f, 0.13f}, legLen, legThick, happy ? -m.frontLeg : m.frontLeg, white);
+    DrawBabyLeg(body, {-0.085f, -0.09f, -0.13f}, legLen, legThick, m.backLeg, white);
+    DrawBabyLeg(body, {0.085f, -0.09f, -0.13f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, white);
+}
+
+// ── 7. 아기 기린 (서 있을 때 높이 약 0.98m) ──
+// 특징: 긴 목, 노란 몸의 갈색 얼룩 상자, 머리 위 뿔 두 개(끝이 짙은 혹).
+static void DrawBabyGiraffe(const glm::mat4 &parent, bool happy, float time)
+{
+    const glm::vec3 coat(0.95f, 0.78f, 0.38f), spot(0.60f, 0.36f, 0.16f), cream(0.98f, 0.92f, 0.76f), knob(0.36f, 0.22f, 0.12f);
+    const float legLen = 0.27f, legThick = 0.07f;
+    const BabyMotion m = ComputeBabyMotion(legLen + 0.12f, 0.20f, happy, time);
+    const glm::mat4 body = BabyBodyModel(parent, m);
+
+    BabyCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.24f, 0.36f}, coat);            // 몸통(1)
+    for (float side : {-1.0f, 1.0f})                                            // 옆구리 얼룩(2~3)
+    {
+        BabyCube(body, {side * 0.131f, 0.02f, 0.05f}, {0.01f, 0.09f, 0.11f}, spot);
+    }
+    BabyCube(body, {0.0f, 0.121f, -0.07f}, {0.12f, 0.01f, 0.11f}, spot);        // 등 얼룩(4)
+    BabyCube(body, {0.0f, 0.04f, -0.20f}, {0.035f, 0.14f, 0.035f}, knob);       // 꼬리(5)
+
+    // 긴 목(6) + 목 얼룩(7) → 머리(8) + 주둥이(9) + 뿔 두 개와 혹(10~13) + 옆으로 누운 귀(14~15)
+    // 오른쪽부터 적용: 앞으로 15도 기울이고(R) → 몸통 앞 위쪽으로 이동(T) → 몸통 좌표계.
+    glm::mat4 neck = body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.10f, 0.13f)) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(15.0f), AXIS_X);
+    BabyCube(neck, {0.0f, 0.15f, 0.0f}, {0.11f, 0.32f, 0.11f}, coat);
+    BabyCube(neck, {0.0f, 0.17f, 0.056f}, {0.06f, 0.07f, 0.01f}, spot);
+    BabyMotion headM = m;
+    headM.headPitch -= 15.0f;
+    const glm::mat4 head = BabyHeadModel(neck, {0.0f, 0.30f, 0.01f}, headM);
+    BabyCube(head, {0.0f, 0.06f, 0.04f}, {0.19f, 0.18f, 0.24f}, coat);
+    BabyCube(head, {0.0f, 0.0f, 0.17f}, {0.13f, 0.10f, 0.10f}, cream);
+    for (float side : {-1.0f, 1.0f})
+    {
+        BabyCube(head, {side * 0.05f, 0.19f, 0.0f}, {0.03f, 0.09f, 0.03f}, coat);
+        BabyCube(head, {side * 0.05f, 0.245f, 0.0f}, {0.05f, 0.04f, 0.05f}, knob);
+        BabyCube(head, {side * 0.12f, 0.11f, -0.02f}, {0.08f, 0.035f, 0.05f}, coat);
+    }
+    DrawBabyFace(head, 0.065f, 0.09f, 0.161f, -0.015f, 0.222f, 0.07f, happy, time, true); // 표정(16~20)
+
+    // 긴 네 다리(21~24)
+    DrawBabyLeg(body, {-0.09f, -0.10f, 0.12f}, legLen, legThick, m.frontLeg, coat);
+    DrawBabyLeg(body, {0.09f, -0.10f, 0.12f}, legLen, legThick, happy ? -m.frontLeg : m.frontLeg, coat);
+    DrawBabyLeg(body, {-0.09f, -0.10f, -0.12f}, legLen, legThick, m.backLeg, coat);
+    DrawBabyLeg(body, {0.09f, -0.10f, -0.12f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, coat);
+}
+
+// ── 8. 아기 코뿔소 (서 있을 때 높이 약 0.60m) ──
+// 특징: 통통한 회색 몸, 주둥이 위의 크고 밝은 뿔(+ 뒤의 작은 뿔).
+static void DrawBabyRhino(const glm::mat4 &parent, bool happy, float time)
+{
+    const glm::vec3 skin(0.60f, 0.60f, 0.58f), top(0.70f, 0.70f, 0.67f), dark(0.42f, 0.42f, 0.40f), horn(0.96f, 0.92f, 0.82f);
+    const float legLen = 0.15f, legThick = 0.12f;
+    const BabyMotion m = ComputeBabyMotion(legLen + 0.14f, 0.15f, happy, time);
+    const glm::mat4 body = BabyBodyModel(parent, m);
+
+    BabyCube(body, {0.0f, -0.01f, 0.0f}, {0.38f, 0.26f, 0.48f}, skin);         // 통통한 몸통(1)
+    BabyCube(body, {0.0f, 0.125f, 0.0f}, {0.34f, 0.04f, 0.40f}, top);           // 밝은 등(2)
+    BabyCube(body, {0.0f, 0.03f, -0.25f}, {0.04f, 0.10f, 0.04f}, dark);         // 꼬리(3)
+
+    // 머리(4) + 넓은 주둥이(5) + 큰 뿔(6) + 작은 뿔(7) + 귀(8~9)
+    const glm::mat4 head = BabyHeadModel(body, {0.0f, 0.05f, 0.23f}, m);
+    BabyCube(head, {0.0f, 0.07f, 0.06f}, {0.30f, 0.24f, 0.26f}, skin);
+    BabyCube(head, {0.0f, 0.0f, 0.22f}, {0.24f, 0.15f, 0.14f}, skin * 1.05f);
+    // 오른쪽부터 적용: 뿔을 뒤로 20도 젖히고(Rx) → 주둥이 위로 이동(T) → 머리 좌표계.
+    glm::mat4 hornM = head * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.07f, 0.25f)) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(-20.0f), AXIS_X);
+    BabyCube(hornM, {0.0f, 0.08f, 0.0f}, {0.075f, 0.16f, 0.075f}, horn);
+    BabyCube(head, {0.0f, 0.215f, 0.14f}, {0.05f, 0.07f, 0.05f}, horn);
+    for (float side : {-1.0f, 1.0f})
+    {
+        BabyCube(head, {side * 0.11f, 0.22f, 0.0f}, {0.05f, 0.08f, 0.04f}, dark);
+    }
+    DrawBabyFace(head, 0.10f, 0.13f, 0.191f, -0.04f, 0.292f, 0.09f, happy, time, true); // 표정(10~14)
+
+    // 짧고 굵은 네 다리(15~18)
+    DrawBabyLeg(body, {-0.12f, -0.10f, 0.15f}, legLen, legThick, m.frontLeg, dark);
+    DrawBabyLeg(body, {0.12f, -0.10f, 0.15f}, legLen, legThick, happy ? -m.frontLeg : m.frontLeg, dark);
+    DrawBabyLeg(body, {-0.12f, -0.10f, -0.15f}, legLen, legThick, m.backLeg, dark);
+    DrawBabyLeg(body, {0.12f, -0.10f, -0.15f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, dark);
+}
+
+// ── 9. 아기 미어캣 (서 있을 때 높이 약 0.62m) ──
+// 특징: 두 발로 곧게 서고(몸통이 세로), 눈 둘레가 검고, 꼬리를 땅에 대 세 발처럼 버틴다. 앞발은 가슴 앞에 모은다.
+static void DrawBabyMeerkat(const glm::mat4 &parent, bool happy, float time)
+{
+    const glm::vec3 fur(0.84f, 0.70f, 0.50f), light(0.95f, 0.87f, 0.72f), dark(0.36f, 0.26f, 0.18f);
+    const float legLen = 0.12f, legThick = 0.06f;
+    const BabyMotion m = ComputeBabyMotion(legLen + 0.16f, 0.14f, happy, time);
+    const glm::mat4 body = BabyBodyModel(parent, m);
+
+    BabyCube(body, {0.0f, 0.0f, 0.0f}, {0.17f, 0.30f, 0.15f}, fur);             // 세로 몸통(1)
+    BabyCube(body, {0.0f, -0.01f, 0.076f}, {0.11f, 0.22f, 0.01f}, light);       // 밝은 배(2)
+    for (float side : {-1.0f, 1.0f})                                            // 가슴 앞에 모은 앞발(3~4)
+    {
+        float wave = happy ? std::sin(time * 7.5f + side) * 0.02f : 0.0f;
+        BabyCube(body, {side * 0.05f, 0.06f + wave, 0.095f}, {0.04f, 0.08f, 0.04f}, fur * 0.9f);
+    }
+    // 꼬리: 몸통 아래 뒤에서 뒤로 40도 눕혀 땅에 닿는다(5~6). 오른쪽부터 적용: 뒤로 눕히고(Rx) → 엉덩이로 이동(T).
+    glm::mat4 tail = body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.13f, -0.07f)) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), AXIS_X);
+    BabyCube(tail, {0.0f, -0.10f, 0.0f}, {0.035f, 0.20f, 0.035f}, fur);
+    BabyCube(tail, {0.0f, -0.205f, 0.0f}, {0.04f, 0.04f, 0.04f}, dark);
+
+    // 머리(7) + 뾰족한 주둥이(8) + 코(9) + 눈 둘레 검은 반점(10~11) + 작은 귀(12~13)
+    const glm::mat4 head = BabyHeadModel(body, {0.0f, 0.20f, 0.01f}, m);
+    BabyCube(head, {0.0f, 0.05f, 0.0f}, {0.17f, 0.15f, 0.16f}, fur);
+    BabyCube(head, {0.0f, 0.02f, 0.10f}, {0.08f, 0.07f, 0.08f}, light);
+    BabyCube(head, {0.0f, 0.045f, 0.145f}, {0.04f, 0.03f, 0.02f}, EYE_DARK);
+    for (float side : {-1.0f, 1.0f})
+    {
+        BabyCube(head, {side * 0.05f, 0.08f, 0.081f}, {0.065f, 0.055f, 0.012f}, dark);
+        BabyCube(head, {side * 0.09f, 0.07f, -0.01f}, {0.03f, 0.05f, 0.04f}, dark);
+    }
+    DrawBabyFace(head, 0.05f, 0.08f, 0.089f, 0.0f, 0.142f, 0.05f, happy, time, true); // 표정(14~18)
+
+    // 뒷다리 두 개로 선다(19~20).
+    DrawBabyLeg(body, {-0.05f, -0.15f, 0.0f}, legLen, legThick, m.backLeg, fur);
+    DrawBabyLeg(body, {0.05f, -0.15f, 0.0f}, legLen, legThick, happy ? -m.backLeg : m.backLeg, fur);
+}
+
+void DrawBaby(const glm::mat4 &parent, BabyKind kind, bool happy, float time)
+{
+    switch (kind)
+    {
+    case BabyKind::Gazelle: DrawBabyGazelle(parent, happy, time); break;
+    case BabyKind::Bison: DrawBabyBison(parent, happy, time); break;
+    case BabyKind::Elephant: DrawBabyElephant(parent, happy, time); break;
+    case BabyKind::Hippo: DrawBabyHippo(parent, happy, time); break;
+    case BabyKind::Lion: DrawBabyLion(parent, happy, time); break;
+    case BabyKind::Zebra: DrawBabyZebra(parent, happy, time); break;
+    case BabyKind::Giraffe: DrawBabyGiraffe(parent, happy, time); break;
+    case BabyKind::Rhino: DrawBabyRhino(parent, happy, time); break;
+    case BabyKind::Meerkat: DrawBabyMeerkat(parent, happy, time); break;
     }
 }
 
 // ── 말풍선(카메라를 향하는 판) ──
-// 아기 얼굴 그림 번호: 가젤·들소·코끼리·하마 순서로 우는 얼굴, 웃는 얼굴이 번갈아 있다(render/Texture.h의 UiImage).
-static GLuint BabyFaceTexture(AnimalType type, bool happy)
+// 아기 얼굴 그림(render/Texture.h의 BabyFaceImage가 종류 → 그림 번호를 준다).
+static GLuint BabyFaceTexture(BabyKind kind, bool happy)
 {
-    int index = static_cast<int>(UiImage::BabyGazelleCry) + static_cast<int>(type) * 2 + (happy ? 1 : 0);
-    return uiTextures[index];
+    return uiTextures[BabyFaceImage(kind, happy)];
 }
 
 // 월드 좌표의 사각형 하나를 지금 구간 행렬의 규칙 좌표로 되돌려 DrawTransparentQuad에 넣는다.
@@ -344,7 +547,7 @@ static void BillboardQuad(const glm::mat4 &invBase, const glm::vec3 &center, con
     DrawTransparentQuad(corners, uvs, texture, color, alpha, false, false);
 }
 
-void DrawBabyBubble(const glm::vec3 &tipWorld, AnimalType type, bool happy, float size, float alpha)
+void DrawBabyBubble(const glm::vec3 &tipWorld, BabyKind kind, bool happy, float size, float alpha)
 {
     if (size <= 0.0f || alpha <= 0.0f) { return; }
     // 카메라를 향하는 판: 보기 행렬(view)의 회전 부분의 행이 곧 카메라의 오른쪽·위·뒤 방향(월드 좌표)이다.
@@ -367,7 +570,7 @@ void DrawBabyBubble(const glm::vec3 &tipWorld, AnimalType type, bool happy, floa
     const glm::vec3 bodyCenter = tipWorld + up * (tailH * 0.84f + size * 0.5f);
     const glm::vec2 uv[4]{{0, 0}, {0, 1}, {1, 1}, {1, 0}};
     BillboardQuad(invBase, bodyCenter, right * (size * 0.5f), up * (size * 0.5f), uv, UiTexture(UiImage::Bubble), glm::vec3(1.0f), alpha);
-    BillboardQuad(invBase, bodyCenter + back * 0.06f, right * (size * 0.39f), up * (size * 0.39f), uv, BabyFaceTexture(type, happy),
+    BillboardQuad(invBase, bodyCenter + back * 0.06f, right * (size * 0.39f), up * (size * 0.39f), uv, BabyFaceTexture(kind, happy),
                   glm::vec3(1.0f), alpha);
 }
 
@@ -474,7 +677,7 @@ void DrawBabies(const GameState &state, float time)
         // 오른쪽부터 적용: 아기 크기 1.7배(S) → 돌 턱 위로 올림(T) → 길가 자리 좌표계.
         glm::mat4 model = spot * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, LEDGE_HEIGHT, 0.0f)) *
                           glm::scale(glm::mat4(1.0f), glm::vec3(ROADSIDE_SCALE));
-        DrawBaby(model, baby.type, false, time + static_cast<float>(i) * 0.7f);
+        DrawBaby(model, baby.kind, false, time + static_cast<float>(i) * 0.7f);
     }
 
     // 2) 구한 아기: 구한 순서대로 정렬해 탄 동물 등(원숭이·토끼 뒤)에 앉아 웃는다(최대 3마리).
@@ -540,7 +743,7 @@ void DrawBabies(const GameState &state, float time)
             // 오른쪽부터 적용: 등에 앉는 크기(S) → 원숭이·토끼 뒤 자리로 이동(T).
             model = glm::translate(glm::mat4(1.0f), seatPos) * glm::scale(glm::mat4(1.0f), glm::vec3(seatScale));
         }
-        DrawBaby(model, baby.type, true, time + static_cast<float>(slot) * 0.55f);
+        DrawBaby(model, baby.kind, true, time + static_cast<float>(slot) * 0.55f);
 
         // 등에 앉은 직후 0.6초: 머리 위로 작은 하트 세 조각이 튀어 올라 퍼지며 작아진다.
         float heartAge = justRescued ? dtRescue - RESCUE_HOP_TIME : -1.0f;
@@ -585,6 +788,6 @@ void DrawBabyBubbles(const GameState &state, float time)
         float size = BUBBLE_SIZE * (0.7f + 0.3f * closeness) * (0.55f + 0.45f * fade);
         float bob = 0.12f * std::sin(time * 3.0f + static_cast<float>(i) * 1.7f) + (1.0f - fade) * 0.6f;
         glm::vec3 tip = glm::vec3(base * glm::vec4(baby.position + glm::vec3(0.0f, BUBBLE_TIP_Y + bob, 0.0f), 1.0f));
-        DrawBabyBubble(tip, baby.type, baby.rescued, size, fade);
+        DrawBabyBubble(tip, baby.kind, baby.rescued, size, fade);
     }
 }

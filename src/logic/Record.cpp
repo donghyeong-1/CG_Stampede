@@ -166,7 +166,8 @@ static bool PlaceRecordHazards(std::mt19937 &random, TrackLegDef &leg, int lap, 
     }
     if (!enough()) { return false; }
     // 아기: 마지막 위험 직후의 가장 이른 자리(규칙을 통과하는 첫 자리). 마지막 위험보다 앞은 볼 필요가 없다.
-    auto babyType = static_cast<AnimalType>(RecordRandomInt(random, 0, ANIMAL_TYPE_COUNT - 1));
+    // 바퀴마다 아홉 종에서 시드로 고른다(난수 하나를 쓰는 것은 예전과 같아 길 배치는 바뀌지 않는다).
+    auto babyKind = static_cast<BabyKind>(RecordRandomInt(random, 0, BABY_KIND_COUNT - 1));
     float lastZ = FORK_SAFE_LENGTH;
     for (const LogSpawn &log : leg.hardLogs) { lastZ = std::max(lastZ, log.z); }
     for (const OncomerSpawn &oncomer : leg.oncomers) { lastZ = std::max(lastZ, OncomerMeetZ(oncomer)); }
@@ -176,7 +177,7 @@ static bool PlaceRecordHazards(std::mt19937 &random, TrackLegDef &leg, int lap, 
         {
             TrackLegDef trial = leg;
             trial.hasBaby = true;
-            trial.baby = {babyType, x, z};
+            trial.baby = {babyKind, x, z};
             if (RecordLegValid(trial, index))
             {
                 leg = trial;

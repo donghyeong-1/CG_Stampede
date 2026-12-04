@@ -478,7 +478,16 @@ static void ShowV4PlayPreview(const std::string &screen)
 
 static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned int seed)
 {
-    if (screen == "title") { return; }
+    // 타이틀의 아홉 친구(V6): 저장 파일은 건드리지 않고 메모리의 값만 바꾼다. title = title-none(0마리).
+    if (screen == "title" || screen == "title-none") { gameState.save = SaveData{}; return; }
+    if (screen == "title-some") // 스테이지 1의 셋 + 스테이지 2의 하나.
+    {
+        gameState.save = SaveData{};
+        gameState.save.rescued[0] = (1 << BABIES_PER_STAGE) - 1;
+        gameState.save.rescued[1] = 1;
+        return;
+    }
+    if (screen == "title-all") { SetPreviewProgress(true); return; } // 아홉 마리, 토끼도 나온다.
     if (screen == "title-record-locked") { gameState.save = SaveData{}; return; }
     if (screen == "title-record-open") { SetPreviewProgress(true); return; }
     if (screen.rfind("record-", 0) == 0) { ShowRecordPreview(screen, seed); return; }

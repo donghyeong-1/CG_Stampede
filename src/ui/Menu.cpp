@@ -406,8 +406,8 @@ static void DrawStageCard(const GameState &state, const Menu &menu, int index, f
     float face = row * 0.66f;
     for (int i = 0; i < BABIES_PER_STAGE; ++i)
     {
-        AnimalType baby;
-        if (!StageBabyType(stage, i, baby)) { continue; }
+        BabyKind baby;
+        if (!StageBabyKind(stage, i, baby)) { continue; }
         DrawIcon(card, BabyFaceImage(baby, (rescued >> i) & 1), left + face * 0.5f + static_cast<float>(i) * face * 1.04f, row * 1.5f, face,
                  glm::vec4(1.0f), PlankTilt(seed * 3 + i, 8.0f));
     }
@@ -440,7 +440,7 @@ static void DrawCharacterCard(const GameState &state, const Menu &menu, int inde
     {
         // 구한 수: 웃는 아기 얼굴 작은 그림 + "n / 9".
         float baby = r.h * 0.26f;
-        DrawIcon(card, BabyFaceImage(AnimalType::Gazelle, true), labelX + baby * 0.5f, r.h * 0.2f, baby);
+        DrawIcon(card, BabyFaceImage(BabyKind::Gazelle, true), labelX + baby * 0.5f, r.h * 0.2f, baby);
         InkMid(card, RabbitRescueText(state.save), labelX + baby * 1.15f, r.h * 0.2f, r.h * 0.18f, UI_CREAM);
     }
     if (state.character == item.character)
@@ -721,15 +721,15 @@ void DrawResult(const GameState &state, float screenTime)
                 float appear = 0.3f + 0.35f * static_cast<float>(stamped++);
                 float k = std::clamp((screenTime - appear) / 0.18f, 0.0f, 1.0f);
                 k = 1.0f - (1.0f - k) * (1.0f - k); // 도장: 빠르게 내려와 부드럽게 멈춘다(ease-out).
-                if (k < 1.0f) { DrawIcon(board, BabyFaceImage(baby.type, false), cx, cy, face, {1.0f, 1.0f, 1.0f, 1.0f - k}, tilt); }
+                if (k < 1.0f) { DrawIcon(board, BabyFaceImage(baby.kind, false), cx, cy, face, {1.0f, 1.0f, 1.0f, 1.0f - k}, tilt); }
                 if (k > 0.0f)
                 {
-                    DrawIcon(board, BabyFaceImage(baby.type, true), cx, cy, face * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k},
+                    DrawIcon(board, BabyFaceImage(baby.kind, true), cx, cy, face * (1.7f - 0.7f * k), {1.0f, 1.0f, 1.0f, k},
                              tilt - 25.0f * (1.0f - k));
                 }
             }
-            else if ((saved >> fork) & 1) { DrawIcon(board, BabyFaceImage(baby.type, true), cx, cy + face * 0.08f, face * 0.78f, glm::vec4(1.0f), tilt); }
-            else { DrawIcon(board, BabyFaceImage(baby.type, false), cx, cy, face, glm::vec4(1.0f), tilt); }
+            else if ((saved >> fork) & 1) { DrawIcon(board, BabyFaceImage(baby.kind, true), cx, cy + face * 0.08f, face * 0.78f, glm::vec4(1.0f), tilt); }
+            else { DrawIcon(board, BabyFaceImage(baby.kind, false), cx, cy, face, glm::vec4(1.0f), tilt); }
         }
         std::snprintf(text, sizeof(text), "%.1f초", static_cast<double>(state.time));
         inkCentered(text, left, rowCenter(2), u * 0.07f, UI_INK, TextAlign::Left);

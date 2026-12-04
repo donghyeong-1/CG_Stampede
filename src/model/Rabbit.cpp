@@ -36,7 +36,8 @@ static glm::mat4 RabbitEarModel(const glm::mat4 &head, float side, float hop)
 
 // 토끼 한 마리(상자 21개, 원숭이·아기 동물과 같은 세밀함): 몸통·가슴 털·꼬리·앞발 둘·뒷발 둘 → 머리·주둥이 털·코·입·
 // 눈(검은 눈 + 흰 반짝임)·볼 → 귀 두 개(안쪽 분홍). 좌표는 몸통 좌표계(RABBIT_SCALE 배 하기 전 크기).
-static void DrawRabbit(const glm::mat4 &body, float earMotion)
+// pawUp > 0이면 오른쪽 앞발을 머리 옆 앞쪽으로 들어 앞을 가리킨다(값 = 드는 정도 0~1, 훈련장 안내자).
+static void DrawRabbit(const glm::mat4 &body, float earMotion, float pawUp = 0.0f)
 {
     const glm::vec3 white(0.99f, 0.98f, 0.96f), cheek(0.97f, 0.62f, 0.64f);
     DrawCube(body, {0.0f, 0.0f, 0.0f}, {0.26f, 0.24f, 0.36f}, FUR);                 // 몸통
@@ -44,7 +45,17 @@ static void DrawRabbit(const glm::mat4 &body, float earMotion)
     DrawCube(body, {0.0f, 0.04f, -0.2f}, {0.12f, 0.12f, 0.1f}, white);              // 꼬리
     for (float side : {-1.0f, 1.0f})
     {
+        if (side > 0.0f && pawUp > 0.0f)
+        {
+            // 든 앞발: 가슴 앞에서 머리 옆 앞쪽으로(pawUp만큼) 올라가며 앞으로 뻗는다.
+            DrawCube(body, {side * 0.07f, -0.13f + 0.27f * pawUp, 0.13f + 0.13f * pawUp}, {0.065f, 0.06f + 0.08f * pawUp, 0.09f},
+                     FUR * 0.92f);
+            continue;
+        }
         DrawCube(body, {side * 0.06f, -0.13f, 0.13f}, {0.07f, 0.06f, 0.1f}, FUR * 0.92f);  // 앞발
+    }
+    for (float side : {-1.0f, 1.0f})
+    {
         DrawCube(body, {side * 0.085f, -0.12f, -0.1f}, {0.09f, 0.08f, 0.2f}, FUR * 0.9f); // 뒷발(길쭉한 토끼 발)
     }
     glm::mat4 head = RabbitHeadModel(body);
@@ -99,12 +110,21 @@ void DrawPlayerCharacter(const GameState &state, float time)
     }
 }
 
-void DrawTutorialGuide(Character player, const glm::vec3 &position, float time)
+void DrawTutorialGuide(Character player, float time, float pointing, bool hopping)
 {
-    if (player == Character::Monkey) { DrawRabbitBuddy(position, time); }
-    else
+    if (player == Character::Rabbit)
     {
-        float hop = std::abs(std::sin(time * HOP_SPEED));
-        DrawMonkey(position + glm::vec3(0.0f, hop * HOP_HEIGHT, 0.0f), time, hop > 0.25f);
+        DrawMonkeyGuide(glm::vec3(0.0f), time, pointing, hopping); // 토끼로 플레이하면 원숭이가 안내한다.
+        return;
     }
+    // 토끼 안내자: 탄 토끼(DrawRabbitRider)와 같은 자리 높이에서 앞(플레이어 쪽)으로 더 기울이고, 가리킬 때는 오른쪽 앞발을 든다.
+    float motion = std::sin(time * 11.0f);
+    float rise = hopping ? 0.32f : 0.23f + motion * 0.02f;
+    float lean = hopping ? 6.0f : 18.0f + motion * 3.0f;
+    float paw = std::clamp(pointing, 0.0f, 1.0f) * (0.85f + 0.15f * std::sin(time * 9.0f)); // 가리키며 까딱인다.
+    // 오른쪽부터 적용: 토끼 크기를 맞추고(S) → 앞으로 기울이고(R) → 들썩이는 높이를 더한 자리로 옮긴다(T).
+    glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, rise, 0.0f)) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(lean), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                     glm::scale(glm::mat4(1.0f), glm::vec3(RABBIT_SCALE));
+    DrawRabbit(body, hopping ? 0.1f : 1.9f + motion * 0.2f, paw);
 }

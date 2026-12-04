@@ -319,7 +319,7 @@ static void DrawHardSign(const GameState &state, const glm::mat4 &sign, float si
         glm::mat4 face = plate * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bob, -0.05f));
         DrawGlowCube(face, {faceX, cy, 0.0f}, {1.85f, 1.85f, 0.06f}, glm::vec3(0.93f, 0.86f, 0.72f));
         bool happy = ForkBabySaved(state, *baby);
-        int image = static_cast<int>(UiImage::BabyGazelleCry) + static_cast<int>(baby->type) * 2 + (happy ? 1 : 0);
+        int image = BabyFaceImage(baby->kind, happy);
         SignPicture(face, faceX, cy, 1.7f, uiTextures[image], false);
     }
 }

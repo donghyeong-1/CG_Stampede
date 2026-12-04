@@ -49,7 +49,6 @@ std::string RouteText(unsigned int seed);
 std::string RabbitRescueText(const SaveData &save);
 int CharacterImage(Character character, bool oops = false);
 // 아기 동물 얼굴 그림(UiImage 번호): 구했으면 웃는 얼굴, 아니면 우는 얼굴.
-int BabyFaceImage(AnimalType type, bool smile);
 
 // 동물 4종의 이름·능력·그림 색. HUD·메뉴·안내가 모두 이 표를 쓴다.
 struct AnimalInfo

@@ -8,6 +8,9 @@
 enum class GameMode { Title, StageSelect, Intro, Playing, Result };
 // 탑승 동물과 맞는 장애물: 가젤-균열(도약), 들소-바위(돌진), 코끼리-불길 장벽(물 뿌리기), 하마-강(헤엄).
 enum class AnimalType { Gazelle, Bison, Elephant, Hippo };
+// 구해 줄 아기 동물의 종류(사용자 지시 V6: 이야기의 아홉 자리에 아홉 종). 앞 넷은 AnimalType과 같은 순서다.
+enum class BabyKind { Gazelle, Bison, Elephant, Hippo, Lion, Zebra, Giraffe, Rhino, Meerkat };
+constexpr int BABY_KIND_COUNT = 9;
 enum class ObstacleType { Crack, Rock, FireWall, River };
 enum class HurtCause { None, MissedJump, Crack, Rock, Log, Fire, Water, Fork, Oncoming }; // Fork: 갈림길 가운데 바위. Oncoming: 마주 달려오는 동물.
 // 이야기(스테이지 3개 + 훈련장) / 기록(끝없이 이어지는 길에서 가장 멀리 가기).
@@ -62,7 +65,7 @@ struct Hazard
 // 구해 줄 아기 동물. 갈림길을 지난 구간의 험한 쪽 길가에서 울고 있고, 탄 동물이 가까이 지나가면 등에 태운다.
 struct Baby
 {
-    AnimalType type = AnimalType::Gazelle; // 어느 동물의 아기인가.
+    BabyKind kind = BabyKind::Gazelle; // 어느 동물의 아기인가(아홉 종).
     int leg = 1;                // 서 있는 구간 번호(1 ~ legCount - 1).
     int turn = -1;              // 그 구간으로 들어올 때 이 방향(-1 왼쪽, +1 오른쪽)으로 꺾어야 만난다(험한 길).
     glm::vec3 position{0};      // 규칙 좌표(곧은 길). 발바닥 중심.

@@ -18,7 +18,7 @@
  - monkey_guide.png, monkey_oops.png 안내하는 원숭이 얼굴(보통 / 실패 화면의 "아이고")
  - speech_tail.png                   말풍선 꼬리(종이 색, 토끼 쪽을 가리킨다)
  - bubble.png                        둥근 말풍선 몸통(9등분 확장 대응, 일정한 테두리 두께)
- - baby_<동물>_cry/smile.png         아기 동물 4종 × 우는 얼굴·웃는 얼굴(8장, 128×128)
+ - baby_<동물>_cry/smile.png         아기 동물 9종 × 우는 얼굴·웃는 얼굴(18장, 128×128)
  - check.png, mouse.png              맞는 동물 확인 표시, 마우스(왼쪽 버튼을 칠함)
  - dot.png, ring.png                 훈련 단계 표시(지난 단계 / 남은 단계)
  - aim_ring.png, aim_ring_thin.png   조준 원(흰 고리 + 안팎의 짙은 갈색 가는 선. 게임이 크림색으로 물들이고 투명도를 바꾼다)
@@ -658,29 +658,45 @@ def draw_baby_expression(d, S, cry, eye_y, eye_dx, mouth_y, mouth_w=0.22, cheek_
 
 
 def paint_baby_gazelle(cry):
-    """아기 가젤 얼굴(앞모습): 쫑긋한 큰 귀, 짧은 갈색 아기 뿔, 크림색 주둥이."""
+    """아기 가젤 얼굴(앞모습): 위로 곧게 뻗은 긴 뿔 두 개(마디 줄), 세로로 긴 얼굴, 흰 눈가, 옆으로 누운 귀, 짙은 코.
+    (둥근 얼굴 + 큰 세모 귀는 고양이처럼 보여 종류를 알아보기 어려웠다. 곧은 뿔과 긴 얼굴이 가젤의 가장 뚜렷한 특징이다.)"""
     def paint(d, S):
-        fur = (224, 170, 102, 255)
-        fur_dark = (176, 122, 64, 255)
-        cream = (248, 236, 210, 255)
-        ear_in = (238, 178, 166, 255)
-        horn = (88, 56, 36, 255)
-        # 양옆 큰 귀
-        d.polygon([(S * 0.28, S * 0.34), (S * 0.05, S * 0.14), (S * 0.14, S * 0.44)], fill=fur)
-        d.polygon([(S * 0.25, S * 0.34), (S * 0.11, S * 0.21), (S * 0.16, S * 0.40)], fill=ear_in)
-        d.polygon([(S * 0.72, S * 0.34), (S * 0.95, S * 0.14), (S * 0.86, S * 0.44)], fill=fur)
-        d.polygon([(S * 0.75, S * 0.34), (S * 0.89, S * 0.21), (S * 0.84, S * 0.40)], fill=ear_in)
-        # 작고 앙증맞은 아기 뿔 2개
-        d.polygon([(S * 0.36, S * 0.26), (S * 0.30, S * 0.05), (S * 0.41, S * 0.07), (S * 0.44, S * 0.26)], fill=horn)
-        d.polygon([(S * 0.64, S * 0.26), (S * 0.70, S * 0.05), (S * 0.59, S * 0.07), (S * 0.56, S * 0.26)], fill=horn)
-        # 둥근 얼굴과 밝은 주둥이
-        d.ellipse([S * 0.16, S * 0.22, S * 0.84, S * 0.92], fill=fur)
-        d.ellipse([S * 0.24, S * 0.54, S * 0.76, S * 0.91], fill=cream)
-        # 이마 가젤 무늬
-        d.polygon([(S * 0.43, S * 0.23), (S * 0.57, S * 0.23), (S * 0.50, S * 0.40)], fill=fur_dark)
-        draw_baby_expression(d, S, cry, eye_y=0.50, eye_dx=0.165, mouth_y=0.77, mouth_w=0.22, cheek_y=0.63, tear_end_y=0.89)
-        # 작은 코
-        d.polygon([(S * 0.45, S * 0.61), (S * 0.55, S * 0.61), (S * 0.50, S * 0.67)], fill=INK + (255,))
+        fur = (220, 164, 96, 255)
+        fur_dark = (150, 96, 52, 255)
+        white = (252, 246, 232, 255)
+        horn = (70, 46, 32, 255)
+        ring = (120, 86, 60, 255)
+        ear_in = (240, 196, 180, 255)
+        # 위로 곧게 뻗은 긴 뿔 두 개(살짝 바깥으로 벌어짐) + 마디 줄
+        for sign in (-1, 1):
+            x0, x1 = 0.5 + sign * 0.10, 0.5 + sign * 0.15
+            d.polygon([(S * (x0 - 0.045), S * 0.26), (S * (x1 - 0.03), S * 0.0), (S * (x1 + 0.03), S * 0.0),
+                       (S * (x0 + 0.045), S * 0.26)], fill=horn)
+            for t in (0.25, 0.5, 0.75):
+                y = 0.26 - 0.26 * t
+                x = x0 + (x1 - x0) * t
+                d.line([(S * (x - 0.04), S * y), (S * (x + 0.04), S * y)], fill=ring, width=int(S * 0.018))
+        # 옆으로 누운 나뭇잎 귀
+        d.ellipse([S * 0.02, S * 0.26, S * 0.30, S * 0.40], fill=fur)
+        d.ellipse([S * 0.07, S * 0.29, S * 0.26, S * 0.37], fill=ear_in)
+        d.ellipse([S * 0.70, S * 0.26, S * 0.98, S * 0.40], fill=fur)
+        d.ellipse([S * 0.74, S * 0.29, S * 0.93, S * 0.37], fill=ear_in)
+        # 세로로 긴 얼굴(위가 넓고 주둥이 쪽이 좁다)
+        d.ellipse([S * 0.22, S * 0.18, S * 0.78, S * 0.70], fill=fur)
+        d.rounded_rectangle([S * 0.32, S * 0.50, S * 0.68, S * 0.96], radius=S * 0.16, fill=fur)
+        # 눈에서 코로 내려가는 짙은 줄(가젤 얼굴 무늬)
+        for sign in (-1, 1):
+            d.polygon([(S * (0.5 + sign * 0.20), S * 0.52), (S * (0.5 + sign * 0.13), S * 0.52),
+                       (S * (0.5 + sign * 0.07), S * 0.86), (S * (0.5 + sign * 0.11), S * 0.86)], fill=fur_dark)
+        # 흰 눈가(눈 둘레의 흰 테)
+        for sign in (-1, 1):
+            cx = 0.5 + sign * 0.15
+            d.ellipse([S * (cx - 0.105), S * 0.38, S * (cx + 0.105), S * 0.56], fill=white)
+        # 밝은 주둥이 끝
+        d.ellipse([S * 0.36, S * 0.74, S * 0.64, S * 0.96], fill=white)
+        draw_baby_expression(d, S, cry, eye_y=0.47, eye_dx=0.15, mouth_y=0.86, mouth_w=0.17, cheek_y=0.62, tear_end_y=0.80)
+        # 짙은 코
+        d.ellipse([S * 0.44, S * 0.74, S * 0.56, S * 0.80], fill=INK + (255,))
     return paint
 
 
@@ -695,8 +711,10 @@ def paint_baby_bison(cry):
         d.ellipse([S * 0.04, S * 0.34, S * 0.24, S * 0.52], fill=shag)
         d.ellipse([S * 0.76, S * 0.34, S * 0.96, S * 0.52], fill=shag)
         # 동글게 솟은 크림 아기 뿔
-        d.polygon([(S * 0.22, S * 0.32), (S * 0.10, S * 0.12), (S * 0.24, S * 0.15), (S * 0.30, S * 0.30)], fill=horn)
-        d.polygon([(S * 0.78, S * 0.32), (S * 0.90, S * 0.12), (S * 0.76, S * 0.15), (S * 0.70, S * 0.30)], fill=horn)
+        # (V6) 옆으로 뻗었다 위로 굽은 뿔이 들소의 가장 뚜렷한 특징이라 곧은 세모 대신 굵은 호(arc)로 그린다.
+        w = int(S * 0.075)
+        d.arc([S * 0.02, S * 0.10, S * 0.34, S * 0.46], 150, 275, fill=horn, width=w)
+        d.arc([S * 0.66, S * 0.10, S * 0.98, S * 0.46], 265, 390, fill=horn, width=w)
         # 둥글고 통통한 얼굴
         d.ellipse([S * 0.14, S * 0.24, S * 0.86, S * 0.92], fill=face)
         # 이마 위 복슬복슬한 아기 갈기
@@ -771,6 +789,154 @@ def paint_baby_hippo(cry):
         else:
             d.rectangle([S * 0.42, S * 0.75, S * 0.47, S * 0.81], fill=tooth, outline=INK + (255,), width=int(S * 0.012))
             d.rectangle([S * 0.53, S * 0.75, S * 0.58, S * 0.81], fill=tooth, outline=INK + (255,), width=int(S * 0.012))
+    return paint
+
+
+def paint_baby_lion(cry):
+    """아기 사자 얼굴(앞모습): 얼굴 둘레의 주황 갈기 송이(16px에서 동그란 테두리로 보인다), 작은 둥근 귀, 크림 주둥이."""
+    def paint(d, S):
+        mane = (214, 112, 40, 255)
+        mane_dark = (170, 80, 30, 255)
+        face = (240, 190, 92, 255)
+        cream = (252, 232, 190, 255)
+        # 갈기: 얼굴 둘레에 송이 12개(짙은 송이와 밝은 송이를 번갈아).
+        import math
+        for i in range(12):
+            a = i * math.pi / 6.0
+            cx, cy = 0.5 + 0.34 * math.cos(a), 0.52 + 0.34 * math.sin(a)
+            r = 0.14
+            d.ellipse([S * (cx - r), S * (cy - r), S * (cx + r), S * (cy + r)], fill=mane if i % 2 == 0 else mane_dark)
+        # 작은 둥근 귀(갈기 위로 살짝)
+        d.ellipse([S * 0.20, S * 0.18, S * 0.36, S * 0.34], fill=face)
+        d.ellipse([S * 0.64, S * 0.18, S * 0.80, S * 0.34], fill=face)
+        # 둥근 얼굴과 밝은 주둥이
+        d.ellipse([S * 0.22, S * 0.24, S * 0.78, S * 0.86], fill=face)
+        d.ellipse([S * 0.32, S * 0.56, S * 0.68, S * 0.86], fill=cream)
+        draw_baby_expression(d, S, cry, eye_y=0.48, eye_dx=0.15, mouth_y=0.77, mouth_w=0.2, cheek_y=0.61, tear_end_y=0.86)
+        # 세모 코
+        d.polygon([(S * 0.44, S * 0.60), (S * 0.56, S * 0.60), (S * 0.50, S * 0.67)], fill=(120, 60, 50, 255))
+    return paint
+
+
+def paint_baby_zebra(cry):
+    """아기 얼룩말 얼굴(앞모습): 흰 얼굴에 굵은 검은 가로 줄무늬, 머리 위 검은 갈기 솔, 쫑긋한 귀, 짙은 회색 주둥이."""
+    def paint(d, S):
+        white = (246, 244, 238, 255)
+        black = (40, 36, 40, 255)
+        muzzle = (96, 92, 98, 255)
+        ear_in = (236, 180, 176, 255)
+        # 쫑긋한 귀
+        d.polygon([(S * 0.26, S * 0.30), (S * 0.14, S * 0.04), (S * 0.36, S * 0.22)], fill=white)
+        d.polygon([(S * 0.26, S * 0.26), (S * 0.19, S * 0.11), (S * 0.32, S * 0.22)], fill=ear_in)
+        d.polygon([(S * 0.74, S * 0.30), (S * 0.86, S * 0.04), (S * 0.64, S * 0.22)], fill=white)
+        d.polygon([(S * 0.74, S * 0.26), (S * 0.81, S * 0.11), (S * 0.68, S * 0.22)], fill=ear_in)
+        # 머리 위 검은 갈기 솔(위로 선 짧은 털)
+        d.rounded_rectangle([S * 0.40, S * 0.04, S * 0.60, S * 0.28], radius=S * 0.06, fill=black)
+        # 얼굴
+        d.ellipse([S * 0.18, S * 0.18, S * 0.82, S * 0.92], fill=white)
+        # 굵은 가로 줄무늬 2개(이마). 얼굴 타원(가운데 0.55, 반지름 가로 0.32·세로 0.37) 안쪽 폭만큼 그린다.
+        for y0 in (0.24, 0.35):
+            yc = y0 + 0.03
+            half = 0.32 * math.sqrt(max(0.0, 1.0 - ((yc - 0.55) / 0.37) ** 2)) - 0.015
+            d.rounded_rectangle([S * (0.5 - half), S * y0, S * (0.5 + half), S * (y0 + 0.06)], radius=S * 0.03, fill=black)
+        # 양 뺨의 쐐기 줄무늬(얼굴 가장자리에서 안쪽으로)
+        for sign in (-1, 1):
+            d.polygon([(S * (0.5 + sign * 0.31), S * 0.47), (S * (0.5 + sign * 0.19), S * 0.535),
+                       (S * (0.5 + sign * 0.31), S * 0.60)], fill=black)
+        # 짙은 주둥이
+        d.ellipse([S * 0.28, S * 0.60, S * 0.72, S * 0.92], fill=muzzle)
+        draw_baby_expression(d, S, cry, eye_y=0.47, eye_dx=0.16, mouth_y=0.80, mouth_w=0.2, cheek_y=0.60, tear_end_y=0.86)
+        d.ellipse([S * 0.40, S * 0.64, S * 0.46, S * 0.69], fill=black)
+        d.ellipse([S * 0.54, S * 0.64, S * 0.60, S * 0.69], fill=black)
+    return paint
+
+
+def paint_baby_giraffe(cry):
+    """아기 기린 얼굴(앞모습): 노란 얼굴에 갈색 얼룩, 머리 위 뿔 두 개(끝이 짙은 둥근 혹), 옆으로 누운 귀, 크림 주둥이."""
+    def paint(d, S):
+        face = (244, 200, 96, 255)
+        spot = (178, 108, 50, 255)
+        cream = (252, 236, 200, 255)
+        knob = (110, 70, 40, 255)
+        # 뿔 두 개(오시콘): 막대 + 끝의 짙은 혹
+        for x in (0.38, 0.62):
+            d.rounded_rectangle([S * (x - 0.035), S * 0.06, S * (x + 0.035), S * 0.30], radius=S * 0.03, fill=face)
+            d.ellipse([S * (x - 0.06), S * 0.02, S * (x + 0.06), S * 0.14], fill=knob)
+        # 옆으로 누운 귀
+        d.ellipse([S * 0.04, S * 0.28, S * 0.28, S * 0.40], fill=face)
+        d.ellipse([S * 0.72, S * 0.28, S * 0.96, S * 0.40], fill=face)
+        # 세로로 조금 긴 얼굴
+        d.ellipse([S * 0.20, S * 0.20, S * 0.80, S * 0.94], fill=face)
+        # 갈색 얼룩(이마·양 뺨 위)
+        d.ellipse([S * 0.42, S * 0.22, S * 0.58, S * 0.34], fill=spot)
+        d.ellipse([S * 0.22, S * 0.32, S * 0.34, S * 0.44], fill=spot)
+        d.ellipse([S * 0.66, S * 0.32, S * 0.78, S * 0.44], fill=spot)
+        d.ellipse([S * 0.25, S * 0.66, S * 0.33, S * 0.74], fill=spot)
+        d.ellipse([S * 0.67, S * 0.66, S * 0.75, S * 0.74], fill=spot)
+        # 밝은 주둥이
+        d.ellipse([S * 0.32, S * 0.62, S * 0.68, S * 0.93], fill=cream)
+        draw_baby_expression(d, S, cry, eye_y=0.49, eye_dx=0.15, mouth_y=0.81, mouth_w=0.18, cheek_y=0.62, tear_end_y=0.86)
+        d.ellipse([S * 0.42, S * 0.66, S * 0.47, S * 0.70], fill=knob)
+        d.ellipse([S * 0.53, S * 0.66, S * 0.58, S * 0.70], fill=knob)
+    return paint
+
+
+def paint_baby_rhino(cry):
+    """아기 코뿔소 얼굴(앞모습): 회색 통통한 얼굴, 주둥이 위 크고 밝은 뿔 하나(+ 작은 뿔), 머리 위 작은 귀."""
+    def paint(d, S):
+        body = (150, 150, 146, 255)
+        dark = (112, 112, 108, 255)
+        snout = (176, 174, 168, 255)
+        horn = (244, 236, 214, 255)
+        ear_in = (226, 176, 172, 255)
+        # 머리 위 작은 세모 귀
+        d.polygon([(S * 0.22, S * 0.30), (S * 0.18, S * 0.10), (S * 0.36, S * 0.22)], fill=dark)
+        d.polygon([(S * 0.24, S * 0.26), (S * 0.22, S * 0.15), (S * 0.32, S * 0.22)], fill=ear_in)
+        d.polygon([(S * 0.78, S * 0.30), (S * 0.82, S * 0.10), (S * 0.64, S * 0.22)], fill=dark)
+        d.polygon([(S * 0.76, S * 0.26), (S * 0.78, S * 0.15), (S * 0.68, S * 0.22)], fill=ear_in)
+        # 통통한 얼굴과 넓은 주둥이
+        d.ellipse([S * 0.14, S * 0.18, S * 0.86, S * 0.86], fill=body)
+        d.rounded_rectangle([S * 0.20, S * 0.56, S * 0.80, S * 0.94], radius=S * 0.17, fill=snout)
+        draw_baby_expression(d, S, cry, eye_y=0.42, eye_dx=0.19, mouth_y=0.84, mouth_w=0.2, cheek_y=0.56, tear_end_y=0.80)
+        # 코 위의 큰 뿔(코뿔소 특징): 주둥이 위에서 위로 솟는 밝은 세모 + 뒤의 작은 뿔.
+        ink = INK + (255,)
+        d.polygon([(S * 0.39, S * 0.66), (S * 0.61, S * 0.66), (S * 0.50, S * 0.36)], fill=ink)
+        d.polygon([(S * 0.415, S * 0.645), (S * 0.585, S * 0.645), (S * 0.50, S * 0.40)], fill=horn)
+        d.ellipse([S * 0.36, S * 0.70, S * 0.42, S * 0.75], fill=dark)
+        d.ellipse([S * 0.58, S * 0.70, S * 0.64, S * 0.75], fill=dark)
+    return paint
+
+
+def paint_baby_meerkat(cry):
+    """아기 미어캣 얼굴(앞모습): 모래빛 갸름한 얼굴, 눈 둘레의 짙은 반점(미어캣 특징), 옆의 작은 둥근 귀, 뾰족한 주둥이와 검은 코."""
+    def paint(d, S):
+        fur = (214, 178, 128, 255)
+        light = (240, 220, 184, 255)
+        patch = (112, 80, 56, 255)
+        ear = (150, 112, 78, 255)
+        # 옆쪽 낮은 작은 둥근 귀
+        d.ellipse([S * 0.10, S * 0.36, S * 0.26, S * 0.52], fill=ear)
+        d.ellipse([S * 0.74, S * 0.36, S * 0.90, S * 0.52], fill=ear)
+        # 위가 둥글고 아래로 좁아지는 얼굴
+        d.ellipse([S * 0.18, S * 0.14, S * 0.82, S * 0.74], fill=fur)
+        d.polygon([(S * 0.24, S * 0.56), (S * 0.76, S * 0.56), (S * 0.56, S * 0.94), (S * 0.44, S * 0.94)], fill=fur)
+        # 밝은 볼·주둥이
+        d.polygon([(S * 0.30, S * 0.60), (S * 0.70, S * 0.60), (S * 0.55, S * 0.92), (S * 0.45, S * 0.92)], fill=light)
+        # 이마 줄
+        d.polygon([(S * 0.46, S * 0.16), (S * 0.54, S * 0.16), (S * 0.50, S * 0.30)], fill=ear)
+        # 눈 둘레의 짙은 반점(눈물 줄기·웃는 눈이 위에 그려진다)
+        for sign in (-1, 1):
+            cx = 0.5 + sign * 0.155
+            d.ellipse([S * (cx - 0.10), S * 0.36, S * (cx + 0.10), S * 0.56], fill=patch)
+        draw_baby_expression(d, S, cry, eye_y=0.46, eye_dx=0.155, mouth_y=0.82, mouth_w=0.16, cheek_y=0.64, tear_end_y=0.82)
+        # 웃을 때는 반점 위의 반달 눈이 잘 보이도록 눈 자리를 밝게 다시 그린다.
+        if not cry:
+            for sign in (-1, 1):
+                cx = 0.5 + sign * 0.155
+                d.arc([S * (cx - 0.088), S * 0.398, S * (cx + 0.088), S * 0.555], 195, 345, fill=(252, 240, 214, 255),
+                      width=int(S * 0.030))
+        # 검은 코
+        d.ellipse([S * 0.45, S * 0.70, S * 0.55, S * 0.76], fill=INK + (255,))
     return paint
 
 
@@ -964,6 +1130,11 @@ def main():
     outlined("baby_elephant_smile.png", paint_baby_elephant(False))
     outlined("baby_hippo_cry.png", paint_baby_hippo(True))
     outlined("baby_hippo_smile.png", paint_baby_hippo(False))
+    # 새 5종(V6): UiImage 끝에 붙는다(사자·얼룩말·기린·코뿔소·미어캣 순서, 우는 얼굴·웃는 얼굴).
+    for kind, paint_fn in (("lion", paint_baby_lion), ("zebra", paint_baby_zebra), ("giraffe", paint_baby_giraffe),
+                           ("rhino", paint_baby_rhino), ("meerkat", paint_baby_meerkat)):
+        outlined("baby_%s_cry.png" % kind, paint_fn(True))
+        outlined("baby_%s_smile.png" % kind, paint_fn(False))
     outlined("check.png", paint_check, 64)
     outlined("mouse.png", paint_mouse, 64)
     outlined("dot.png", paint_dot, 64)

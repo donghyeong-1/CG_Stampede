@@ -49,10 +49,10 @@ static void DrawStatus(const GameState &state, float u)
             if (baby.rescued)
             {
                 float t = std::clamp((state.time - baby.rescueTime) / 0.35f, 0.0f, 1.0f);
-                DrawIcon(screen, BabyFaceImage(baby.type, true), cx, cy, face * (1.0f + 0.6f * (1.0f - t) * (1.0f - t)));
+                DrawIcon(screen, BabyFaceImage(baby.kind, true), cx, cy, face * (1.0f + 0.6f * (1.0f - t) * (1.0f - t)));
             }
-            else if (baby.missed) { DrawIcon(screen, BabyFaceImage(baby.type, false), cx, cy, face); }
-            else { DrawIcon(screen, BabyFaceImage(baby.type, false), cx, cy, face * 0.9f, {0.2f, 0.12f, 0.07f, 0.32f}); }
+            else if (baby.missed) { DrawIcon(screen, BabyFaceImage(baby.kind, false), cx, cy, face); }
+            else { DrawIcon(screen, BabyFaceImage(baby.kind, false), cx, cy, face * 0.9f, {0.2f, 0.12f, 0.07f, 0.32f}); }
         }
         rowBottom = top + face;
     }
@@ -239,7 +239,7 @@ static void DrawForkTag(const GameState &state, float w, float u)
         if (baby && turn == hard)
         {
             float wobble = saved ? 0.0f : std::sin(UiTime() * 9.0f) * 5.0f; // 우는 아기는 조금 들썩인다.
-            DrawIcon(tag, BabyFaceImage(baby->type, saved), tagW * 0.34f, 0.0f, rowH * 0.78f, glm::vec4(1.0f), wobble);
+            DrawIcon(tag, BabyFaceImage(baby->kind, saved), tagW * 0.34f, 0.0f, rowH * 0.78f, glm::vec4(1.0f), wobble);
         }
     }
 }

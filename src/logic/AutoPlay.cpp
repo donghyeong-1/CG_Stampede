@@ -1519,6 +1519,30 @@ static void TestBabies()
     }
     Check(placed, "아기 배치: 스테이지마다 험한 쪽 구간에 3마리, 험한 방향은 왼쪽·오른쪽이 섞임");
 
+    // 아홉 종(V6): 이야기의 아홉 자리가 모두 다른 종류이고, 조회 함수(StageBabyKind)와 BuildStage가 채운 babies[]가 같다.
+    bool kindSeen[BABY_KIND_COUNT]{};
+    bool distinct = true, matches = true;
+    for (int stage = 0; stage < PLAY_STAGE_COUNT; ++stage)
+    {
+        GameState state = NewStage(stage, true);
+        for (int fork = 0; fork < BABIES_PER_STAGE; ++fork)
+        {
+            BabyKind kind = BabyKind::Gazelle;
+            bool found = StageBabyKind(stage, fork, kind);
+            int k = static_cast<int>(kind);
+            distinct = distinct && found && k >= 0 && k < BABY_KIND_COUNT && !kindSeen[k];
+            if (found && k >= 0 && k < BABY_KIND_COUNT) { kindSeen[k] = true; }
+            const Baby *placedBaby = nullptr;
+            for (int i = 0; i < state.babyCount; ++i)
+            {
+                if (state.babies[i].leg == fork + 1) { placedBaby = &state.babies[i]; }
+            }
+            matches = matches && placedBaby && placedBaby->kind == kind;
+        }
+    }
+    Check(distinct, "아기 종류: 이야기의 아홉 자리(3 스테이지 × 갈림길 3곳)가 모두 다른 종류다");
+    Check(matches, "아기 종류: 조회 함수(StageBabyKind)와 BuildStage가 채운 아기의 종류가 같다");
+
     // 곁을 지나가면 구하고, 피해를 받아도 구한 아기는 그대로다.
     GameState nearRun = EnterHardLeg(1);
     nearRun.oncomers.clear(); // 마주 오는 동물은 TestOncomers에서 본다.
