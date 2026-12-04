@@ -629,6 +629,82 @@ static float SecondsSinceTurn(const GameState &state)
     return state.time - turnTime;
 }
 
+// ── 훈련장 안내자(사용자 지시 V6) ──
+// 안내자는 플레이어가 탄 동물의 등, 마름모 대형의 뒤 꼭짓점(BackSeatOffset 2번, 훈련장에는 아기가 없다)에 작게 탄다.
+// 플레이어가 점프하는 동안은 앞 동물에 남아 있다가, 플레이어가 새 동물에 내려앉으면 GUIDE_HOP_TIME 동안 포물선으로 폴짝 옮겨 탄다.
+// 안내 종이가 떠 있거나 새 단계가 시작된 뒤 GUIDE_POINT_TIME 동안은 한 팔(앞발)을 들어 앞을 가리킨다.
+static constexpr float GUIDE_HOP_TIME = 0.3f;
+static constexpr float GUIDE_HOP_HEIGHT = 0.6f;
+static constexpr float GUIDE_POINT_TIME = 1.6f;
+
+// 안내자 크기: 등이 짧은 가젤에서는 작게 해 등 밖으로 나가지 않게 한다(원숭이·토끼 모델 크기의 배율).
+static float GuideScale(AnimalType type)
+{
+    return type == AnimalType::Gazelle ? 0.52f : 0.66f;
+}
+
+// 안내자가 앉는 자리(동물 좌표 = 규칙 좌표): 원숭이 자리 + 뒤 꼭짓점. 가젤은 등이 짧아 조금 앞으로 당긴다.
+static glm::vec3 GuideSeat(const Animal &mount)
+{
+    glm::vec3 seat = RiderPosition(mount) + BackSeatOffset(BackSeatsFor(mount.type), 2);
+    if (mount.type == AnimalType::Gazelle) { seat.z += 0.06f; }
+    return seat;
+}
+
+static void DrawGuideRider(const GameState &state, float time)
+{
+    // 본 화면과 미니맵이 한 프레임에 두 번 불러도 같은 결과가 되도록 상태는 state.time이 바뀔 때만 고친다.
+    static int guideMount = -1;
+    static glm::vec3 lastSeatWorld(0.0f), hopFromWorld(0.0f);
+    static float hopStart = -1.0e9f, stepTime = -1.0e9f, lastTime = -1.0f;
+    static TutorialStep lastStep = TutorialStep::None;
+    const PlayerState &player = state.player;
+    if (state.time < lastTime) // 다시 시작·복귀로 시간이 되돌아갔다.
+    {
+        guideMount = -1;
+        hopStart = -1.0e9f;
+        lastStep = TutorialStep::None;
+    }
+    if (state.time != lastTime)
+    {
+        if (state.tutorial.step != lastStep)
+        {
+            stepTime = state.time;
+            lastStep = state.tutorial.step;
+        }
+        int current = player.isJumping ? -1 : player.mountedAnimalId;
+        if (current >= 0 && current != guideMount)
+        {
+            // 앞 동물이 아직 있으면(점프로 갈아탔다) 옮겨 타며 뛰고, 없으면(피해 뒤 복귀로 무리가 새로 놓였다) 바로 앉힌다.
+            bool hop = guideMount >= 0 && FindAnimal(state, guideMount) != nullptr;
+            hopStart = hop ? state.time : -1.0e9f;
+            hopFromWorld = lastSeatWorld;
+            guideMount = current;
+        }
+        lastTime = state.time;
+    }
+    const Animal *mount = FindAnimal(state, guideMount);
+    if (!mount || mount->yOffset < -3.0f) { return; }
+    const glm::mat4 base = AnimalDrawBase(state, *mount);
+    glm::vec3 seat = GuideSeat(*mount);
+    lastSeatWorld = glm::vec3(base * glm::vec4(seat, 1.0f));
+    float t = (state.time - hopStart) / GUIDE_HOP_TIME;
+    bool hopping = t >= 0.0f && t < 1.0f;
+    if (hopping)
+    {
+        // 앞 동물의 자리(월드)를 새 동물 좌표로 되돌려, 새 자리까지 포물선으로 옮긴다.
+        glm::vec3 from = glm::vec3(glm::inverse(base) * glm::vec4(hopFromWorld, 1.0f));
+        seat = glm::mix(from, seat, t);
+        seat.y += 4.0f * t * (1.0f - t) * GUIDE_HOP_HEIGHT;
+    }
+    float pointing = 0.0f;
+    if (state.tutorial.panelOpen) { pointing = 1.0f; }
+    else if (state.time - stepTime < GUIDE_POINT_TIME) { pointing = std::clamp((GUIDE_POINT_TIME - (state.time - stepTime)) / 0.3f, 0.0f, 1.0f); }
+    // 오른쪽부터 적용: 안내자 크기(S) → 등 위 자리로 이동(T) → 탄 동물의 구간 행렬(base).
+    SetWorldBase(base * glm::translate(glm::mat4(1.0f), seat) * glm::scale(glm::mat4(1.0f), glm::vec3(GuideScale(mount->type))));
+    DrawTutorialGuide(state.character, time, pointing, hopping);
+}
+
 void DrawWorld(const GameState &state, float time, bool decorations)
 {
     const PlayerState &player = state.player;
@@ -858,11 +934,8 @@ void DrawWorld(const GameState &state, float time, bool decorations)
             }
         }
     }
-    // 훈련장: 안내하는 토끼가 원숭이 옆(화면 왼쪽 절벽 가장자리)을 함께 뛴다. 규칙·조준과는 관계없는 연출이다.
-    if (state.stageIndex == TUTORIAL_STAGE && UseLegOf(state, player.position.z))
-    {
-        DrawTutorialGuide(state.character, glm::vec3(CANYON_HALF_WIDTH - 0.7f, 0.0f, player.position.z + 1.2f), time);
-    }
+    // 훈련장: 안내자(토끼, 토끼로 플레이하면 원숭이)가 플레이어 바로 뒤, 같은 동물의 등에 타고 간다. 규칙·조준과는 관계없는 연출이다.
+    if (state.stageIndex == TUTORIAL_STAGE && state.mode != GameMode::Title) { DrawGuideRider(state, time); }
     // 바닥 그림자와 출구의 빛(반투명 목록에 넣는다). 미니맵(decorations = false)에서는 그리지 않는다.
     if (decorations)
     {

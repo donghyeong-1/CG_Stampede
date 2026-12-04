@@ -487,6 +487,34 @@ void DrawMonkeyTitle(const glm::vec3 &position, float time, bool comfort)
     DrawMonkeyPosed(position, pose, comfort ? MonkeyFace::Worried : MonkeyFace::Joy, blink);
 }
 
+void DrawMonkeyGuide(const glm::vec3 &position, float time, float pointing, bool hopping)
+{
+    const float beat = std::sin(time * 12.0f);
+    MonkeyPose pose;
+    pose.bob = hopping ? 0.04f : 0.02f * std::abs(beat);
+    pose.lean = hopping ? -4.0f : 16.0f + 2.0f * beat; // 플레이어 쪽(앞)으로 기울인다.
+    pose.nod = hopping ? -8.0f : -6.0f;                // 앞의 플레이어를 보도록 고개를 든다.
+    const float point = std::clamp(pointing, 0.0f, 1.0f);
+    for (int i = 0; i < 2; ++i)
+    {
+        float side = i == 0 ? -1.0f : 1.0f;
+        pose.armX[i] = hopping ? -165.0f : -32.0f + 6.0f * beat;
+        pose.armZ[i] = hopping ? -side * 28.0f : side * 8.0f;
+        pose.legX[i] = hopping ? side * std::sin(time * 18.0f) * 24.0f : -25.0f;
+        pose.legZ[i] = hopping ? side * 32.0f : side * 62.0f;
+    }
+    if (!hopping && point > 0.0f)
+    {
+        // 오른팔(1번)을 앞 위로 들어 가리키고 손을 까딱인다.
+        pose.armX[1] = glm::mix(pose.armX[1], -128.0f + 8.0f * std::sin(time * 9.0f), point);
+        pose.armZ[1] = glm::mix(pose.armZ[1], -6.0f, point);
+    }
+    pose.tailSway = 16.0f * std::sin(time * 6.0f);
+    pose.tailStraight = hopping;
+    const float blink = std::fmod(time + 1.9f, 3.4f) < 0.12f ? 0.15f : 1.0f;
+    DrawMonkeyPosed(position, pose, point > 0.5f ? MonkeyFace::Joy : MonkeyFace::Normal, blink);
+}
+
 static void DrawMonkeyPosed(const glm::vec3 &position, const MonkeyPose &pose, MonkeyFace face, float blink)
 {
     const glm::mat4 model = MonkeyModel(position);

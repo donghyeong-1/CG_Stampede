@@ -19,6 +19,9 @@ void DrawMonkey(const glm::vec3 &position, float time, bool jumping, MonkeyFace 
 // 타이틀 장면의 원숭이(V6). comfort면 달래는 모습(앞으로 기울여 내려다보며 왼팔로 아기 머리를 천천히 쓰다듬고 걱정 표정),
 // 아니면 아기를 모두 구한 행복한 모습(활짝 웃으며 두 팔을 번쩍 들고 통통 뛴다). 앞(+Z)이 달랠 아기 쪽이다.
 void DrawMonkeyTitle(const glm::vec3 &position, float time, bool comfort);
+// 훈련장 안내자 원숭이(V6, 토끼로 플레이할 때): 탄 자세에서 앞으로 더 기울이고, pointing(0~1)만큼 오른팔을 들어 앞을 가리킨다.
+// hopping이면 옮겨 타며 뛰는 중(두 팔을 들고 다리를 벌린다).
+void DrawMonkeyGuide(const glm::vec3 &position, float time, float pointing, bool hopping);
 // 바위 장벽. 부서진 뒤에는 time 기준으로 파편이 튀고 사라진다.
 void DrawRockWall(const Obstacle &obstacle, float time);
 // 균열: 바닥이 끊긴 자리의 절벽 면과 아래쪽 불빛.
