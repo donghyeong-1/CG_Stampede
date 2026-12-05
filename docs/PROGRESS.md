@@ -92,6 +92,11 @@
 
 ## 작업 로그 (최신순)
 
+### 2026-12-05 · Claude (오케스트레이터) — 긴 배경 음악, 플레이 영상, 자막의 Gemini 검토 반영
+- 한 일: ElevenLabs로 스테이지별 음악의 셋째·넷째 부분과 기록 모드 곡 네 부분을 만들었다(`f536b8c`. 음악 API는 무료 요금제에서 여전히 막혀 효과음 생성의 반복 기능을 썼다). 작업자 V8(바로 아래 항목)의 음악 잇기·`--capture`·영상 스크립트를 병합했다(`4d6b11c`). 자막 51개를 Gemini(Antigravity Neon)가 화면 51장과 코드에 대조해 검토했고(`docs/reviews/subtitle_review_neon.md`: 꼭 고침 12, 고치면 좋음 21, 그대로 18. 사실 보정 3건: 불빛 점광원은 "최대 네 개", 표지판은 "그림"이 텍스처 사각형, 해의 움직임 표현 완화), 검토본을 `docs/video/subtitles.srt`에 반영해 자막을 다시 입혔다. 조정자가 두 문장(38번 사거리 원, 45번 새 바퀴)은 표현을 다듬었다.
+- 검증: 병합본 Release·Debug 전체 재빌드 경고 0, `--selftest` 137개, `--savetest`, `--proptest` 0, `--tracktest`, `--soundtest`(다섯 곡 A → B → C → D → A) 통과, 스테이지 1 험한 길 67.2초·3마리. 영상은 2분 58.7초, 1280×720 30fps, H.264 + AAC. 9초마다 한 장과 고친 자막 12곳의 화면을 직접 봤다.
+- 다음 에이전트 참고: 영상은 `build/video/STAMPEDE_demo.mp4`(커밋하지 않음). 자막만 고칠 때는 `docs/video/subtitles.srt`를 고치고 `python tools/make_demo_video.py subs`(구간 시각 파일 `build/video/timeline.json`이 있어야 한다. 처음부터 다시 만들려면 인자 없이 실행). 소리와 음악은 여전히 아무도 귀로 듣지 않았다.
+
 ### 2026-12-05 · Claude (작업자 V8, 작업 트리 `v4-babies`) — 긴 음악 잇기, 영상 캡처 모드, 플레이 영상과 자막
 - 한 일(항목마다 커밋·푸시): ① `479a846` 음악 부분 넷 잇기(A → B → C → D → A, 있는 부분만 0.6초 겹쳐 넘김. 덱이 곡·부분 번호를 가짐), `Music::Record`(기록 모드는 바퀴가 바뀌어도 기록 곡을 이어 감), `--soundtest`가 새 파일 15개를 "파일"로 읽고 곡마다 넘어가는 차례를 검사 ② `98ecc06` 영상 캡처 모드 `--capture <이름> [fps]`: 고정 dt(1/fps), `glReadPixels` → `_popen` ffmpeg(경로 `STAMPEDE_FFMPEG`·`--ffmpeg`) → `<이름>.mp4`, 섞개를 장치 없이 프레임마다 735표본 돌려 `<이름>.wav`. 캡처 중 자동 플레이는 타이틀 6초·선택 화면 커서 이동·인트로 끝까지·안내 종이 3초, 점프 0.45초 전부터 마우스가 대상 동물로(상태 복사본으로 예측). `--path`의 `C`(갈림길 가운데로 가서 부딪힘, 피해 뒤엔 기본 쪽), 화면 `pause-volume-demo`, 사건 시각 출력 ③ `616f0b1` `tools/make_demo_video.py`(capture → assemble → subs → review → check → clean, 전부 약 75초. 자막만 다시 입히기 `subs` 약 12초), `docs/video/subtitles.srt`(51개), `docs/video/subtitle_review_sheet.md`와 `frames/`(51장 1.6MB)
 - 영상: `build/video/STAMPEDE_demo.mp4`(커밋하지 않음) 2:58.7, 1280×720, 30fps, H.264(yuv420p) + AAC 44.1kHz 스테레오, 74.4MB. 자막 없는 본편 `build/video/STAMPEDE_demo_nosub.mp4`. 19구간: 제목 카드 → 타이틀(title-some)·선택 → 훈련장 → 스테이지 1 험한 길(카운트다운·통나무·갈아타기·도약·돌진·HUD·미니맵·표지판·꺾기·마주 오는 동물·아기 구조) → 스테이지 2 밤(불길·물 뿌리기) → 갈림길 가운데 피해·복귀 → 실패 화면 → 스테이지 3 강 → 결과 → 토끼 열림 → 토끼 훈련장 → 기록 모드(점수·묘기 안내·덤블링·춤·새 바퀴·결과) → 일시정지 소리 → title-all → 끝 카드
