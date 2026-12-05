@@ -87,6 +87,14 @@ body.push(bullet("갈림길 벽에는 표지판이 걸려 있습니다. 들소 �
                  "험한 길에는 마주 달려오는 동물과 통나무가 많으며, 그 끝에서 아기 동물 옆을 지나가면 등에 태울 수 있습니다."));
 body.push(bullet("착지에 실패하거나 장애물, 통나무, 마주 오는 동물에 부딪히면 체력을 1 잃고 가까운 안전한 자리로 돌아옵니다. 체력이 0이 되면 실패합니다."));
 body.push(h2("주요 조작 방법"));
+{
+  const full = path.join(SHOTS, "keyboard.png");
+  if (fs.existsSync(full)) {
+    body.push(new Paragraph({ children: [new ImageRun({ type: "png", data: fs.readFileSync(full), transformation: { width: 610, height: Math.round(610 * 960 / 2200) },
+                              altText: { title: "조작 키", description: "조작 키를 색으로 표시한 키보드와 마우스 그림", name: "keyboard.png" } })],
+                              alignment: AlignmentType.CENTER, spacing: { before: 100, after: 60 } }));
+  }
+}
 body.push(table([2400, 7238], [
   ["입력", "동작"],
   ["A / D (← / →)", "좌우로 이동합니다. 갈림길에서는 구간 끝에 닿는 순간 붙어 있는 쪽 길로 들어갑니다(가운데에 있으면 바위에 부딪힙니다)."],
@@ -96,6 +104,16 @@ body.push(table([2400, 7238], [
   ["P 또는 Esc", "일시정지 메뉴(계속, 다시, 스테이지, 소리)를 엽니다."],
   ["M / R / - · =", "각각 미니맵을 켜고 끄며(M), 스테이지를 다시 시작하고(R), 소리 크기를 조절합니다(- · =)."],
   ["방향키 · Enter · 마우스 클릭", "타이틀, 스테이지 선택, 결과 화면에서 메뉴를 이동하고 선택합니다."],
+]));
+
+body.push(h2("개발 환경과 실행 방법"));
+body.push(table([2400, 7238], [
+  ["항목", "내용"],
+  ["언어와 그래픽스 API", "C++17, OpenGL 3.3 Core Profile, GLSL 330(정점·프래그먼트 셰이더 한 쌍)"],
+  ["사용 라이브러리", "GLFW 3.4(창과 입력), GLEW 2.2.0(OpenGL 확장), GLM 1.0.3(벡터와 행렬), stb_image(이미지 읽기). 모두 제출물의 third_party 폴더에 들어 있습니다. 소리는 Windows의 waveOut을 직접 사용했습니다."],
+  ["빌드", "Stampede.sln을 Visual Studio 2022 이상에서 열어 x64 Release로 빌드합니다."],
+  ["실행", "제출물의 '실행파일' 폴더에서 Stampede.exe를 실행합니다(Windows 10/11 64비트). Visual C++ 런타임 DLL을 함께 넣었습니다."],
+  ["규모", "소스 68개 파일, 약 2만 줄. 스테이지 3개와 훈련장, 기록 모드, 탈 수 있는 동물 4종, 장애물 4종, 아기 동물 9종"],
 ]));
 
 // ── 2 ──

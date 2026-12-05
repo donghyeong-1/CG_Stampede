@@ -1,4 +1,4 @@
-// 발표자료(.pptx)를 만든다. 3~5분 발표 + 데모 기준 8장. 장마다 발표 대본을 슬라이드 노트에 넣는다.
+// 발표자료(.pptx)를 만든다. 3~5분 발표 + 데모 기준 10장. 장마다 발표 대본을 슬라이드 노트에 넣는다.
 // 쓰는 법: `node tools/make_slides.js <pptxgenjs 모듈이 있는 폴더> <출력 파일>`. 그림은 docs/report/shots와 assets/textures/ui를 쓴다.
 const path = require("path");
 const fs = require("fs");
@@ -43,8 +43,9 @@ function caption(slide, value, x, y, w) {
 // 1. 표지
 {
   const s = pres.addSlide({ masterName: "DARK" });
-  const full = path.join(SHOTS, "01_title.png");
-  if (fs.existsSync(full)) { s.addImage({ path: full, x: 4.3, y: 0, w: 10.0 * 0.57, h: 5.625, sizing: { type: "cover", w: 5.7, h: 5.625 }, altText: "게임 타이틀 화면" }); }
+  // 그림은 칸의 비율(5.7 : 5.625)에 맞게 미리 잘라 둔 것을 쓴다(tools/make_report_images.py). 늘이지 않는다.
+  const full = path.join(SHOTS, "cover_title.png");
+  if (fs.existsSync(full)) { s.addImage({ path: full, x: 4.3, y: 0, w: 5.7, h: 5.625, altText: "게임 타이틀 화면" }); }
   s.addText("STAMPEDE", { x: 0.5, y: 1.35, w: 3.7, h: 0.9, fontFace: FONT, fontSize: 40, bold: true, color: EMBER, isTextBox: true, margin: 0 });
   s.addText("협곡 탈출", { x: 0.5, y: 2.2, w: 3.7, h: 0.6, fontFace: FONT, fontSize: 26, bold: true, color: WHITE, isTextBox: true, margin: 0 });
   s.addText("2026-2 컴퓨터그래픽스 최종 프로젝트", { x: 0.5, y: 3.15, w: 3.7, h: 0.35, fontFace: FONT, fontSize: 13, color: "E8D9CC", isTextBox: true, margin: 0 });
@@ -86,13 +87,22 @@ function caption(slide, value, x, y, w) {
     s.addText(pair[3], { x: x + 0.2, y: 3.0, w: 1.7, h: 0.7, fontFace: FONT, fontSize: 14, color: INK, valign: "top", isTextBox: true, margin: 0 });
   });
   body(s, [
-    "A/D 이동, 마우스 조준·클릭 점프, Space 능력, Q/E 묘기로 조작합니다",
+    "맞지 않는 동물로 장애물에 닿으면 체력을 1 잃습니다",
     "다른 동물로 갈아타면 능력을 바로 다시 쓸 수 있습니다",
   ], 0.5, 4.2, 9.0, 0.9, 15);
   s.addNotes("동물은 네 종이고 장애물도 네 종입니다. 가젤은 균열을 뛰어넘고, 들소는 바위를 부수며, 코끼리는 불길을 끄고, 하마는 강을 건넙니다. 맞지 않는 동물로 장애물에 닿으면 체력을 잃습니다. 능력은 Space 키로 사용하며, 다른 동물로 갈아타면 바로 다시 쓸 수 있습니다.");
 }
 
-// 4. 갈림길과 구조
+// 조작: 쓰는 키를 색으로 칠한 키보드 그림.
+{
+  const s = pres.addSlide({ masterName: "CONTENT" });
+  s.addText("조작: 키보드와 마우스", { placeholder: "title" });
+  const full = path.join(SHOTS, "keyboard.png");
+  if (fs.existsSync(full)) { s.addImage({ path: full, x: 0.5, y: 1.25, w: 9.0, h: 9.0 * 960 / 2200, altText: "조작 키를 색으로 표시한 키보드와 마우스 그림" }); }
+  s.addNotes("조작은 키보드와 마우스를 함께 씁니다. A와 D로 좌우로 움직이고, 마우스로 다른 동물을 가리켜 왼쪽 단추를 누르면 그 동물로 점프합니다. Space는 탄 동물의 능력이고, Q와 E는 기록 모드에서 점수를 얻는 묘기입니다. P나 Esc로 일시정지 메뉴를 열 수 있습니다.");
+}
+
+// 갈림길과 구조
 {
   const s = pres.addSlide({ masterName: "CONTENT" });
   s.addText("갈림길: 험한 길의 아기 동물을 구합니다", { placeholder: "title" });
@@ -107,7 +117,26 @@ function caption(slide, value, x, y, w) {
   s.addNotes("스테이지마다 갈림길이 세 번 나옵니다. 갈림길 벽에는 표지판이 걸려 있는데, 들소 위험 표지와 우는 아기 얼굴이 있는 쪽이 험한 길입니다. 험한 길에는 마주 달려오는 들소와 통나무가 많지만, 그 끝에서 아기 동물을 구할 수 있습니다. 아홉 마리를 모두 구하면 토끼 캐릭터가 열립니다.");
 }
 
-// 5. 그래픽스 기술
+// 구현 결과: 제안서와 견준 규모, 역할.
+{
+  const s = pres.addSlide({ masterName: "CONTENT" });
+  s.addText("구현 결과: 제안서의 기능을 채우고 넓혔습니다", { placeholder: "title" });
+  const stats = [["1 → 3", "스테이지(+ 훈련장, 기록 모드)"], ["2 → 4", "탈 수 있는 동물과 장애물"], ["9", "구할 수 있는 아기 동물"]];
+  stats.forEach((stat, index) => {
+    const x = 0.5 + index * 3.07;
+    s.addText(stat[0], { x, y: 1.25, w: 2.87, h: 0.95, fontFace: FONT, fontSize: 44, bold: true, color: TERRA, isTextBox: true, margin: 0 });
+    s.addText(stat[1], { x, y: 2.2, w: 2.87, h: 0.45, fontFace: FONT, fontSize: 13, color: MUTED, valign: "top", isTextBox: true, margin: 0 });
+  });
+  body(s, [
+    "제안서의 필수 기능 6가지(카메라, 대상 선택과 점프, 능력과 충돌, 모델과 애니메이션, 조명과 바닥, HUD와 상태 전환)를 모두 완성했습니다",
+    "더한 것: 꺾이는 갈림길, 아기 동물 구조, 기록 모드와 묘기, 효과음과 음악",
+    "하지 않은 것: OBJ 모델(선택 항목), 다른 PC에서의 실행 확인",
+    "역할: 김동형은 게임 로직과 입력, 장수현은 화면과 그래픽스를 맡았습니다",
+  ], 0.5, 2.85, 9.0, 2.3, 14);
+  s.addNotes("제안서에서는 스테이지 하나, 동물 두 종, 장애물 두 종을 계획했습니다. 제안서의 필수 기능 여섯 가지를 모두 완성한 뒤, 스테이지를 세 개로, 동물과 장애물을 네 종으로 넓히고 갈림길과 아기 동물 구조, 기록 모드를 더했습니다. 선택 항목이던 OBJ 모델은 쓰지 않았습니다. 역할은 제안서대로 김동형이 게임 로직과 입력을, 장수현이 화면과 그래픽스를 맡았습니다.");
+}
+
+// 그래픽스 기술
 {
   const s = pres.addSlide({ masterName: "CONTENT" });
   s.addText("적용한 그래픽스 기술", { placeholder: "title" });
@@ -166,8 +195,8 @@ function caption(slide, value, x, y, w) {
 // 8. 데모
 {
   const s = pres.addSlide({ masterName: "DARK" });
-  const full = path.join(SHOTS, "07_night.png");
-  if (fs.existsSync(full)) { s.addImage({ path: full, x: 4.3, y: 0, w: 5.7, h: 5.625, sizing: { type: "cover", w: 5.7, h: 5.625 }, altText: "밤 스테이지 플레이 화면" }); }
+  const full = path.join(SHOTS, "cover_demo.png");
+  if (fs.existsSync(full)) { s.addImage({ path: full, x: 4.3, y: 0, w: 5.7, h: 5.625, altText: "밤 스테이지 플레이 화면" }); }
   s.addText("데모", { x: 0.5, y: 1.5, w: 3.6, h: 0.9, fontFace: FONT, fontSize: 40, bold: true, color: EMBER, isTextBox: true, margin: 0 });
   s.addText([
     { text: "스테이지 1: 갈아타기와 능력", options: { bullet: true, breakLine: true } },
