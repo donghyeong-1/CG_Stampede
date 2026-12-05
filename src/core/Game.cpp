@@ -1129,10 +1129,11 @@ static void UpdateWindowTitle()
 }
 
 // 지금 스테이지의 곡: 훈련장 = 스테이지 1 곡, 그 밖에는 바닥·하늘과 같은 기준(CurrentStage의 바닥 텍스처 번호 = 분위기:
-// 0 협곡, 1 잿빛 숲, 2 강기슭). 기록 모드는 CurrentStage가 그 바퀴의 스테이지를 주므로 바퀴가 바뀌면 그 분위기의 곡으로 넘어간다.
+// 0 협곡, 1 잿빛 숲, 2 강기슭). 기록 모드는 따로 만든 기록 모드 곡(V8)을 바퀴가 바뀌어도 끊지 않고 이어 간다.
 static Music StageMusic()
 {
-    if (gameState.playMode != PlayMode::Record && gameState.stageIndex == TUTORIAL_STAGE) { return Music::Stage1; }
+    if (gameState.playMode == PlayMode::Record) { return Music::Record; }
+    if (gameState.stageIndex == TUTORIAL_STAGE) { return Music::Stage1; }
     int mood = std::clamp(CurrentStage(gameState).floorTexture, 0, 2);
     return static_cast<Music>(static_cast<int>(Music::Stage1) + mood);
 }

@@ -24,10 +24,12 @@ void PlayBabyVoice(int kind, bool happy, float gain = 1.0f, float pitch = 1.0f);
 void SetAmbienceLevel(float level);
 
 // 배경 음악(assets/sounds/music_<이름>.wav, 끝에서 처음으로 이어 반복). 순서는 Sound.cpp의 MUSIC_FILES와 같다.
-enum class Music { Menu, Stage1, Stage2, Stage3, Count };
+// Record(V8)는 기록 모드 곡(바퀴가 바뀌어도 끊지 않고 이어 간다).
+enum class Music { Menu, Stage1, Stage2, Stage3, Record, Count };
 // 곡을 바꾼다(같은 곡이면 그대로 이어 간다). 바뀌면 약 0.6초 동안 앞 곡은 줄고 새 곡은 처음부터 커진다(크로스페이드).
-// 파일이 없으면 음악 없이 조용히 넘어간다. 둘째 부분(music_<이름>_b.wav)이 있으면 첫째 부분이 끝나기 0.6초 전부터
-// 둘째 부분으로 겹쳐 넘어가고, 둘째가 끝나면 다시 첫째로 돌아간다(A → B → A …). 없으면 첫째만 되풀이한다.
+// 파일이 없으면 음악 없이 조용히 넘어간다. 한 곡은 부분 넷까지(music_<이름>.wav, _b, _c, _d): 지금 부분이 끝나기 0.6초 전부터
+// 있는 다음 부분으로 겹쳐 넘어가고, 마지막 부분 다음은 첫째로 돌아간다(A → B → C → D → A …, 없는 부분은 건너뛴다).
+// 첫째만 있으면 첫째만 되풀이한다.
 void PlayMusic(Music music);
 // 음악 크기 배율(1 = 기본, 일시정지·안내 종이·결과 화면에서는 낮춘다). 섞개가 약 0.3초에 걸쳐 부드럽게 옮겨 간다.
 void SetMusicLevel(float level);
