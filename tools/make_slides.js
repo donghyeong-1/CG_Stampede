@@ -177,19 +177,19 @@ function caption(slide, value, x, y, w) {
 // 7. AI 활용과 검증
 {
   const s = pres.addSlide({ masterName: "CONTENT" });
-  s.addText("AI 활용: 실습 기반, 검증은 자동으로", { placeholder: "title" });
-  const stats = [["137", "창 없이 도는 자체 검증 항목"], ["3 + 1", "Claude · Codex · Gemini + ElevenLabs"], ["0", "반영 조건: 빌드 경고"]];
+  s.addText("팀의 기여와 AI 활용", { placeholder: "title" });
+  const stats = [["137", "창 없이 도는 자체 검증 항목"], ["3 + 1", "Claude · Codex · Gemini + ElevenLabs"], ["0", "최종 빌드 경고"]];
   stats.forEach((stat, index) => {
     const x = 0.5 + index * 3.07;
     s.addText(stat[0], { x, y: 1.25, w: 2.87, h: 0.95, fontFace: FONT, fontSize: 48, bold: true, color: TERRA, isTextBox: true, margin: 0 });
     s.addText(stat[1], { x, y: 2.2, w: 2.87, h: 0.5, fontFace: FONT, fontSize: 13, color: MUTED, valign: "top", isTextBox: true, margin: 0 });
   });
   body(s, [
-    "실습에서 다룬 부분은 수업에서 직접 작성한 실습 코드를 바탕으로 삼았고, 실습에 없던 부분은 AI의 도움을 크게 받았습니다",
-    "AI가 낸 결과는 자체 검증 137개와 봇의 무피해 완주를 통과해야 반영했습니다",
-    "자동 검증이 놓친 문제(소리 버그, 아기 동물 크기, 표지판 시인성)는 직접 플레이해 찾았습니다",
+    "수업의 입력·카메라·조명 원리를 적용했습니다. 팀은 조작과 동물별 능력을 정했습니다",
+    "AI는 갈림길 좌표 처리, 경로 자동 검사, 리소스 제작을 도왔습니다",
+    "팀은 직접 플레이해 표지판 위치와 아기 동물 배치를 조정했습니다",
   ], 0.5, 3.0, 9.0, 2.1, 16);
-  s.addNotes("AI는 클로드, 코덱스, 제미나이와 효과음·음악용 일레븐랩스를 사용했습니다. 셰이더, 변환, 조명, 텍스처처럼 실습에서 다룬 부분은 수업에서 직접 작성한 실습 코드를 바탕으로 삼았고, 꺾이는 길이나 소리 섞개처럼 실습에 없던 부분은 AI의 도움을 크게 받았습니다. AI가 낸 결과를 검증할 근거로 자동 검증을 먼저 만들었습니다. 창 없이 규칙을 검사하는 항목이 137개이며, 봇이 모든 경로를 피해 없이 완주해야 반영했습니다. 다만 자동 검증이 놓친 문제는 직접 플레이하며 찾았습니다.");
+  s.addNotes("수업에서 직접 작성한 실습 24의 입력·카메라와 실습 26의 퐁 조명 원리를 게임에 적용했습니다. 팀은 갈아타기 조작과 동물별 능력을 정했습니다. Claude와 Codex는 갈림길 좌표 처리와 경로 검사 등 일부 구현을 지원했고, Gemini는 화면 문구와 자막을 검토했습니다. 효과음과 음악은 ElevenLabs로 제작했습니다. 최종 자체 검증 137개를 통과했고, 표지판이 늦게 보이거나 아기 동물이 공중에 뜨는 문제는 직접 플레이해 발견한 뒤 배치를 바꿨습니다.");
 }
 
 // 8. 데모
