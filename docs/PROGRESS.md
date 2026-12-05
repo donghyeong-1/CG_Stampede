@@ -92,6 +92,12 @@
 
 ## 작업 로그 (최신순)
 
+### 2026-12-06 · Codex — 팀의 기본 구현 범위 보완
+- 한 일: 사용자가 알려 준 범위를 기준으로 동물 모델과 발 움직임, 기본 조명, 추적 카메라, 점프·착지 판정, 기본 충돌 처리를 팀의 기여로 적었다. 실습 번호와 코드 이식 중심 설명을 실제 구현과 조명 비교 사례로 교체했다.
+- 변경 파일: `tools/make_report.js`, `tools/make_slides.js`, `docs/report/STAMPEDE_최종보고서.docx`, `docs/report/STAMPEDE_발표자료.pptx`, `docs/PROGRESS.md`.
+- 검증: 생성 스크립트 구문 검사, Word 보고서 13쪽, Spaces 발표자료의 9장 본문과 발표자 노트 확인.
+- 다음 에이전트 참고: 두 문서를 제출 묶음에 넣고 유튜브 발표 영상 링크를 확인한다.
+
 ### 2026-12-06 · Codex — 최종 보고서와 발표자료의 팀 기여 및 AI 활용 정리
 - 한 일: 과제 안내서와 실습 코드를 대조해 수업에서 배운 원리와 게임에 적용한 사례를 연결했다. 팀의 조작·규칙 결정과 직접 플레이 점검, AI의 일부 구현 지원·반복 검사·리소스 제작을 구분했다. 보고서의 AI 활용 사례 5개와 발표자료 9장의 본문·발표자 노트를 맞췄다.
 - 변경 파일: `tools/make_report.js`, `tools/make_slides.js`, `docs/report/STAMPEDE_최종보고서.docx`, `docs/report/STAMPEDE_발표자료.pptx`, `docs/PROGRESS.md`.
