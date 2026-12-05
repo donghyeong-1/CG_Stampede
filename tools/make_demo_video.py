@@ -81,11 +81,11 @@ SEGMENTS = [
     ("recres", 0.3, 5.8, "bottom", "기록 결과"),
     ("pause", 0.0, 7.6, "bottom", "일시정지 메뉴와 소리 크기"),
     ("titleall", 0.3, 7.3, "top", "아홉 마리를 다 구한 타이틀"),
-    ("card:end", 0.0, 4.0, "bottom", "끝 카드: 사용한 기술"),
+    ("card:end", 0.0, 4.0, "bottom", "끝 카드: 학번과 이름"),
 ]
 
 TITLE_LINES = ["STAMPEDE", "협곡 탈출", "2026-2 컴퓨터그래픽스 최종 프로젝트", "2023180031 장수현     2023184005 김동형"]
-END_LINES = ["STAMPEDE", "C++17, OpenGL 3.3 Core, GLFW, GLEW, GLM, stb_image", "감사합니다"]
+END_LINES = ["STAMPEDE", "2023180031 장수현", "2023184005 김동형", "감사합니다"]
 
 
 def ffmpeg_exe():
@@ -171,9 +171,10 @@ def make_card(kind, path):
         draw_centered(draw, 440, TITLE_LINES[2], 40, (255, 240, 220))
         draw_centered(draw, 500, TITLE_LINES[3], 36, (230, 215, 195))
     else:
-        draw_centered(draw, 200, END_LINES[0], 110, (255, 190, 90), 5)
-        draw_centered(draw, 360, END_LINES[1], 34, (255, 240, 220))
-        draw_centered(draw, 450, END_LINES[2], 48, (255, 240, 220))
+        draw_centered(draw, 150, END_LINES[0], 110, (255, 190, 90), 5)
+        draw_centered(draw, 310, END_LINES[1], 40, (255, 240, 220))   # 학번과 이름
+        draw_centered(draw, 368, END_LINES[2], 40, (255, 240, 220))
+        draw_centered(draw, 480, END_LINES[3], 48, (255, 240, 220))
     image.save(path)
 
 
