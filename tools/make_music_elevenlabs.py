@@ -54,6 +54,28 @@ TRACKS = [
                      "126 bpm, now with a soaring wooden flute melody answered by marimba, uplifting, no vocals."),
     ("menu_b", 40, "Second section of a warm playful instrumental menu theme for a cute animal adventure game. Same ukulele and soft "
                    "hand percussion at around 100 bpm, now with a gentle whistled melody and marimba harmony, cozy, no vocals."),
+    # 셋째·넷째 부분(A → B → C → D → A …로 이어 한 바퀴가 약 100초가 되게 한다).
+    ("stage1_c", 45, "Bridge section of an energetic instrumental canyon chase theme. Hand drums drop to a lighter groove at around 132 bpm, "
+                     "plucked acoustic guitar riff and soft marimba echoes, building tension, adventurous, no vocals."),
+    ("stage1_d", 45, "Climax section of an energetic instrumental canyon chase theme. Full driving hand drums and stomps at around 132 bpm, "
+                     "bold marimba and guitar melody in unison, triumphant and fast, no vocals."),
+    ("stage2_c", 45, "Bridge section of a tense instrumental night chase theme in a smoldering forest. Sparse low toms and soft shaker at "
+                     "around 128 bpm, eerie kalimba arpeggio and deep bass drone, suspenseful, no vocals."),
+    ("stage2_d", 45, "Climax section of a tense instrumental night chase theme in a smoldering forest. Pounding tom drums and pulsing bass at "
+                     "around 128 bpm, urgent kalimba melody with a dramatic rise, no vocals."),
+    ("stage3_c", 45, "Bridge section of a hopeful instrumental dawn chase theme along a river. Light flowing hand percussion at around 126 bpm, "
+                     "gentle marimba arpeggio and airy flute notes, calm before the finale, no vocals."),
+    ("stage3_d", 45, "Climax section of a hopeful instrumental dawn chase theme along a river. Bright full percussion at around 126 bpm, "
+                     "soaring wooden flute and marimba melody, joyful and victorious, no vocals."),
+    # 기록 모드(끝없이 달리는 판): 부분이 갈수록 빨라지는 느낌으로.
+    ("record", 45, "Fast instrumental endless runner music for cartoon animals racing through a canyon. Tight driving hand drums and "
+                   "claps at around 140 bpm, catchy marimba hook, energetic and fun, no vocals."),
+    ("record_b", 45, "Second section of a fast instrumental endless runner theme. Same tight hand drums and claps at around 140 bpm, "
+                     "now with a bouncing bass line and answering xylophone melody, playful, no vocals."),
+    ("record_c", 45, "Third section of a fast instrumental endless runner theme. Drums at around 140 bpm with rolling toms, staccato "
+                     "guitar riff and rising marimba runs, building excitement, no vocals."),
+    ("record_d", 45, "Final section of a fast instrumental endless runner theme. Full intense drums and stomps at around 140 bpm, "
+                     "bold marimba and whistle melody, exhilarating peak, no vocals."),
 ]
 
 
