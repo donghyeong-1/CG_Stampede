@@ -41,6 +41,16 @@ static int showcaseView = -1;    // 0 이상이면 전시 장면(--showcase)의 
 static Trick previewTrick = Trick::None; // 검증 화면(--screen trick-*): 묘기가 끝나면 같은 묘기를 다시 시작해 언제 찍어도 보이게 한다.
 static int previewAim = 0;               // 검증 화면(--screen aim-*): 1 = 사거리 안의 동물, 2 = 사거리 밖의 동물, 3 = 빈 곳에 마우스를 둔다.
 
+// ── 영상 캡처(V8, --capture) ──
+// 사람이 보기 좋은 빠르기: 자동 플레이가 타이틀·스테이지 선택·안내 종이에서 기다리는 시간(초). 인트로는 건너뛰지 않는다.
+static constexpr float CAPTURE_TITLE_TIME = 6.0f;
+static constexpr float CAPTURE_SELECT_STEP = 1.4f; // 스테이지 선택: 스테이지 카드 → 캐릭터 판 → 스테이지 카드, 한 칸에 이만큼.
+static constexpr float CAPTURE_PANEL_TIME = 3.0f;
+static constexpr float CAPTURE_AIM_AHEAD = 0.45f;  // 봇이 점프하기 이만큼 전부터 마우스를 대상 동물 쪽으로 옮긴다.
+static bool captureRun = false;
+static bool volumeDemo = false;  // 검증 화면 pause-volume-demo: 일시정지 메뉴의 "소리"를 차례로 눌러 크기 단계를 한 바퀴 돌린다.
+static int volumeDemoSteps = 0;
+
 // ── 화면 흐름 ──
 // 종류가 type인 장애물 중 consumed가 된 것의 수(바위 = 부서짐, 불길 장벽 = 꺼짐).
 static int ConsumedObstacles(ObstacleType type)
@@ -572,6 +582,12 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
         gameState.save.volume = 1;
         volumeBadgeLeft = 1.0e9f;
     }
+    if (screen == "pause-volume-demo") // 영상용(V8): 일시정지 메뉴에서 "소리"를 1.3초마다 눌러 크게 → 보통 → 작게 → 끔 → 크게.
+    {
+        gameState.paused = true;
+        gameState.save.volume = 0;
+        volumeDemo = true;
+    }
     if (screen == "volume") // 플레이 화면 위쪽 스피커 판(작게 = 한 칸)이 계속 떠 있게.
     {
         gameState.save.volume = 2;
@@ -661,9 +677,16 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     autoStage = options.stage >= 0 ? options.stage : 0;
     SetAutoPlayPath(options.path.c_str()); // 봇이 갈림길에서 고를 방향(비어 있으면 탄 동물에 맞는 쪽).
     SetAutoPlayTricks(options.tricks);
-    SetSoundMuted(autoPlay || !options.screen.empty()); // 자동 플레이와 화면 지정(찍기용) 실행은 소리를 끈다.
+    captureRun = options.capture;
+    SetSoundOffline(captureRun); // 영상 캡처는 장치를 열지 않고 프레임마다 섞어 WAV로 쓴다(main.cpp).
+    SetSoundMuted(!captureRun && (autoPlay || !options.screen.empty())); // 자동 플레이와 화면 지정(찍기용) 실행은 소리를 끈다(캡처는 켠다).
     glfwGetFramebufferSize(window, &gameState.framebufferWidth, &gameState.framebufferHeight);
-    RefreshMousePosition(window);
+    if (captureRun) // 실제 마우스 대신 화면 가운데 조금 위에서 시작한다.
+    {
+        gameState.mouseX = gameState.framebufferWidth * 0.5f;
+        gameState.mouseY = gameState.framebufferHeight * 0.42f;
+    }
+    else { RefreshMousePosition(window); }
     if (saveEnabled) { ReadSaveFile(ExecutableFolder() / SAVE_FILE, gameState.save); } // 없거나 깨졌으면 처음 상태.
     ApplyVolume(); // 저장해 둔 소리 크기 단계(없으면 크게).
     gameState.character = options.character.value_or(gameState.save.character);
@@ -715,7 +738,7 @@ static bool IsConfirmKey(int key)
 
 void KeyCallback(GLFWwindow *window, int key, int, int action, int)
 {
-    if (action != GLFW_PRESS) { return; }
+    if (action != GLFW_PRESS || captureRun) { return; } // 영상 캡처 중에는 실제 키보드를 받지 않는다.
     // 소리 크기는 어느 화면에서나: - 키(숫자판 -) 한 단계 작게, = 키(숫자판 +) 한 단계 크게.
     if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)
     {
@@ -774,7 +797,7 @@ void KeyCallback(GLFWwindow *window, int key, int, int action, int)
 
 void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
 {
-    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) { return; }
+    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS || captureRun) { return; } // 영상 캡처 중에는 실제 마우스를 받지 않는다.
     RefreshMousePosition(window);
     // 메뉴 화면: 클릭한 항목을 고르고 실행한다(그리기와 같은 사각형으로 판정).
     Menu menu = CurrentMenu(gameState);
@@ -809,6 +832,7 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int)
 
 void CursorPosCallback(GLFWwindow *window, double x, double y)
 {
+    if (captureRun) { return; }
     UpdateMousePosition(window, x, y);
 
     // 메뉴 항목을 가리키면 그 항목으로 커서를 옮긴다(키보드 커서와 같은 강조를 쓴다).
@@ -826,11 +850,12 @@ void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
     glViewport(0, 0, width, height);
     gameState.framebufferWidth = std::max(width, 1);
     gameState.framebufferHeight = std::max(height, 1);
-    RefreshMousePosition(window);
+    if (!captureRun) { RefreshMousePosition(window); }
 }
 
 void InputProcess(GLFWwindow *window, float)
 {
+    if (captureRun) { return; } // 영상 캡처: 조향은 자동 플레이만 한다.
     float steer = 0.0f;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) { steer -= 1.0f; }
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) { steer += 1.0f; }
@@ -880,6 +905,31 @@ static void UpdateCreatureSounds(const WatchState &before, const WatchState &now
     }
 }
 
+// 영상 캡처(V8): 자막 시각을 맞추도록 사건이 난 시각(실행 뒤 초)을 출력한다. 출력만 하고 상태는 바꾸지 않는다.
+static void TraceCaptureEvents(const WatchState &before, const WatchState &now)
+{
+    static bool panelWasOpen = false;
+    auto event = [](const std::string &name) { std::cout << "event " << name << " at " << elapsed << "s" << std::endl; };
+    const PlayerState &p = now.player, &b = before.player;
+    if (p.isJumping && !b.isJumping) { event("jump"); }
+    if (p.mountedAnimalId >= 0 && b.mountedAnimalId < 0 && b.isJumping) { event("land"); }
+    if (const Animal *mount = FindAnimal(gameState, p.mountedAnimalId); mount && p.abilityActive && !b.abilityActive)
+    {
+        event("ability-" + std::to_string(static_cast<int>(mount->type)));
+    }
+    if (now.rescues > before.rescues) { event("rescue"); }
+    if (now.oncomersAwake > before.oncomersAwake) { event("oncomer"); }
+    if (p.respawnTimer > 0.0f && b.respawnTimer <= 0.0f) { event("hurt"); }
+    if (p.respawnTimer <= 0.0f && b.respawnTimer > 0.0f) { event("respawn"); }
+    if (p.trick != Trick::None && b.trick == Trick::None) { event("trick"); }
+    if (now.brokenRocks > before.brokenRocks) { event("rock-break"); }
+    if (now.brokenLogs > before.brokenLogs) { event("log-break"); }
+    if (now.outFires > before.outFires) { event("fire-out"); }
+    if (now.inRiver != before.inRiver) { event(now.inRiver ? "river-in" : "river-out"); }
+    if (gameState.tutorial.panelOpen != panelWasOpen) { event(gameState.tutorial.panelOpen ? "panel-open" : "panel-close"); }
+    panelWasOpen = gameState.tutorial.panelOpen;
+}
+
 static void StartShake(float time, float power)
 {
     shakeLeft = time;
@@ -897,6 +947,7 @@ static void UpdatePlaying(float dt)
 
     const WatchState now = Watch();
     watched = now;
+    if (captureRun) { TraceCaptureEvents(before, now); }
     // 갈림길을 지나 구간이 바뀐 순간: 규칙이 고른 길의 장애물로 바꿔 놓았으므로 바닥의 빈 자리(균열·강)와 구조물·불 위치를
     // 다시 만든다(효과 조각은 지우지 않는다).
     if (now.legIndex != before.legIndex && now.lap == before.lap) // 바퀴가 넘어간 순간은 아래에서 따로 다시 만든다.
@@ -1054,8 +1105,112 @@ static void UpdateIntro(float dt)
 }
 
 // 자동 플레이(검증용): 메뉴는 그 항목에 커서를 두고 고르며, 인트로·안내 패널은 잠깐 보여 준 뒤 넘긴다.
+// 영상 캡처의 자동 플레이(V8): 사람이 보기 좋은 빠르기로 넘긴다. 타이틀은 CAPTURE_TITLE_TIME 동안 보여 주고, 스테이지 선택은
+// 스테이지 카드 → 지금 캐릭터 판 → 스테이지 카드로 커서를 옮긴 뒤 들어가며, 인트로(소개 카드·3·2·1)는 끝까지, 안내 종이는
+// CAPTURE_PANEL_TIME 동안 보여 준 뒤 닫는다. 처리했으면 true(그 밖의 화면은 보통 자동 플레이와 같다).
+static bool UpdateCaptureAutoPlay()
+{
+    switch (gameState.mode)
+    {
+    case GameMode::Title:
+        if (screenTime > CAPTURE_TITLE_TIME)
+        {
+            gameState.menuCursor = 1; // "스테이지 선택"
+            ActivateMenuItem(CurrentMenu(gameState).items[1]);
+        }
+        return true;
+    case GameMode::StageSelect:
+    {
+        int stageCursor = std::min(autoStage, PLAY_STAGE_COUNT), characterCursor = stageCursor;
+        Menu menu = CurrentMenu(gameState);
+        for (int i = 0; i < menu.count; ++i)
+        {
+            if (menu.items[i].action == MenuAction::SelectCharacter && menu.items[i].character == gameState.character) { characterCursor = i; }
+        }
+        int step = static_cast<int>(screenTime / CAPTURE_SELECT_STEP);
+        int cursor = step == 1 ? characterCursor : stageCursor;
+        if (cursor != gameState.menuCursor && screenTime > 0.1f) { PlaySfx(Sfx::MenuMove); }
+        gameState.menuCursor = cursor;
+        if (step >= 3)
+        {
+            PlaySfx(Sfx::MenuSelect);
+            EnterIntro(autoStage, INTRO_TIME + COUNTDOWN_TIME); // 검증용이라 잠김은 무시한다.
+        }
+        return true;
+    }
+    case GameMode::Intro: return true; // 인트로는 저절로 끝난다.
+    case GameMode::Playing:
+        if (gameState.tutorial.panelOpen)
+        {
+            if (panelTime > CAPTURE_PANEL_TIME)
+            {
+                CloseTutorialPanel(gameState);
+                PlaySfx(Sfx::MenuSelect);
+            }
+            return true; // 종이가 떠 있는 동안에는 봇도 기다린다.
+        }
+        return false;
+    default: return false;
+    }
+}
+
+// 영상 캡처: 봇이 CAPTURE_AIM_AHEAD초 안에 점프할 동물을 미리 알아낸다. 지금 상태를 복사해 봇과 규칙을 같은 dt로 돌려 볼 뿐
+// 진짜 상태와 봇의 판단은 바꾸지 않는다(화면의 마우스 좌표만 옮긴다). 점프 중이면 그 대상, 없으면 -1.
+static int PredictBotJump(float dt)
+{
+    if (gameState.player.isJumping) { return gameState.player.jumpTargetId; }
+    GameState ahead = gameState;
+    for (float t = 0.0f; t < CAPTURE_AIM_AHEAD && dt > 0.0f; t += dt)
+    {
+        if (ahead.mode != GameMode::Playing || ahead.paused || ahead.tutorial.panelOpen) { break; }
+        AutoPlayStep(ahead);
+        if (ahead.player.isJumping) { return ahead.player.jumpTargetId; }
+        StepSimulation(ahead, dt);
+    }
+    return -1;
+}
+
+// 영상 캡처: 마우스를 점프할 동물의 등 쪽으로 부드럽게 옮기고(조준 원·강조가 화면에 보인다), 대상이 없으면 화면 가운데 조금 위로 천천히 돌아온다.
+static void UpdateCaptureAim(float dt)
+{
+    glm::vec2 goal(gameState.framebufferWidth * 0.5f, gameState.framebufferHeight * 0.42f);
+    float rate = 2.5f;
+    int target = PredictBotJump(dt);
+    const Animal *animal = target >= 0 ? FindAnimal(gameState, target) : nullptr;
+    glm::vec2 point;
+    if (animal && AnimalScreenPoint(gameState, *animal, point))
+    {
+        goal = point;
+        rate = 11.0f; // 약 0.4초면 거의 다 옮겨 간다.
+    }
+    float k = 1.0f - std::exp(-rate * dt);
+    gameState.mouseX += (goal.x - gameState.mouseX) * k;
+    gameState.mouseY += (goal.y - gameState.mouseY) * k;
+}
+
+// 영상 캡처(pause-volume-demo): 1초 뒤 커서를 "소리"에 두고, 1.3초마다 한 번씩 눌러 네 단계를 한 바퀴 돈다.
+static void UpdateVolumeDemo()
+{
+    if (!gameState.paused || volumeDemoSteps >= VOLUME_STEP_COUNT) { return; }
+    Menu menu = CurrentMenu(gameState);
+    int volumeItem = -1;
+    for (int i = 0; i < menu.count; ++i) { volumeItem = menu.items[i].action == MenuAction::Volume ? i : volumeItem; }
+    if (volumeItem < 0 || screenTime < 1.0f) { return; }
+    if (gameState.menuCursor != volumeItem)
+    {
+        gameState.menuCursor = volumeItem;
+        PlaySfx(Sfx::MenuMove);
+    }
+    if (screenTime >= 2.2f + 1.3f * static_cast<float>(volumeDemoSteps))
+    {
+        ++volumeDemoSteps;
+        ActivateMenuItem(menu.items[volumeItem]);
+    }
+}
+
 static void UpdateAutoPlay()
 {
+    if (captureRun && UpdateCaptureAutoPlay()) { return; }
     switch (gameState.mode)
     {
     case GameMode::Title:
@@ -1219,6 +1374,8 @@ void Update(float dt)
     // 조준 강조와 클릭은 그리기와 같은 카메라를 사용한다. 흔들림을 적용한 뒤 대상을 고른다.
     gameState.hoveredAnimalId = -1;
     if (previewAim != 0 && gameState.mode == GameMode::Playing) { UpdatePreviewAim(); }
+    if (captureRun && autoPlay && gameState.mode == GameMode::Playing && !gameState.paused) { UpdateCaptureAim(dt); }
+    if (volumeDemo) { UpdateVolumeDemo(); }
     if (gameState.mode == GameMode::Playing && !gameState.paused && !gameState.tutorial.panelOpen &&
         !gameState.player.isJumping && gameState.player.respawnTimer <= 0.0f)
     {

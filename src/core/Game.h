@@ -19,6 +19,8 @@ struct LaunchOptions
     std::optional<unsigned int> recordSeed; // 생략하면 매번 새 길을 뽑는다.
     std::optional<Character> character;    // --character: 검증용 캐릭터 선택.
     bool verification = false; // 검증 실행에서는 실제 진행 파일을 건드리지 않는다.
+    bool capture = false;      // --capture(V8 영상 캡처): 소리를 켜되 장치 없이 섞고, 실제 마우스·키보드를 무시하며,
+                               // 자동 플레이는 사람이 보기 좋은 빠르기로 메뉴를 넘기고 점프할 동물을 미리 조준한다.
 };
 
 // 셰이더·버퍼·텍스처를 만든 뒤 한 번 호출한다. 저장 파일을 읽고 타이틀 화면(또는 옵션의 화면)으로 둔다.

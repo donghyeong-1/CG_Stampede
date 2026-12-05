@@ -62,6 +62,8 @@ static int AutoPlayForkTurn(const GameState &state, AnimalType mountType)
     {
         if (autoPlayPath[leg] == 'L') { return -1; }
         if (autoPlayPath[leg] == 'R') { return 1; }
+        // C(영상용 V8): 아직 피해를 받지 않았으면 가운데로 가서 갈림길 바위에 부딪힌다(피해와 복귀를 보여 준다). 그 뒤에는 기본 쪽.
+        if (autoPlayPath[leg] == 'C' && state.player.hp >= StartHp(state)) { return 0; }
     }
     ObstacleType left, right;
     bool leftMatches = NextForkObstacle(state, -1, left) && CounterAnimal(left) == mountType;
@@ -347,7 +349,12 @@ void AutoPlayStep(GameState &state)
         {
             int turn = AutoPlayForkTurn(state, mount->type);
             float side = mount->position.x * STEER_RIGHT_SIGN * static_cast<float>(turn);
-            if (side < FORK_CENTER_HALF + 0.7f) { player.steerInput = static_cast<float>(turn); }
+            if (turn == 0) // 가운데로(x = 0 쪽으로) 간다. x 이동 = steerInput × STEER_RIGHT_SIGN.
+            {
+                float toward = std::abs(mount->position.x) > 0.1f ? (mount->position.x > 0.0f ? -1.0f : 1.0f) : 0.0f;
+                player.steerInput = toward * STEER_RIGHT_SIGN;
+            }
+            else if (side < FORK_CENTER_HALF + 0.7f) { player.steerInput = static_cast<float>(turn); }
         }
         return;
     }

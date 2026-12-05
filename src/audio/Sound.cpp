@@ -433,9 +433,11 @@ static void MixThreadMain()
 }
 
 // 장치를 열고(22050Hz, 16비트, 모노) 버퍼를 모두 채워 넘긴 뒤 섞개 스레드를 띄운다. 이미 열었거나 실패했으면 그대로.
+static bool offlineMix = false; // 영상 캡처: 장치 없이 MixOffline으로만 섞는다.
+
 static bool OpenDevice()
 {
-    if (device) { return true; }
+    if (device || offlineMix) { return true; }
     if (deviceFailed) { return false; }
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
@@ -646,6 +648,20 @@ void SetSoundMuted(bool value)
 void ShutdownSound()
 {
     CloseDevice();
+}
+
+void SetSoundOffline(bool offline)
+{
+    offlineMix = offline;
+}
+
+void MixOffline(std::vector<short> &out, int count)
+{
+    if (count <= 0) { return; }
+    size_t at = out.size();
+    out.resize(at + static_cast<size_t>(count));
+    std::lock_guard<std::mutex> guard(mixLock);
+    MixBlock(out.data() + at, count);
 }
 
 // ── --soundtest ──
