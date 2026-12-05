@@ -14,6 +14,7 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v4.md` 통합(W0 공용 상태 완료), 병합·검증 | `docs/PROGRESS.md`, `plan_v4.md`, `AGENTS.md`, `src/core/GameState.h`, 병합 시 공용 파일 | 2026-12-04 |
+| Claude 작업자 V8 (작업 트리 `v4-babies`) | 긴 배경 음악 잇기(A → B → C → D, 기록 모드 곡), 영상 캡처 모드(`--capture`), 모든 기능을 보여 주는 플레이 영상과 자막(`tools/make_demo_video.py`, `docs/video/`) | `src/audio/`, `src/core/Game.cpp`, `src/main.cpp`, `src/logic/AutoPlay.*`, `tools/`, `docs/video/` | 2026-12-05 |
 
 ## 다음 할 일
 
