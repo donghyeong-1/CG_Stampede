@@ -2,6 +2,7 @@
 // 여러 소리가 겹쳐 나도록 Windows의 waveOut으로 작은 섞개(mixer)를 돌린다: 버퍼 몇 개를 돌려 가며 채워 장치에 넘기고,
 // 채울 때 지금 나는 소리(최대 MAX_VOICES개)를 더한 뒤 넘치는 부분을 부드럽게 눌러 깨지지 않게 한다(docs/IMPLEMENTATION_NOTES.md).
 #pragma once
+#include <vector>
 
 // 순서는 Sound.cpp의 SOUND_FILES(파일 이름)·크기 표와 같다.
 enum class Sfx
@@ -24,10 +25,12 @@ void PlayBabyVoice(int kind, bool happy, float gain = 1.0f, float pitch = 1.0f);
 void SetAmbienceLevel(float level);
 
 // 배경 음악(assets/sounds/music_<이름>.wav, 끝에서 처음으로 이어 반복). 순서는 Sound.cpp의 MUSIC_FILES와 같다.
-enum class Music { Menu, Stage1, Stage2, Stage3, Count };
+// Record(V8)는 기록 모드 곡(바퀴가 바뀌어도 끊지 않고 이어 간다).
+enum class Music { Menu, Stage1, Stage2, Stage3, Record, Count };
 // 곡을 바꾼다(같은 곡이면 그대로 이어 간다). 바뀌면 약 0.6초 동안 앞 곡은 줄고 새 곡은 처음부터 커진다(크로스페이드).
-// 파일이 없으면 음악 없이 조용히 넘어간다. 둘째 부분(music_<이름>_b.wav)이 있으면 첫째 부분이 끝나기 0.6초 전부터
-// 둘째 부분으로 겹쳐 넘어가고, 둘째가 끝나면 다시 첫째로 돌아간다(A → B → A …). 없으면 첫째만 되풀이한다.
+// 파일이 없으면 음악 없이 조용히 넘어간다. 한 곡은 부분 넷까지(music_<이름>.wav, _b, _c, _d): 지금 부분이 끝나기 0.6초 전부터
+// 있는 다음 부분으로 겹쳐 넘어가고, 마지막 부분 다음은 첫째로 돌아간다(A → B → C → D → A …, 없는 부분은 건너뛴다).
+// 첫째만 있으면 첫째만 되풀이한다.
 void PlayMusic(Music music);
 // 음악 크기 배율(1 = 기본, 일시정지·안내 종이·결과 화면에서는 낮춘다). 섞개가 약 0.3초에 걸쳐 부드럽게 옮겨 간다.
 void SetMusicLevel(float level);
@@ -37,6 +40,11 @@ void SetSoundMuted(bool muted);
 void SetMasterVolume(float volume);
 // 프로그램을 끝낼 때 한 번: 섞개 스레드를 멈추고 장치를 닫는다.
 void ShutdownSound();
+// 영상 캡처(V8, --capture): 켜면 소리 장치를 열지 않고(스피커로 내지 않는다), 섞개는 MixOffline을 부를 때만 돈다.
+void SetSoundOffline(bool offline);
+// 영상 캡처: 섞개로 표본 count개(22,050Hz, 16비트 모노)를 만들어 out 뒤에 붙인다. 프레임마다 22050 / fps개씩 부른다.
+void MixOffline(std::vector<short> &out, int count);
+constexpr int SOUND_SAMPLE_RATE = 22050; // 섞개 표본율(Hz). Sound.cpp의 SAMPLE_RATE와 같다.
 // --soundtest: 창 없이 모든 소리와 음악을 불러(파일 / 합성 / 없음) 길이·최대 진폭을 출력하고, 효과음 전부 + 주변음 + 음악
 // (곡을 바꾸는 크로스페이드 포함)을 함께 섞어 넘치지 않는지 본 뒤, 섞개를 소리 없이 2초 돌려 닫는다. 실패 수를 반환.
 int RunSoundTest();

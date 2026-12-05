@@ -14,7 +14,6 @@
 | 에이전트 | 작업 | 건드리는 파일 | 시작일 |
 |---|---|---|---|
 | Claude(오케스트레이터) | `plan_v4.md` 통합(W0 공용 상태 완료), 병합·검증 | `docs/PROGRESS.md`, `plan_v4.md`, `AGENTS.md`, `src/core/GameState.h`, 병합 시 공용 파일 | 2026-12-04 |
-| Claude 작업자 V8 (작업 트리 `v4-babies`) | 긴 배경 음악 잇기(A → B → C → D, 기록 모드 곡), 영상 캡처 모드(`--capture`), 모든 기능을 보여 주는 플레이 영상과 자막(`tools/make_demo_video.py`, `docs/video/`) | `src/audio/`, `src/core/Game.cpp`, `src/main.cpp`, `src/logic/AutoPlay.*`, `tools/`, `docs/video/` | 2026-12-05 |
 
 ## 다음 할 일
 
@@ -92,6 +91,13 @@
 | 2026-12-05 | 구할 아기 동물은 아홉 자리에 아홉 종(가젤·들소·코끼리·하마·사자·얼룩말·기린·코뿔소·미어캣)으로 한다. 타이틀에는 원숭이와 아홉 마리가 모두 나오고 저장에 따라 울거나 웃으며 춤춘다. 훈련장의 안내자는 플레이어 뒤에 함께 탄다. | 사용자가 직접 플레이한 뒤 지시했다. 새 5종의 종류는 조정자가 골랐다. |
 
 ## 작업 로그 (최신순)
+
+### 2026-12-05 · Claude (작업자 V8, 작업 트리 `v4-babies`) — 긴 음악 잇기, 영상 캡처 모드, 플레이 영상과 자막
+- 한 일(항목마다 커밋·푸시): ① `479a846` 음악 부분 넷 잇기(A → B → C → D → A, 있는 부분만 0.6초 겹쳐 넘김. 덱이 곡·부분 번호를 가짐), `Music::Record`(기록 모드는 바퀴가 바뀌어도 기록 곡을 이어 감), `--soundtest`가 새 파일 15개를 "파일"로 읽고 곡마다 넘어가는 차례를 검사 ② `98ecc06` 영상 캡처 모드 `--capture <이름> [fps]`: 고정 dt(1/fps), `glReadPixels` → `_popen` ffmpeg(경로 `STAMPEDE_FFMPEG`·`--ffmpeg`) → `<이름>.mp4`, 섞개를 장치 없이 프레임마다 735표본 돌려 `<이름>.wav`. 캡처 중 자동 플레이는 타이틀 6초·선택 화면 커서 이동·인트로 끝까지·안내 종이 3초, 점프 0.45초 전부터 마우스가 대상 동물로(상태 복사본으로 예측). `--path`의 `C`(갈림길 가운데로 가서 부딪힘, 피해 뒤엔 기본 쪽), 화면 `pause-volume-demo`, 사건 시각 출력 ③ `616f0b1` `tools/make_demo_video.py`(capture → assemble → subs → review → check → clean, 전부 약 75초. 자막만 다시 입히기 `subs` 약 12초), `docs/video/subtitles.srt`(51개), `docs/video/subtitle_review_sheet.md`와 `frames/`(51장 1.6MB)
+- 영상: `build/video/STAMPEDE_demo.mp4`(커밋하지 않음) 2:58.7, 1280×720, 30fps, H.264(yuv420p) + AAC 44.1kHz 스테레오, 74.4MB. 자막 없는 본편 `build/video/STAMPEDE_demo_nosub.mp4`. 19구간: 제목 카드 → 타이틀(title-some)·선택 → 훈련장 → 스테이지 1 험한 길(카운트다운·통나무·갈아타기·도약·돌진·HUD·미니맵·표지판·꺾기·마주 오는 동물·아기 구조) → 스테이지 2 밤(불길·물 뿌리기) → 갈림길 가운데 피해·복귀 → 실패 화면 → 스테이지 3 강 → 결과 → 토끼 열림 → 토끼 훈련장 → 기록 모드(점수·묘기 안내·덤블링·춤·새 바퀴·결과) → 일시정지 소리 → title-all → 끝 카드
+- 변경 파일: `src/audio/Sound.*`, `src/core/Game.*`, `src/main.cpp`, `src/logic/AutoPlay.cpp`, `tools/make_demo_video.py`, `docs/video/`, `docs/IMPLEMENTATION_NOTES.md`(V8 음악, V8 캡처), `AGENTS.md`(검증 줄)
+- 검증: Release·Debug 전체 재빌드 경고 0. `--selftest` 137개 실패 0(Release·Debug), `--savetest`, `--proptest` 0, `--tracktest`, `--soundtest` 통과. `--autoplay --stage 1 --path hard` 67.19초·체력 3·3마리(캡처 모드로도 67.21초). 영상은 ffmpeg로 길이·해상도·프레임률·소리 트랙 확인, 10초마다 한 장과 자막 51개 시점의 화면을 직접 봄(빈 화면·깨진 프레임·HUD를 가리는 자막 없음). 소리는 파형으로만: 섞은 최대 진폭 0.880, 인코딩 뒤 최대 -4.0dB, 무음은 일시정지 "끔" 단계(2:45)뿐
+- 다음 에이전트 참고: 자막 검토(Gemini)에서 고칠 문장이 오면 `docs/video/subtitles.srt`만 고치고 `python tools/make_demo_video.py subs` → `review`(본편은 `build/video/`에 남아 있다. 없으면 `python tools/make_demo_video.py`로 전부 다시 만든다). 첫 점프는 놀이가 시작되는 첫 프레임이라 조준 원이 보이지 않는다(뒤의 점프 세 번은 보임). 소리·음악은 귀로 듣지 않았다.
 
 ### 2026-12-05 · Claude (오케스트레이터) — 보고서(실행 화면 포함), 발표자료, README, 제출 묶음
 - 한 일: 최종 보고서에 실행 화면 10장을 넣어 다시 만들었다(10쪽, `docs/report/STAMPEDE_최종보고서.docx`, 생성 `tools/make_report.js`). 발표자료 8장을 만들었다(`docs/report/STAMPEDE_발표자료.pptx`, 생성 `tools/make_slides.js`. 장마다 발표 대본이 슬라이드 노트에 있다). `README.md`를 썼다. 제출 묶음을 만드는 `tools/make_submission.py`를 썼다(결과 `build/submit/STAMPEDE_제출.zip`, 34.7MB. 확인용 그림·원본 소리·`.env`·저장 파일은 빼고, 실행 파일 폴더에 Visual C++ 런타임 DLL 세 개를 함께 넣는다).
