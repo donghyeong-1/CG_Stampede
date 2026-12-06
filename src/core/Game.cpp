@@ -186,8 +186,12 @@ static void SetMode(GameMode mode)
     gameState.paused = false;
 }
 
-static void EnterTitle()
+// 타이틀로 간다. 타이틀의 무리(원숭이와 아기 동물)는 스테이지 1의 출발점에 서 있고 카메라도 그 자리를 본다.
+// 다른 스테이지나 훈련장, 기록 모드를 하다가 돌아오면 플레이어가 길 어딘가에 있어 무리가 화면 밖에 놓이므로,
+// 스테이지 1의 장면을 다시 만든다(저장 내용과 고른 캐릭터는 그대로다).
+static void EnterTitle(bool rebuildWorld = true)
 {
+    if (rebuildWorld) { ResetStage(0); }
     SetMode(GameMode::Title);
 }
 
@@ -528,6 +532,14 @@ static void ShowTestScreen(const std::string &screen, int stageIndex, unsigned i
 {
     // 타이틀의 아홉 친구(V6): 저장 파일은 건드리지 않고 메모리의 값만 바꾼다. title = title-none(0마리).
     if (screen == "title" || screen == "title-none") { gameState.save = SaveData{}; return; }
+    if (screen == "title-return") // 훈련장을 하다가 타이틀로 돌아온 경우(무리가 화면에 그대로 보여야 한다).
+    {
+        gameState.save = SaveData{};
+        ResetStage(TUTORIAL_STAGE);
+        gameState.player.position.z += 30.0f; // 길을 얼마간 달린 뒤.
+        EnterTitle();
+        return;
+    }
     if (screen == "title-some") // 스테이지 1의 셋 + 스테이지 2의 하나.
     {
         gameState.save = SaveData{};
@@ -696,7 +708,7 @@ void InitGame(GLFWwindow *window, const LaunchOptions &options)
     }
 
     ResetStage(autoStage); // 타이틀 뒤에 보일 장면을 미리 구성.
-    EnterTitle();
+    EnterTitle(false);     // 방금 만든 장면을 그대로 쓴다(검증용 --stage로 고른 장면 포함).
     if (!options.screen.empty()) { ShowTestScreen(options.screen, autoStage, options.recordSeed.value_or(7u)); }
     else if (options.record)
     {
