@@ -50,6 +50,24 @@ def find_runtime_dlls():
     return found
 
 
+def game_readme():
+    """게임만 담는 묶음용 README: 묶음에 없는 폴더(docs, tools)와 개발 문서를 가리키는 줄을 뺀다."""
+    out = []
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as file:
+        for line in file.read().split("
+"):
+            if line.startswith("| `docs`"):
+                continue
+            line = line.replace(" 자세한 목록은 `AGENTS.md`.", "")
+            line = line.replace("(`tools/make_sfx_elevenlabs.py`, `tools/make_music_elevenlabs.py`)", "")
+            line = line.replace("스크립트로 그렸다(`tools/`).", "스크립트로 그렸다.")
+            if line.startswith("- 코드 작성에 AI 에이전트"):
+                line = "- AI 활용 내역은 최종 보고서에 적었다."
+            out.append(line)
+    return "
+".join(out)
+
+
 def main():
     game_only = "--game-only" in sys.argv
     out = os.path.join(ROOT, "build", "submit", "STAMPEDE_게임.zip") if game_only else OUT
@@ -66,7 +84,9 @@ def main():
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for name in root_files:
             full = os.path.join(ROOT, name)
-            if os.path.isfile(full):
+            if game_only and name == "README.md":
+                archive.writestr("%s/README.md" % TOP, game_readme())
+            elif os.path.isfile(full):
                 archive.write(full, "%s/%s" % (TOP, name))
         for folder in folders:
             print("  %-12s %d개" % (folder, add_folder(archive, folder, folder)))
