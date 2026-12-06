@@ -79,12 +79,13 @@ def main():
         # 실행 파일: 실행에 필요한 것만(중간 파일과 저장 파일은 뺀다).
         archive.write(os.path.join(release, "Stampede.exe"), "%s/실행파일/Stampede.exe" % TOP)
         archive.write(os.path.join(release, "glew32.dll"), "%s/실행파일/glew32.dll" % TOP)
+        # 리소스는 실행 폴더가 아니라 저장소의 원본에서 넣는다(실행 폴더에는 예전 빌드가 남긴 안 쓰는 파일이 있을 수 있다).
         for sub in ("assets", "shaders"):
-            for base, dirs, files in os.walk(os.path.join(release, sub)):
+            for base, dirs, files in os.walk(os.path.join(ROOT, sub)):
                 dirs[:] = [d for d in dirs if d not in SKIP_PARTS]
                 for name in files:
                     full = os.path.join(base, name)
-                    archive.write(full, "%s/실행파일/%s" % (TOP, os.path.relpath(full, release).replace("\\", "/")))
+                    archive.write(full, "%s/실행파일/%s" % (TOP, os.path.relpath(full, ROOT).replace("\\", "/")))
         dlls = find_runtime_dlls()
         for full in dlls:
             archive.write(full, "%s/실행파일/%s" % (TOP, os.path.basename(full)))
