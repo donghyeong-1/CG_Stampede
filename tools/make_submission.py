@@ -2,7 +2,8 @@
 """e-class 제출용 압축 파일을 만든다(과제 안내서: 보고서, 발표자료, 프로젝트 파일, Release 실행 파일).
 
 쓰는 법 (저장소 폴더에서, Release 빌드를 마친 뒤):
-    python tools/make_submission.py
+    python tools/make_submission.py              # 보고서·발표자료까지 한 묶음
+    python tools/make_submission.py --game-only  # 게임만(소스·리소스·솔루션·실행 파일). 문서는 따로 낼 때
 
 결과: build/submit/STAMPEDE_제출.zip
 넣는 것: 솔루션·프로젝트 파일, src, shaders, assets, third_party, tools, README와 설명 문서,
@@ -50,22 +51,27 @@ def find_runtime_dlls():
 
 
 def main():
+    game_only = "--game-only" in sys.argv
+    out = os.path.join(ROOT, "build", "submit", "STAMPEDE_게임.zip") if game_only else OUT
     release = os.path.join(ROOT, "bin", "Release")
     if not os.path.isfile(os.path.join(release, "Stampede.exe")):
         print("bin/Release/Stampede.exe가 없다. 먼저 Release로 빌드한다.")
         return 1
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    if os.path.isfile(OUT):
-        os.remove(OUT)
-    with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for name in ROOT_FILES + DOC_FILES:
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if os.path.isfile(out):
+        os.remove(out)
+    # 게임만: 빌드와 실행에 필요한 것만 넣는다(개발 문서, 에셋 생성 도구, 보고서·발표자료는 뺀다).
+    root_files = ["Stampede.sln", "Stampede.vcxproj", "Stampede.vcxproj.filters", "StampedeSettings.props", "README.md"] if game_only else ROOT_FILES + DOC_FILES
+    folders = ["src", "shaders", "assets", "third_party"] if game_only else FOLDERS
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for name in root_files:
             full = os.path.join(ROOT, name)
             if os.path.isfile(full):
                 archive.write(full, "%s/%s" % (TOP, name))
-        for folder in FOLDERS:
+        for folder in folders:
             print("  %-12s %d개" % (folder, add_folder(archive, folder, folder)))
         reports = 0
-        for pattern in REPORT_PATTERNS:
+        for pattern in ([] if game_only else REPORT_PATTERNS):
             for full in glob.glob(os.path.join(ROOT, pattern)):
                 archive.write(full, "%s/%s" % (TOP, os.path.basename(full)))
                 reports += 1
@@ -83,10 +89,10 @@ def main():
         for full in dlls:
             archive.write(full, "%s/실행파일/%s" % (TOP, os.path.basename(full)))
         print("  런타임 DLL %d개%s" % (len(dlls), "" if len(dlls) == len(RUNTIME_DLLS) else " (일부를 찾지 못했다)"))
-    with zipfile.ZipFile(OUT) as archive:
+    with zipfile.ZipFile(out) as archive:
         names = archive.namelist()
         leaked = [n for n in names if os.path.basename(n) in (".env", "save.txt") or n.endswith((".pdb", ".ilk"))]
-    print("저장: %s (%.1f MB, 파일 %d개)" % (OUT, os.path.getsize(OUT) / 1048576.0, len(names)))
+    print("저장: %s (%.1f MB, 파일 %d개)" % (out, os.path.getsize(out) / 1048576.0, len(names)))
     if leaked:
         print("들어가면 안 되는 파일:", leaked)
         return 1

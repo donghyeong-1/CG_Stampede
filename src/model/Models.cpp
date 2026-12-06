@@ -452,14 +452,16 @@ void DrawMonkeyTitle(const glm::vec3 &position, float time, bool comfort)
     {
         // 달래기: 앞(우는 아기 쪽)으로 몸을 기울이고 고개를 숙여 내려다본다. 왼팔(0번)을 앞으로 뻗어 아기 머리 위에서
         // 천천히 위아래로 쓰다듬고(약 2.4초에 한 번), 오른팔은 무릎에 둔다. 표정은 걱정(MonkeyFace::Worried).
-        float pat = std::sin(time * 2.6f);
-        pose.bob = 0.01f * std::sin(time * 2.0f);
-        pose.lean = 12.0f;
-        pose.nod = 2.0f + 3.0f * std::sin(time * 1.3f); // 숙인 몸에 비해 고개는 덜 숙여 얼굴이 보이게.
-        pose.armX[0] = -88.0f + 16.0f * pat;
-        pose.armZ[0] = -6.0f;
-        pose.armX[1] = -28.0f;
-        pose.armZ[1] = 12.0f;
+        // (고침) 몸을 앞으로 숙이면 옆으로 쓰러지는 것처럼 보여서, 똑바로 서서 위쪽 단의 아기를 올려다보게 했다.
+        // 아기 쪽 팔(0번)을 위·바깥으로 들어 아기를 토닥이고(약 1.6초에 한 번), 반대쪽 팔은 내려 둔다. 몸은 천천히 오르내린다.
+        float pat = std::sin(time * 4.0f);
+        pose.bob = 0.02f * (0.5f + 0.5f * std::sin(time * 2.0f));
+        pose.lean = -3.0f;                                // 조금 뒤로 젖혀 올려다본다.
+        pose.nod = -12.0f + 4.0f * std::sin(time * 1.3f); // 고개를 들어 아기를 본다(가끔 끄덕인다).
+        pose.armX[0] = -142.0f + 12.0f * pat;             // 팔을 머리 높이 위로 들어 위아래로 토닥인다.
+        pose.armZ[0] = 34.0f;                             // 아기 쪽(바깥)으로 벌린다.
+        pose.armX[1] = -12.0f;
+        pose.armZ[1] = -8.0f;
         pose.tailSway = 14.0f * std::sin(time * 1.5f);
     }
     else
@@ -475,8 +477,8 @@ void DrawMonkeyTitle(const glm::vec3 &position, float time, bool comfort)
     for (int i = 0; i < 2; ++i)
     {
         float side = i == 0 ? -1.0f : 1.0f;
-        pose.legX[i] = comfort ? -25.0f : side * std::sin(time * 11.0f) * 20.0f;
-        pose.legZ[i] = comfort ? side * 62.0f : side * 34.0f;
+        pose.legX[i] = comfort ? 0.0f : side * std::sin(time * 11.0f) * 20.0f; // 달랠 때는 두 발로 곧게 선다.
+        pose.legZ[i] = comfort ? side * 10.0f : side * 34.0f;
         if (!comfort)
         {
             pose.armX[i] = -165.0f + 14.0f * std::sin(time * 11.0f + side);

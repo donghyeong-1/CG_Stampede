@@ -612,7 +612,7 @@ static void DrawTitleDiorama(const GameState &state, float time)
             float towardBaby = glm::degrees(std::atan2(spot.x - monkey.x, spot.z - monkey.z));
             float towardCamera = TitleFaceCamera(camera, monkey.x, monkey.z);
             float diff = std::remainder(towardCamera - towardBaby, 360.0f);
-            yaw = towardBaby + diff * 0.65f;
+            yaw = towardBaby + diff * 0.8f; // 거의 카메라를 보고 서서 아기 쪽으로 조금만 몸을 튼다.
         }
         // 오른쪽부터 적용: 크기(S) → 아기(또는 카메라) 쪽 Y축 회전(R) → 바닥 높이의 자리로 이동(T).
         glm::mat4 monkeyBase = group * glm::translate(glm::mat4(1.0f), glm::vec3(monkey.x, TitleFloorY(monkey.z) + 0.02f, monkey.z)) *
