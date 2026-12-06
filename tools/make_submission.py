@@ -54,8 +54,7 @@ def game_readme():
     """게임만 담는 묶음용 README: 묶음에 없는 폴더(docs, tools)와 개발 문서를 가리키는 줄을 뺀다."""
     out = []
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as file:
-        for line in file.read().split("
-"):
+        for line in file.read().splitlines():
             if line.startswith("| `docs`"):
                 continue
             line = line.replace(" 자세한 목록은 `AGENTS.md`.", "")
@@ -64,8 +63,7 @@ def game_readme():
             if line.startswith("- 코드 작성에 AI 에이전트"):
                 line = "- AI 활용 내역은 최종 보고서에 적었다."
             out.append(line)
-    return "
-".join(out)
+    return os.linesep.join(out) + os.linesep
 
 
 def main():
