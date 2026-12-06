@@ -92,6 +92,11 @@
 
 ## 작업 로그 (최신순)
 
+### 2026-12-06 · Codex — 방향키 안내 복원 및 시연 순서 정리
+- 한 일: 기존 키보드·마우스 조작 그림을 복원해 시연 바로 앞에 배치했다. 게임 요소와 아기 동물 구조를 연달아 소개하도록 순서를 조정했다.
+- 변경 파일: `docs/report/STAMPEDE_발표자료.pptx`, `tools/make_slides.js`, `docs/PROGRESS.md`.
+- 검증: 최종 8장을 렌더링하고 원본 키보드 그림, 슬라이드 순서와 5분 발표자 노트를 확인했다.
+
 ### 2026-12-06 · Codex — 팀 참고 PDF에서 발표 슬라이드 가져오기
 - 한 일: 표지, 게임 설명, 동물 종류, 게임 요소, 데모 시연을 팀 참고 PDF에서 이미지로 옮겼다. 스테이지별 실제 화면, 조작 안내, 아기 동물 단체 사진을 사이에 배치했다.
 - 변경 파일: `docs/report/STAMPEDE_발표자료.pptx`, `docs/report/shots/reference/`, `tools/make_slides.js`, `docs/PROGRESS.md`.

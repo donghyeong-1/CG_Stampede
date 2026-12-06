@@ -121,24 +121,8 @@ async function main() {
     box(45, 434, 872, 48), 17);
   levels.speakerNotes.text = "0:49~1:06\n불타는 협곡에서 시작해 밤의 잿빛 숲을 지나 새벽 강기슭에 도착합니다. 훈련장과 기록 모드도 있습니다.";
 
-  const controls = await body(deck, "플레이 방법", paperTexture);
-  await framedShot(controls, "04_fork.png", "갈림길의 표지판과 점선 조준 원", 47, 137, 525, 295);
-  const actions = [
-    ["A / D", "좌우로 움직이기"],
-    ["마우스 · 좌클릭", "조준한 동물로 점프"],
-    ["Space", "탑승 동물의 능력 쓰기"],
-  ];
-  for (const [index, [key, action]] of actions.entries()) {
-    const top = 135 + 102 * index;
-    block(controls, key + " 조작 카드", box(600, top, 315, 91), color.card, 17);
-    text(controls, key, key, box(619, top + 7, 279, 38), 21, { bold: true });
-    text(controls, action, action, box(619, top + 45, 279, 34), 17);
-  }
-  text(controls, "갈아타기 범위", "점선 원은 갈아탈 수 있는 거리입니다.", box(47, 454, 525, 40), 17);
-  controls.speakerNotes.text = "1:06~1:20\nA와 D로 좌우로 움직입니다. 점선 원 안의 동물을 클릭하면 갈아타고, 장애물에 접근해서 Space로 능력을 씁니다.";
-
   await referencePage(deck, "forks", "게임 요소. 갈림길과 험한 길의 통나무, 마주 오는 들소를 보여 줍니다.",
-    "1:20~1:34\n스테이지마다 갈림길이 세 번 나옵니다. 들소 표지가 가리키는 험한 길에서는 통나무와 마주 오는 동물을 피해야 합니다.");
+    "1:06~1:20\n스테이지마다 갈림길이 세 번 나옵니다. 들소 표지가 가리키는 험한 길에서는 통나무와 마주 오는 동물을 피해야 합니다.");
 
   const rescue = await body(deck, "아기 동물 9마리 구조", paperTexture);
   await framedShot(rescue, "rescue_lineup.jpg", "게임에서 구할 수 있는 아기 동물 아홉 마리", 47, 117, 866, 300);
@@ -147,7 +131,15 @@ async function main() {
   text(rescue, "험한 길 안내", "험한 길에서 아기 동물을 만납니다.", box(116, 449, 372, 41), 17, { bold: true });
   text(rescue, "캐릭터 해금", "9마리를 모두 구하면 토끼가 열립니다.", box(500, 449, 397, 41), 17,
     { bold: true });
-  rescue.speakerNotes.text = "1:34~1:45\n험한 길에서 아기 동물을 구합니다. 스테이지마다 세 마리씩, 모두 아홉 마리를 구하면 토끼로 플레이할 수 있습니다.";
+  rescue.speakerNotes.text = "1:20~1:31\n험한 길에서 아기 동물을 구합니다. 스테이지마다 세 마리씩, 모두 아홉 마리를 구하면 토끼로 플레이할 수 있습니다.";
+
+  const controls = await body(deck, "플레이 방법", paperTexture);
+  block(controls, "키보드와 마우스 도해 받침", box(44, 104, 872, 380), "#FFFFFF", 16);
+  await image(controls, path.join(shots, "keyboard.png"),
+    "키보드와 마우스 조작도. 방향키로 메뉴를 이동하고 Enter로 선택합니다. 플레이 중 A와 D 또는 좌우 방향키로 움직입니다.",
+    box(57, 110, 846, 846 * 960 / 2200), { fit: "contain" });
+  text(controls, "갈아타기 범위", "점선 원 안의 동물을 클릭하면 갈아탑니다.", box(45, 493, 870, 33), 16);
+  controls.speakerNotes.text = "1:31~1:45\n메뉴에서는 방향키와 Enter를 씁니다. 달릴 때는 A와 D 또는 좌우 방향키로 움직입니다. 점선 원 안의 동물을 클릭해 갈아타고, Space로 능력을 씁니다.";
 
   await referencePage(deck, "demo", "데모 시연. 갈아타기, 갈림길과 아기 동물 구조, 밤 스테이지와 기록 모드.",
     "1:45~2:00\n이제 불타는 협곡을 직접 플레이합니다. 동물에 올라타는 순간과 능력을 쓰는 타이밍, 갈림길 표지판을 봐 주세요.\n\n2:00~2:15  실행 및 스테이지 1 선택\n2:15~3:15  가젤로 갈아타 균열 도약, 들소로 갈아타 바위 돌진\n3:15~4:30  험한 길로 들어가 아기 동물 구조. 밤 스테이지와 기록 모드는 결과 화면에 도달한 뒤 시간이 남을 때만 소개합니다.\n4:30~5:00  화면 전환과 재시도 여유");
